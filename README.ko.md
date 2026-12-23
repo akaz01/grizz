@@ -37,18 +37,16 @@ AI 터미널을 여러 개 켜 두면 어느 창이 끝났는지, 어느 창이 
 
 ## 시작하기
 
-아직 설치 파일을 내놓기 전이라, 지금은 코드에서 바로 켭니다.
+### [⬇ Grizz 내려받기](https://github.com/akaz01/grizz/releases/latest)
 
-```powershell
-git clone https://github.com/akaz01/grizz.git
-cd grizz
-npm ci
-npm run dev
-```
+`Grizz-Setup-….exe`를 받아 실행하세요. 새 버전이 나오면 앱이 알려 줍니다.
+
+> [!NOTE]
+> 아직 코드 서명이 없어서 Windows가 “PC 보호” 창을 띄울 수 있습니다. 위 주소에서 받은 파일이 맞는지 확인한 뒤 **추가 정보 → 실행**을 누르면 설치됩니다.
 
 **필요한 것**
 - Windows 11 64비트 (Windows 10은 아직 시험하지 않았고, macOS와 Linux는 아직 지원하지 않습니다)
-- [Git for Windows](https://git-scm.com/download/win), Node.js 24
+- [Git for Windows](https://git-scm.com/download/win)
 - 쓰고 싶은 AI 도구: Claude Code, Codex CLI, agy(Gemini). **각자의 계정과 요금제로 따로 설치하고 로그인해야 합니다.**
 
 **처음 5분**
@@ -81,6 +79,17 @@ npm run dev
 <summary><b>만드는 사람을 위해</b></summary>
 
 <br>
+
+코드에서 바로 켜기 (Node.js 24)
+
+```powershell
+git clone https://github.com/akaz01/grizz.git
+cd grizz
+npm ci
+npm run dev
+```
+
+검사와 만들기
 
 ```powershell
 npm run typecheck   # 형 검사

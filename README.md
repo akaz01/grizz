@@ -37,18 +37,16 @@ Tell the Orchestrator what you want and it hands each part to an AI that suits i
 
 ## Get started
 
-There's no packaged release yet, so for now you run it from source.
+### [⬇ Download Grizz](https://github.com/akaz01/grizz/releases/latest)
 
-```powershell
-git clone https://github.com/akaz01/grizz.git
-cd grizz
-npm ci
-npm run dev
-```
+Get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is ready.
+
+> [!NOTE]
+> Grizz isn't code-signed yet, so Windows may show a “Windows protected your PC” screen. Make sure the file came from the link above, then choose **More info → Run anyway**.
 
 **You'll need**
 - Windows 11, 64-bit (Windows 10 is untested; macOS and Linux aren't supported yet)
-- [Git for Windows](https://git-scm.com/download/win) and Node.js 24
+- [Git for Windows](https://git-scm.com/download/win)
 - The AI tools you want: Claude Code, Codex CLI or agy (Gemini), **installed and signed in separately with your own account and plan**
 
 **Your first five minutes**
@@ -81,6 +79,17 @@ npm run dev
 <summary><b>Development</b></summary>
 
 <br>
+
+Run from source (Node.js 24)
+
+```powershell
+git clone https://github.com/akaz01/grizz.git
+cd grizz
+npm ci
+npm run dev
+```
+
+Check and build
 
 ```powershell
 npm run typecheck
