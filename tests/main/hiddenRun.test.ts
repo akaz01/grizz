@@ -124,10 +124,12 @@ describe('runHidden (실제 실행)', () => {
     expect(result.ok && result.data.output).toContain('[][yes]')
   }, 60_000)
 
-  it('cmd: 한글 출력과 종료 코드', async () => {
-    const result = await runHidden(launch('echo 한글-OK& exit /b 4', { shell: 'cmd' }), deps())
+  it('cmd: 출력(한글을 쓸 수 있는 콘솔이면 한글)과 종료 코드', async () => {
+    // 영어 Windows처럼 콘솔의 코드 페이지에 한글이 없으면 cmd가 스스로 ?로 바꿔 쓴다 (앱이 되살릴 수 없다)
+    const text = CMD_ENCODING === 'euc-kr' || CMD_ENCODING === 'utf-8' ? '한글-OK' : 'text-OK'
+    const result = await runHidden(launch(`echo ${text}& exit /b 4`, { shell: 'cmd' }), deps())
     expect(result.ok && result.data.exitCode).toBe(4)
-    expect(result.ok && result.data.output).toContain('한글-OK')
+    expect(result.ok && result.data.output).toContain(text)
   }, 60_000)
 
   it.skipIf(!GIT_BASH)('Git Bash: 출력과 종료 코드', async () => {
