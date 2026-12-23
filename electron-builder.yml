@@ -1,0 +1,47 @@
+# Windows 설치 파일 만들기 설정 (npm run dist)
+appId: com.grizz.app
+# 파일·폴더 이름은 영어로 (일부 도구가 한글 경로를 잘 다루지 못함). 바로 가기 이름도 영어(Grizz).
+productName: Grizz
+executableName: grizz
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# 실제 셸을 띄우는 node-pty는 압축 파일(asar) 밖에 있어야 실행 파일·dll을 불러올 수 있다.
+asarUnpack:
+  - node_modules/node-pty/**
+# node-pty는 Windows용 완성 파일이 들어 있어 다시 빌드하지 않는다. (빌드 도구 없이도 만들 수 있게)
+npmRebuild: false
+# 받아쓰기 엔진(whisper.cpp 서버와 dll, vendor/whisper)은 설치 폴더의 resources/whisper 로 넣는다.
+# 받아쓰기 모델(574MB)은 넣지 않는다: 처음 쓸 때 앱이 내려받는다.
+extraResources:
+  - from: vendor/whisper
+    to: whisper
+    filter:
+      - "*.exe"
+      - "*.dll"
+  # 함께 넣은 프로그램의 사용 허가 문서 (whisper.cpp: MIT, OpenBLAS: BSD 3조항)
+  - from: licenses
+    to: licenses
+win:
+  # 앱·설치 파일 아이콘 (build/icon.svg 로 만든다: npx electron scripts/render-icons.cjs)
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+# 새 버전을 받을 곳: 이 저장소의 Releases
+publish:
+  provider: github
+  owner: akaz01
+  repo: grizz
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Grizz
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: Grizz-Setup-${version}.${ext}

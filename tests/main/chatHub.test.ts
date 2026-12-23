@@ -1,0 +1,326 @@
+import { describe, expect, it } from 'vitest'
+import type { ChatEvent, ChatEventMessage } from '../../src/shared/chat'
+import type { Result } from '../../src/shared/ipc'
+import type { TerminalTab, WorkspaceState } from '../../src/shared/workspace'
+import { ChatHub, type ChatHubDeps } from '../../src/main/chat/chatHub'
+import { ASK_SHELL_SETTINGS } from '../../src/main/chat/chatProtocol'
+import { FakeChatChild, settle } from './fakeChatChild'
+
+const SESSION = '9a3f8d14-651e-404f-8451-11b403fa898f'
+
+function workspace(extra: Partial<TerminalTab> = {}): WorkspaceState {
+  return {
+    version: 1,
+    projects: [{ id: 'p1', name: 'shop', path: 'C:\\shop' }],
+    tabs: [
+      { id: 't-orch', projectId: 'p1', title: '지휘', kind: 'claude', role: 'orchestrator', runId: 'r-0000abcd', ...extra },
+      { id: 't-plain', projectId: 'p1', title: 'Claude', kind: 'claude' }
+    ],
+    activeProjectId: 'p1',
+    activeTabIds: { p1: 't-orch' }
+  }
+}
+
+function setup(state = workspace(), overrides: Partial<ChatHubDeps> = {}) {
+  let current = state
+  const children: FakeChatChild[] = []
+  const spawned: { file: string; args: string[]; cwd: string; env: Record<string, string> }[] = []
+  const messages: ChatEventMessage[] = []
+  const revoked: string[] = []
+  const stoppedPty: string[] = []
+  let tokenCount = 0
+  const hub = new ChatHub({
+    store: {
+      get: () => current,
+      update: (change: (s: WorkspaceState) => Result<WorkspaceState>) => {
+        const result = change(current)
+        if (result.ok) current = result.data
+        return result
+      }
+    },
+    findClaude: () => ({ file: 'C:\\claude.exe', prefixArgs: [] }),
+    controlFor: () => ({ token: `tok-${++tokenCount}`, env: { MULTITERM_TOKEN: `tok-${tokenCount}` }, prependPath: 'C:\\bin' }),
+    revokeToken: (token) => revoked.push(token),
+    buildEnv: (extra, prependPath) => ({ ...extra, PATH: prependPath ?? '' }),
+    systemPrompt: (tab) => `guide for ${tab.runId}`,
+    beforeStart: (tabId) => {
+      stoppedPty.push(tabId)
+    },
+    broadcast: (message) => messages.push(message),
+    spawnChild: (file, args, options) => {
+      spawned.push({ file, args, ...options })
+      const child = new FakeChatChild()
+      children.push(child)
+      return child
+    },
+    ...overrides
+  })
+  return { hub, children, spawned, messages, revoked, stoppedPty, state: () => current }
+}
+
+const eventsOf = (messages: ChatEventMessage[]): ChatEvent[] => messages.map((message) => message.event)
+
+describe('ChatHub', async () => {
+  it('지휘 탭(Claude)만 채팅으로 켠다', async () => {
+    const { hub } = setup()
+    expect((await hub.start('t-plain', 'default')).ok).toBe(false)
+    expect((await hub.start('nope', 'default')).ok).toBe(false)
+    expect((await hub.start('t-orch', 'default')).ok).toBe(true)
+  })
+
+  it('프로젝트 폴더에서 mterm 통로·지휘자 사용법·고른 모델로 켜고, 같은 탭의 터미널은 먼저 끈다', async () => {
+    const { hub, spawned, stoppedPty } = setup()
+    await hub.start('t-orch', 'opus')
+    expect(stoppedPty).toEqual(['t-orch'])
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0].cwd).toBe('C:\\shop')
+    expect(spawned[0].env).toMatchObject({ MULTITERM_TOKEN: 'tok-1', PATH: 'C:\\bin' })
+    expect(spawned[0].args).toEqual(expect.arrayContaining(['--model', 'opus', '--append-system-prompt', 'guide for r-0000abcd']))
+    // 지휘자의 셸 명령은 늘 앱에 묻게 한다.
+    expect(spawned[0].args).toEqual(expect.arrayContaining(['--settings', ASK_SHELL_SETTINGS, '--permission-mode', 'manual']))
+    // 이미 켜져 있으면 또 켜지 않는다.
+    await hub.start('t-orch', 'opus')
+    expect(spawned).toHaveLength(1)
+  })
+
+  it('채팅이 켜져 있는 채로 다시 열어도 "돌아왔다"고 알려 준다 (켜지던 터미널이 채팅을 끄지 않게)', async () => {
+    const { hub, spawned } = setup()
+    await hub.start('t-orch', 'default')
+    const isBack = hub.watchReturn('t-orch')
+    expect(isBack()).toBe(false)
+    await hub.start('t-orch', 'default')
+    expect(isBack()).toBe(true)
+    expect(spawned).toHaveLength(1)
+    expect(hub.watchReturn('t-orch')()).toBe(false)
+  })
+
+  it('지휘자의 mterm 명령은 앱이 바로 허락하고, 다른 셸 명령은 사용자 카드로 묻는다', async () => {
+    const { hub, children, messages } = setup()
+    await hub.start('t-orch', 'default')
+    const ask = (id: string, command: string): void =>
+      children[0].emitLine({
+        type: 'control_request',
+        request_id: id,
+        request: { subtype: 'can_use_tool', tool_name: 'PowerShell', input: { command }, permission_suggestions: [] }
+      })
+    ask('p-mterm', 'mterm worker-start --task T1')
+    ask('p-other', 'mterm status | Remove-Item x')
+    await settle()
+    const allowed = children[0].received.filter((item) => item.type === 'control_response')
+    expect(allowed).toHaveLength(1)
+    expect(allowed[0]).toMatchObject({ response: { request_id: 'p-mterm', response: { behavior: 'allow' } } })
+    const cards = eventsOf(messages).flatMap((event) => (event.type === 'permission' ? [event.permission.requestId] : []))
+    expect(cards).toEqual(['p-other'])
+  })
+
+  it('지휘 채팅의 "이번 대화 동안 허락"은 acceptEdits 외의 모드로 바꾸는 제안을 버린다', async () => {
+    const { hub, children, messages } = setup()
+    await hub.start('t-orch', 'default')
+    const bypass = { type: 'setMode', mode: 'bypassPermissions', destination: 'session' }
+    children[0].emitLine({
+      type: 'control_request',
+      request_id: 'p-mode',
+      request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: 'a.ts' }, permission_suggestions: [bypass] }
+    })
+    await settle()
+    const card = eventsOf(messages).find((event) => event.type === 'permission')
+    expect(card?.type === 'permission' && card.permission.canAllowAlways).toBe(false)
+  })
+
+  it('대화 번호를 받으면 탭에 기억하고, 다음에는 그 대화를 이어서 켠다', async () => {
+    const { hub, children, spawned, state } = setup()
+    await hub.start('t-orch', 'default')
+    children[0].emitLine({ type: 'system', subtype: 'init', session_id: SESSION, model: 'm' })
+    await settle()
+    expect(state().tabs.find((tab) => tab.id === 't-orch')?.chatSessionId).toBe(SESSION)
+    hub.stop('t-orch')
+    await hub.start('t-orch', 'default')
+    expect(spawned[1].args.slice(spawned[1].args.indexOf('--resume'), spawned[1].args.indexOf('--resume') + 2)).toEqual(['--resume', SESSION])
+  })
+
+  it('꺼지면 mterm 통로 열쇠를 거둔다', async () => {
+    const { hub, revoked } = setup()
+    await hub.start('t-orch', 'default')
+    hub.stop('t-orch')
+    expect(revoked).toEqual(['tok-1'])
+  })
+
+  it('이어 갈 대화 기록이 없으면 번호를 지우고 새 대화로 한 번만 다시 켠다', async () => {
+    const { hub, children, spawned, state, messages } = setup(workspace({ chatSessionId: SESSION }))
+    await hub.start('t-orch', 'default')
+    children[0].stderr.write(`No conversation found with session ID: ${SESSION}\n`)
+    await settle()
+    children[0].emit('exit', 1)
+    expect(spawned).toHaveLength(2)
+    expect(spawned[1].args).not.toContain('--resume')
+    expect(state().tabs.find((tab) => tab.id === 't-orch')?.chatSessionId).toBeUndefined()
+    expect(eventsOf(messages)).toEqual(expect.arrayContaining([{ type: 'notice', text: '지난 대화를 찾지 못해 새 대화로 시작해요.' }]))
+  })
+
+  it('지난 대화 기록을 먼저 보여 준다 (앱을 다시 켠 뒤)', async () => {
+    const { hub } = setup(workspace({ chatSessionId: SESSION }), {
+      loadTranscript: (id) => (id === SESSION ? [{ type: 'user', text: '예전 질문' }] : [])
+    })
+    await hub.start('t-orch', 'default')
+    expect(hub.history('t-orch').events.slice(0, 2)).toEqual([
+      { type: 'user', text: '예전 질문' },
+      { type: 'notice', text: '지난 대화를 이어서 해요.' }
+    ])
+  })
+
+  it('글자 조각은 기록에 남기지 않는다 (완성된 글만)', async () => {
+    const { hub, children } = setup()
+    await hub.start('t-orch', 'default')
+    children[0].emitLine({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '부' } } })
+    children[0].emitLine({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: '부분' }] } })
+    await settle()
+    const kinds = hub.history('t-orch').events.map((event) => event.type)
+    expect(kinds).toContain('text')
+    expect(kinds).not.toContain('delta')
+  })
+
+  it('빈 글·너무 긴 글·꺼진 지휘자에게는 보내지 않는다', async () => {
+    const { hub } = setup()
+    expect(hub.send('t-orch', '안녕').ok).toBe(false) // 아직 안 켬
+    await hub.start('t-orch', 'default')
+    expect(hub.send('t-orch', '   ').ok).toBe(false)
+    expect(hub.send('t-orch', 'x'.repeat(100_001)).ok).toBe(false)
+    expect(hub.send('t-orch', '안녕').ok).toBe(true)
+  })
+
+  it('Claude를 찾지 못하면 이유를 알려 준다', async () => {
+    const { hub, messages } = setup(workspace(), { findClaude: () => null })
+    expect((await hub.start('t-orch', 'default')).ok).toBe(false)
+    expect(eventsOf(messages).at(-1)).toMatchObject({ type: 'status', status: 'error' })
+  })
+
+  it('탭이 닫히면 끄고 기록도 버린다', async () => {
+    const { hub, children } = setup()
+    await hub.start('t-orch', 'default')
+    hub.forget('t-orch')
+    expect(children[0].isKilled).toBe(true)
+    expect(hub.history('t-orch')).toEqual({ status: 'off', events: [] })
+  })
+
+  it('꺼져 있을 때 고른 모델은 다음에 켤 때 쓴다', async () => {
+    const { hub, spawned } = setup()
+    await hub.start('t-orch', 'default')
+    hub.stop('t-orch')
+    expect(await hub.setModel('t-orch', 'haiku')).toEqual({ ok: true })
+    await hub.start('t-orch', 'haiku')
+    expect(spawned[1].args).toEqual(expect.arrayContaining(['--model', 'haiku']))
+  })
+
+  it('끄는 중이던 Claude가 실제로 끝난 뒤에야 새로 켠다 (같은 대화의 Claude가 둘 돌지 않게)', async () => {
+    const env = setup()
+    await env.hub.start('t-orch', 'default')
+    const first = env.children[0]
+    // 실제 프로세스처럼, 끄라고 해도 조금 뒤에 끝난다.
+    first.kill = () => {
+      first.isKilled = true
+    }
+    env.hub.stop('t-orch')
+    expect(env.hub.isRunning('t-orch')).toBe(false)
+    const starting = env.hub.start('t-orch', 'default')
+    await settle()
+    expect(env.spawned).toHaveLength(1)
+    first.emit('exit', null)
+    expect((await starting).ok).toBe(true)
+    expect(env.spawned).toHaveLength(2)
+  })
+
+  it('끄면 mterm 통로 열쇠를 바로 거두고, 다시 켤 때 새 열쇠를 준다', async () => {
+    const { hub, revoked, spawned } = setup()
+    await hub.start('t-orch', 'default')
+    hub.stop('t-orch')
+    expect(revoked).toEqual(['tok-1'])
+    await hub.start('t-orch', 'default')
+    expect(spawned[1].env.MULTITERM_TOKEN).toBe('tok-2')
+  })
+
+  it('켜기를 기다리는 사이에 끄면, 기다림이 끝나도 켜지 않는다 (안 보이는 Claude가 켜지지 않게)', async () => {
+    const env = setup()
+    await env.hub.start('t-orch', 'default')
+    const first = env.children[0]
+    first.kill = () => {
+      first.isKilled = true
+    }
+    env.hub.stop('t-orch') // 채팅 → 터미널
+    const starting = env.hub.start('t-orch', 'default') // 곧바로 채팅으로
+    await settle()
+    env.hub.stop('t-orch') // 다시 터미널로
+    first.emit('exit', null)
+    expect((await starting).ok).toBe(false)
+    expect(env.spawned).toHaveLength(1)
+    // 그 뒤에 다시 켜면 정상으로 켜진다.
+    expect((await env.hub.start('t-orch', 'default')).ok).toBe(true)
+    expect(env.spawned).toHaveLength(2)
+  })
+
+  it('같은 탭의 터미널이 실제로 끝난 뒤에 켠다', async () => {
+    let finishPty: () => void = () => {}
+    const env = setup(workspace(), { beforeStart: () => new Promise<void>((resolve) => (finishPty = resolve)) })
+    const starting = env.hub.start('t-orch', 'default')
+    await settle()
+    expect(env.spawned).toHaveLength(0)
+    finishPty()
+    expect((await starting).ok).toBe(true)
+    expect(env.spawned).toHaveLength(1)
+  })
+
+  it('쉬고 있을 때만 깨우고, 깨운 글은 사용자의 말로 보이지 않는다', async () => {
+    const settled: string[] = []
+    const { hub, children, messages } = setup(workspace(), { onSettled: (tabId) => settled.push(tabId) })
+    expect(hub.wake('t-orch', '소식')).toBe('unavailable')
+    await hub.start('t-orch', 'default')
+    expect(hub.wake('t-orch', '소식')).toBe('busy')
+    children[0].answerControl('initialize')
+    await settle()
+    expect(settled).toEqual(['t-orch'])
+    expect(hub.wake('t-orch', '소식')).toBe('sent')
+    expect(hub.wake('t-orch', '소식')).toBe('busy')
+    expect(eventsOf(messages)).toContainEqual({ type: 'wake' })
+    expect(eventsOf(messages).some((event) => event.type === 'user')).toBe(false)
+    children[0].emitLine({ type: 'result', subtype: 'success', is_error: false })
+    await settle()
+    expect(settled).toHaveLength(2)
+  })
+
+  it('사용자가 멈췄거나 오류로 끝나면 멈춤을, 사용자가 다시 말하면 풀림을 알린다', async () => {
+    const held: boolean[] = []
+    const { hub, children } = setup(workspace(), { onHeld: (_tabId, isHeld) => held.push(isHeld) })
+    await hub.start('t-orch', 'default')
+    children[0].answerControl('initialize')
+    await settle()
+    const endTurn = async (isError: boolean): Promise<void> => {
+      children[0].emitLine({ type: 'result', subtype: isError ? 'error_during_execution' : 'success', is_error: isError })
+      await settle()
+    }
+    hub.send('t-orch', '시작')
+    hub.interrupt('t-orch')
+    await endTurn(false)
+    expect(held).toEqual([false, true])
+    hub.send('t-orch', '계속')
+    await endTurn(true)
+    expect(held).toEqual([false, true, false, true])
+    hub.wake('t-orch', '소식')
+    expect(held).toHaveLength(4)
+  })
+
+  it('멈추고 바로 다시 시켰으면, 늦게 온 앞 차례의 오류로 멈춤이 되살아나지 않는다', async () => {
+    const held: boolean[] = []
+    const { hub, children } = setup(workspace(), { onHeld: (_tabId, isHeld) => held.push(isHeld) })
+    await hub.start('t-orch', 'default')
+    children[0].answerControl('initialize')
+    await settle()
+    hub.send('t-orch', '시작')
+    hub.interrupt('t-orch')
+    hub.send('t-orch', '이렇게 해')
+    children[0].emitLine({ type: 'result', subtype: 'error_during_execution', is_error: true })
+    await settle()
+    children[0].emitLine({ type: 'result', subtype: 'success', is_error: false })
+    await settle()
+    expect(held.at(-1)).toBe(false)
+    expect(hub.wake('t-orch', '소식')).toBe('sent')
+  })
+})

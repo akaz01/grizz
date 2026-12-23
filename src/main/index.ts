@@ -1,0 +1,444 @@
+// 앱의 시작점: 창을 만들고 터미널 요청 처리기를 등록한다.
+import { app, BrowserWindow, dialog, Menu, net, powerMonitor, session, shell, type TitleBarOverlayOptions } from 'electron'
+import { existsSync } from 'node:fs'
+import { availableParallelism, homedir } from 'node:os'
+import { join } from 'node:path'
+import { ChatHub, type ClaudeLaunch } from './chat/chatHub'
+import { broadcastChat, registerChatIpc } from './chat/chatIpc'
+import { findClaudeExecutable, loadTranscript } from './chat/claudeFiles'
+import { installCli } from './control/cliInstall'
+import { chatOrchestratorPrompt } from './orchestration/guideText'
+import { OrchestratorHook, windowsPowerShellPath } from './orchestration/orchestratorHook'
+import { checkAgyProject } from './orchestration/agyProject'
+import { createAgyModelReader } from './orchestration/agyModels'
+import { prepareAgySettings } from './orchestration/agySettings'
+import { createCodexGuard, createHiddenRunner } from './orchestration/codexSetup'
+import { buildShellEnv } from './pty/ptyManager'
+import { ControlMailboxes } from './control/controlMailbox'
+import { MailboxVerifier } from './control/mailboxSignature'
+import { createControlAnswerer, newPipePath, startControlServer } from './control/controlServer'
+import { ControlTokens } from './control/controlTokens'
+import { registerPtyIpc, type PtyControl, type PtyIpc } from './ipc'
+import { registerStatsIpc } from './stats/statsIpc'
+import { registerFilesIpc } from './files/filesIpc'
+import { createSystemShellEnvironment } from './pty/shell'
+import { registerSettingsIpc } from './settings/settingsIpc'
+import { ContextReader } from './context/contextReader'
+import { codexHomeDir } from './orchestration/codexModels'
+import { registerNotifyIpc } from './notifyIpc'
+import { quitAfterCleanup } from './quitCleanup'
+import { WINDOW_COLORS, type Theme } from '../shared/theme'
+import { MODEL_BYTES, ModelDownloader } from './speech/modelDownload'
+import { broadcastModelProgress, registerSpeechIpc, speechPaths } from './speech/speechIpc'
+import { defaultThreads, stopLeftoverEngine, WhisperEngine } from './speech/whisperEngine'
+import { SettingsStore } from './settings/settingsStore'
+import { publishRuns, registerOrchestrationIpc } from './orchestration/orchestrationIpc'
+import { Orchestrator } from './orchestration/orchestrator'
+import { createApprovalPrompt, createTabBridge, registerTabStateIpc } from './orchestration/tabBridge'
+import { isAgentInstalled } from './orchestration/agentInstalled'
+import { broadcastWorkspace, registerWorkspaceIpc } from './workspace/workspaceIpc'
+import { legacyUserDataDir } from './userDataFolder'
+import { createGithubUpdater } from './update/githubUpdater'
+import { broadcastUpdate, registerUpdateIpc } from './update/updateIpc'
+import { UpdateManager, type Updater } from './update/updateManager'
+import { WorkspaceStore } from './workspace/workspaceStore'
+import { getLanguage, languageOf, setLanguage, t, type Language } from '../shared/i18n'
+
+/** 위 막대 높이 (화면의 --bar-height 와 같아야 창 버튼이 막대에 자연스럽게 붙는다) */
+const TITLEBAR_HEIGHT = 40
+const IS_E2E = !app.isPackaged && process.env.MULTITERM_E2E === '1'
+
+/** 이름을 바꾸기 전의 저장 폴더가 있으면 그대로 쓴다. (프로젝트 목록·설정·격리 작업 폴더를 잃지 않게) */
+function keepLegacyUserData(): void {
+  const legacy = legacyUserDataDir(app.getPath('appData'), app.getName(), existsSync)
+  if (legacy) app.setPath('userData', legacy)
+}
+
+// 자동 테스트는 실제 사용자의 프로젝트 목록을 건드리지 않도록 따로 정한 폴더에 저장한다.
+if (IS_E2E && process.env.MULTITERM_USER_DATA) app.setPath('userData', process.env.MULTITERM_USER_DATA)
+else keepLegacyUserData()
+// 자동 테스트에서만: 실제 Claude 대신 이 스크립트(가짜 Claude)로 지휘 채팅을 돌린다. (구독 사용량을 쓰지 않게)
+const FAKE_CLAUDE_SCRIPT = IS_E2E ? process.env.MULTITERM_E2E_FAKE_CLAUDE : undefined
+// 자동 테스트에서만: 진짜 마이크 대신 이 WAV 파일을 마이크 소리로 쓰고, 받아쓰기 모델 위치를 따로 정한다.
+const FAKE_MIC_WAV = IS_E2E ? process.env.MULTITERM_E2E_FAKE_MIC : undefined
+const SPEECH_MODEL_FOR_TESTS = IS_E2E ? process.env.MULTITERM_E2E_SPEECH_MODEL : undefined
+if (FAKE_MIC_WAV) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', FAKE_MIC_WAV)
+}
+
+/** 지휘 채팅에 쓸 Claude 실행 파일 */
+function findClaude(): ClaudeLaunch | null {
+  if (FAKE_CLAUDE_SCRIPT) return { file: process.execPath, prefixArgs: [FAKE_CLAUDE_SCRIPT], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  // 자동 테스트는 실제 Claude를 절대 켜지 않는다.
+  if (IS_E2E) return null
+  const exe = findClaudeExecutable()
+  return exe ? { file: exe, prefixArgs: [] } : null
+}
+
+// 화면이 요청할 수 있는 권한 (마이크는 아래에서 소리만 따로 허락, 나머지 카메라·위치 등은 모두 거절)
+const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write'])
+
+/** 처음 켰을 때 쓸 언어. 자동 테스트는 컴퓨터에 따라 달라지지 않게 정해 둔다. */
+function findSystemLanguage(): Language {
+  if (!IS_E2E) return languageOf(app.getPreferredSystemLanguages())
+  return process.env.MULTITERM_E2E_LANGUAGE === 'en' ? 'en' : 'ko'
+}
+
+const titleBarOf = (theme: Theme): TitleBarOverlayOptions => ({
+  color: WINDOW_COLORS[theme].titleBar,
+  symbolColor: WINDOW_COLORS[theme].symbol,
+  height: TITLEBAR_HEIGHT
+})
+
+/** 설정에서 테마를 바꾸면, 메인이 그리는 창 단추 자리와 바탕도 바로 맞춘다. */
+function applyWindowTheme(theme: Theme): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue
+    win.setBackgroundColor(WINDOW_COLORS[theme].background)
+    win.setTitleBarOverlay(titleBarOf(theme))
+  }
+}
+
+function createWindow(theme: Theme): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 800,
+    minHeight: 500,
+    show: false,
+    title: 'Grizz',
+    // 설치판은 실행 파일에 아이콘이 들어 있다. 개발 중에만 창 아이콘을 따로 준다.
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.png') }),
+    backgroundColor: WINDOW_COLORS[theme].background,
+    autoHideMenuBar: true,
+    // 제목줄을 따로 두지 않고 앱의 위 막대와 합친다. 최소화·최대화·닫기는 Windows가 오른쪽 위에 그린다.
+    // (화면 쪽은 오른쪽 위 창 버튼 자리를 비워 둔다: styles.css의 --winctl-width)
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarOf(theme),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+
+  win.once('ready-to-show', () => win.show())
+
+  // 새 창 열기는 막고, 웹 주소는 기본 브라우저로 연다.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // 앱 화면이 다른 페이지로 넘어가지 않게 막는다.
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault()
+  })
+
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  if (!app.isPackaged && devUrl) {
+    const url = new URL(devUrl)
+    url.searchParams.set('lang', getLanguage())
+    url.searchParams.set('theme', theme)
+    void win.loadURL(url.href)
+  } else {
+    // 자동 테스트로 실행했을 때만 화면에 테스트 표시를 넘긴다.
+    // lang·theme: 첫 그림부터 맞는 언어와 색으로 나오게 한다.
+    const query: Record<string, string> = {
+      lang: getLanguage(),
+      theme,
+      ...(IS_E2E ? { e2e: '1', renderer: process.env.MULTITERM_RENDERER === 'dom' ? 'dom' : 'webgl' } : {})
+    }
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
+  }
+  return win
+}
+
+/** 켠 뒤 이만큼 지나서 새 버전을 처음 확인한다 (켜지는 동안 방해하지 않게) */
+const FIRST_UPDATE_CHECK_MS = 10_000
+
+/** 자동 시험에서만: 이 번호의 새 버전이 있는 것처럼 (실제로 받거나 설치하지 않는다) */
+const UPDATE_FOR_TESTS = IS_E2E ? process.env.MULTITERM_E2E_UPDATE : undefined
+
+function createUpdateManager(): UpdateManager {
+  const testUpdater: Updater | null = UPDATE_FOR_TESTS
+    ? { check: async () => UPDATE_FOR_TESTS, download: async () => {}, isDownloaded: () => true, install: () => app.quit() }
+    : null
+  const updates = new UpdateManager({
+    version: app.getVersion(),
+    updater: app.isPackaged ? createGithubUpdater() : testUpdater,
+    onChange: broadcastUpdate,
+    quit: () => app.quit()
+  })
+  registerUpdateIpc(updates)
+  if (app.isPackaged) {
+    setTimeout(() => {
+      updates.checkIfDue()
+      app.on('browser-window-focus', () => updates.checkIfDue())
+    }, FIRST_UPDATE_CHECK_MS)
+  }
+  return updates
+}
+
+function restrictPermissions(): void {
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    // 음성 받아쓰기(F2): 앱 화면 본체가 마이크 소리만 달라고 할 때만 허락한다. (카메라는 늘 거절)
+    if (permission === 'media') {
+      const types = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
+      callback(details.isMainFrame && types.length > 0 && types.every((type) => type === 'audio'))
+      return
+    }
+    callback(ALLOWED_PERMISSIONS.has(permission))
+  })
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, _origin, details) =>
+    permission === 'media' ? details.isMainFrame && details.mediaType === 'audio' : ALLOWED_PERMISSIONS.has(permission)
+  )
+}
+
+/** 탭에서 `mterm`이라고 치면 실행될 파일을 만든다. 실패하면 통로 없이 동작한다. */
+async function prepareControl(
+  tokens: ControlTokens,
+  pipePath: string,
+  mailboxes: ControlMailboxes,
+  grantFor: PtyControl['grantFor']
+): Promise<PtyControl | null> {
+  try {
+    const binDir = await installCli(join(app.getPath('userData'), 'bin'), {
+      executable: process.execPath,
+      script: join(__dirname, 'mt.js')
+    })
+    return { tokens, pipePath, binDir, mailboxes, grantFor }
+  } catch {
+    return null
+  }
+}
+
+/** 저장 파일을 읽을 때 문제가 있었으면 창이 뜬 뒤 알려 준다. */
+function showLoadWarning(win: BrowserWindow, warning: string | null): void {
+  if (!warning) return
+  win.once('ready-to-show', () => {
+    void dialog.showMessageBox(win, { type: 'warning', title: 'Grizz', message: warning, buttons: [t('확인')] })
+  })
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const [win] = BrowserWindow.getAllWindows()
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+
+  // Windows 알림에 앱 이름이 제대로 나오도록 앱 식별자를 정한다.
+  app.setAppUserModelId('com.grizz.app')
+
+  void app.whenReady().then(async () => {
+    // 설치판에서는 새로 고침·개발자 도구 단축키가 들어 있는 기본 메뉴를 없앤다.
+    if (app.isPackaged) Menu.setApplicationMenu(null)
+    restrictPermissions()
+    // 저장 파일을 읽다 생긴 안내도 알맞은 언어로 나오게, 언어를 정하는 설정부터 연다. (그 전에는 컴퓨터의 언어)
+    const systemLanguage = findSystemLanguage()
+    setLanguage(systemLanguage)
+    const settings = await SettingsStore.open(join(app.getPath('userData'), 'settings.json'), undefined, systemLanguage)
+    setLanguage(settings.get().language)
+    const store = await WorkspaceStore.open(join(app.getPath('userData'), 'workspace.json'))
+    const shellEnv = createSystemShellEnvironment()
+    // 탭 안의 `mterm` 명령이 접속할 통로. 실패해도 앱은 그대로 쓸 수 있다.
+    const tokens = new ControlTokens()
+    let runningTabIds: () => ReadonlySet<string> = () => new Set()
+    // 지휘 담당: 작업판은 사용자 데이터 폴더에 저장한다. (탭을 닫는 기능은 아래에서 연결)
+    let killTabLater: (tabId: string) => void = () => {}
+    let stopTabLater: (tabId: string) => Promise<void> = async () => {}
+    // 사용자가 연 탭에 글을 넣기 전 확인: 터미널 담당이 준비되기 전에는 맡기지 않는다. (아래에서 연결)
+    let checkHandover: PtyIpc['checkHandover'] = async () => ({ ok: false, error: 'Grizz is still starting; try again' })
+    let recheckAgent: PtyIpc['recheckAgent'] = async () => {}
+    // 지휘자를 채팅으로 보고 있으면 채팅에, 아니면 그 탭의 터미널에 알린다. (채팅 담당은 아래에서 연결)
+    let isChatRunning: (tabId: string) => boolean = () => false
+    let wakeChat: ChatHub['wake'] = () => 'unavailable'
+    const tabBridge = createTabBridge()
+    // 격리 일꾼의 git 별도 작업 폴더: 프로젝트 밖(사용자 데이터 폴더)에 둔다.
+    const worktreesRoot = join(app.getPath('userData'), 'worktrees')
+    // 확인 막대: 일꾼 허용과 보조 터미널 명령 실행 확인을 같은 막대로 묻는다.
+    const askApproval = createApprovalPrompt()
+    const orchestrator = await Orchestrator.open({
+      store,
+      workerSettings: () => settings.get(),
+      orchestratorAgent: () => settings.get().orchestratorAgent,
+      runsDir: join(app.getPath('userData'), 'orchestration'),
+      broadcast: broadcastWorkspace,
+      killTab: (tabId) => killTabLater(tabId),
+      stopTab: (tabId) => stopTabLater(tabId),
+      tabs: tabBridge,
+      wakeOrchestrator: async (tabId, text) => (isChatRunning(tabId) ? wakeChat(tabId, text) : tabBridge.wake(tabId, text)),
+      checkHandover: (tabId) => checkHandover(tabId),
+      onTabReleased: (tabId) => void recheckAgent(tabId),
+      askWorkerApproval: async (request, runId) => (await askApproval.ask({ kind: 'worker', ...request }, runId)) === 'approved',
+      askCommandApproval: (request, runId) => askApproval.ask({ kind: 'command', ...request }, runId),
+      askLimitApproval: (request, runId) => askApproval.ask({ kind: 'limit', ...request }, runId),
+      askRelayApproval: (request, runId) => askApproval.ask({ kind: 'relay', ...request }, runId),
+      // 앱 시험은 이 컴퓨터에 무엇이 설치되어 있는지와 상관없이 같아야 한다
+      isAgentInstalled: IS_E2E ? undefined : (agent) => isAgentInstalled(agent),
+      cancelApprovals: (runId) => askApproval.cancelGroup(runId),
+      defaultShell: () => settings.get().defaultShell,
+      publishRuns,
+      worktreesRoot,
+      // 앱 시험에서는 진짜 agy를 부르지 않는다
+      readAgyModels: !app.isPackaged && process.env.MULTITERM_E2E === '1' ? undefined : createAgyModelReader(),
+      runHidden: createHiddenRunner(shellEnv)
+    })
+    registerOrchestrationIpc(orchestrator)
+    // 지난번에 사용 중이라 못 지운 격리 작업 폴더가 있으면 정리한다. (기다리지 않고 뒤에서)
+    void orchestrator.cleanupLeftoverWorktrees().catch(() => {})
+    registerTabStateIpc((tabId, signal) => orchestrator.tabSignal(tabId, signal))
+    // 사용자가 연 탭을 지휘자에게 맡긴 동안에만, 그 탭의 (보통 탭) 토큰을 일꾼 역할로 다시 정한다.
+    tokens.setResolver((issued) => {
+      const tab = store.get().tabs.find((candidate) => candidate.id === issued.tabId)
+      return tab?.isAdopted ? orchestrator.grantFor(tab) : issued
+    })
+    const answer = createControlAnswerer(tokens, () => ({
+      workspace: store.get(),
+      runningTabIds: runningTabIds(),
+      appVersion: app.getVersion(),
+      orchestration: orchestrator
+    }))
+    const mailboxes = new ControlMailboxes(answer, new MailboxVerifier(tokens))
+    const controlServer = await startControlServer({ pipePath: newPipePath(), answer }).catch(() => null)
+    const control = controlServer ? await prepareControl(tokens, controlServer.pipePath, mailboxes, (tab) => orchestrator.grantFor(tab)) : null
+    // 터미널을 켜기 직전에 같은 탭의 채팅을 끈다. (채팅 담당은 아래에서 연결)
+    let stopChatBeforePty: (tabId: string) => Promise<void> | void = () => {}
+    // 터미널로 보는 Claude 지휘자의 셸 명령 확인 hook: 설정 파일을 만들고, 이 컴퓨터에서 제대로 도는지 미리 한 번 확인한다. (뒤에서)
+    const orchestratorHook = new OrchestratorHook({
+      dir: app.getPath('userData'),
+      powershellPath: windowsPowerShellPath(process.env.SystemRoot)
+    })
+    void orchestratorHook.prepare()
+    // Codex 지휘자의 셸 명령 hook: 실행 파일을 만들고 이 컴퓨터에서 제대로 막는지 미리 한 번 확인한다. (뒤에서)
+    const codexGuard = createCodexGuard(app.getPath('userData'), __dirname)
+    void codexGuard.prepare()
+    let watchChatReturn: (tabId: string) => () => boolean = () => () => false
+    const ptyIpc = registerPtyIpc(
+      store,
+      settings,
+      shellEnv,
+      control,
+      (tabId, exit) => orchestrator.tabGone(tabId, 'exited', exit),
+      worktreesRoot,
+      (tabId) => stopChatBeforePty(tabId),
+      (tabId) => isChatRunning(tabId),
+      (tabId) => orchestrator.takeHelperLaunch(tabId),
+      (role) => orchestratorHook.prepare(role),
+      (tab) => orchestrator.workerModelForLaunch(tab),
+      (projectPath) => codexGuard.prepare(projectPath),
+      (tabId) => watchChatReturn(tabId),
+      (state) => broadcastWorkspace(state, []),
+      async (role, folder) => {
+        const project = await checkAgyProject(folder, homedir())
+        return project.ok ? prepareAgySettings(app.getPath('userData'), role) : project
+      }
+    )
+    checkHandover = ptyIpc.checkHandover
+    recheckAgent = ptyIpc.recheckAgent
+    runningTabIds = ptyIpc.runningTabIds
+    const { manager, killTab: killPtyOfTab, isGlobalShellRunning } = ptyIpc
+    // 지휘 채팅창: 지휘 탭(Claude)을 대화 방식으로 돌린다. 터미널 탭과 같은 mterm 통로를 준다.
+    const chatHub = new ChatHub({
+      store,
+      findClaude,
+      controlFor: (tab, cwd) => ptyIpc.controlLaunch(tab.id, cwd),
+      revokeToken: ptyIpc.revokeToken,
+      buildEnv: buildShellEnv,
+      systemPrompt: (tab) => (tab.runId ? chatOrchestratorPrompt(tab.runId) : undefined),
+      beforeStart: ptyIpc.killTabAndWait,
+      broadcast: broadcastChat,
+      loadTranscript,
+      onSettled: (tabId) => orchestrator.orchestratorSettled(tabId),
+      onHeld: (tabId, isHeld) => orchestrator.orchestratorHeld(tabId, isHeld)
+    })
+    stopChatBeforePty = (tabId) => chatHub.stopAndWait(tabId)
+    isChatRunning = (tabId) => chatHub.isRunning(tabId)
+    wakeChat = (tabId, text) => chatHub.wake(tabId, text)
+    watchChatReturn = (tabId) => chatHub.watchReturn(tabId)
+    registerChatIpc(chatHub)
+    // 탭이 사라지면 셸과 채팅을 모두 끈다.
+    const killTab = (tabId: string): void => {
+      killPtyOfTab(tabId)
+      chatHub.forget(tabId)
+    }
+    killTabLater = killTab
+    stopTabLater = ptyIpc.killTabAndWait
+    registerWorkspaceIpc({ store, killTab, orchestrator })
+    // 언어가 바뀌면 메인이 만들어 보낸 지휘 상황의 글도 새 언어로 다시 보낸다.
+    registerSettingsIpc(settings, shellEnv, {
+      onLanguageChange: () => publishRuns(orchestrator.runSummaries()),
+      onThemeChange: applyWindowTheme
+    })
+    if (IS_E2E) {
+      const shown: string[] = []
+      registerNotifyIpc((title, body) => shown.push(`${title} | ${body}`))
+      Object.assign(globalThis, { __multitermNotifications: () => shown })
+    } else {
+      registerNotifyIpc()
+    }
+    const stats = registerStatsIpc(store, new ContextReader({ codexHome: codexHomeDir(), tabs: () => store.get().tabs }))
+    registerFilesIpc(store)
+    // 음성 받아쓰기: 내 컴퓨터에서 도는 엔진. F2를 처음 누를 때 켜고, 5분 안 쓰면 끈다.
+    // 지난번에 앱이 갑자기 꺼져 남은 엔진이 있으면 먼저 끈다. (기다리지 않고 뒤에서)
+    const speechFiles = speechPaths({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      mainDir: __dirname,
+      userDataDir: app.getPath('userData'),
+      modelOverride: SPEECH_MODEL_FOR_TESTS
+    })
+    const speechPidFile = join(app.getPath('userData'), 'speech-engine.pid')
+    void stopLeftoverEngine(speechPidFile, speechFiles.exePath).catch(() => false)
+    const speech = new WhisperEngine({
+      ...speechFiles,
+      pidFile: speechPidFile,
+      threads: defaultThreads(availableParallelism()),
+      language: getLanguage
+    })
+    // 모델은 처음 쓸 때 내려받는다. (Electron 네트워크를 써서 Windows 프록시 설정을 따른다)
+    const speechModel = new ModelDownloader({
+      modelPath: speechFiles.modelPath,
+      request: ((input, init) => net.fetch(String(input), init)) as typeof fetch,
+      onProgress: broadcastModelProgress
+    })
+    registerSpeechIpc(speech, speechModel, MODEL_BYTES)
+    const updates = createUpdateManager()
+    quitAfterCleanup(
+      app,
+      [
+        () => speech.close(),
+        () => speechModel.cancel(),
+        () => chatHub.stopAll(),
+        () => stats.stop(),
+        () => mailboxes.close(),
+        () => orchestrator.close()
+      ],
+      // 저장(프로젝트 목록·작업판·설정), 실행 중인 mterm exec와 셸 끝내기
+      () => [store.flush(), orchestrator.flush(), orchestrator.stopExecs(), settings.flush(), manager.killAll(), controlServer?.close() ?? Promise.resolve()],
+      () => {
+        if (!updates.finishQuit()) app.quit()
+      }
+    )
+    // Windows 로그오프·종료 때는 before-quit이 오지 않으므로 저장만이라도 바로 한다.
+    powerMonitor.on('shutdown', () => void Promise.allSettled([store.flush(), settings.flush()]))
+    if (IS_E2E) {
+      Object.assign(globalThis, {
+        // 프로젝트 탭들의 셸 수 (PowerShell 탭은 따로 센다)
+        __multitermPtyCount: () => manager.size - (isGlobalShellRunning() ? 1 : 0),
+        __multitermGlobalShellRunning: isGlobalShellRunning
+      })
+    }
+    const loadWarning = [store.loadWarning, settings.loadWarning].filter(Boolean).join('\n\n') || null
+    if (IS_E2E) Object.assign(globalThis, { __multitermLoadWarning: loadWarning })
+    showLoadWarning(createWindow(settings.get().theme), loadWarning)
+  })
+
+  app.on('window-all-closed', () => app.quit())
+}

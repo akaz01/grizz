@@ -1,0 +1,5 @@
+#!/bin/sh
+# 커밋하기 전에 코드 검사(oxlint)와 타입 검사를 돌린다. 문제가 있으면 커밋을 멈춘다. (둘 다 몇 초 안에 끝난다)
+# 급할 때 이번 한 번만 건너뛰려면: git commit --no-verify
+npm run --silent lint || exit 1
+npm run --silent typecheck || exit 1

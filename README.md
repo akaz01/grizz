@@ -1,0 +1,103 @@
+![Grizz — Many panes. One thread.](docs/images/hero-en.png)
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8468ff" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Windows_11-x64-2b2c33" alt="Windows 11 x64">
+  <img src="https://img.shields.io/badge/status-early-b49bf0" alt="Early version">
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.ko.md">한국어</a> &nbsp;|&nbsp;
+  <a href="#get-started">Get started</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#privacy">Privacy</a> · <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+Run a few AI terminals at once and you end up hunting for the one that finished, or the one still waiting for your OK.<br>
+**Grizz is a Windows app that keeps them in one window, and helps split the work and bring it back together.**
+
+## Say it once. It gets split, done and merged.
+
+![You → Orchestrator → Codex, Gemini, Claude → another AI reviews → merge](docs/images/flow-en.png)
+
+Tell the Orchestrator what you want and it hands each part to an AI that suits it. Every worker can use its own git worktree, so they don't collide. Larger changes merge only after **an AI that didn't write them** has reviewed them. You choose who leads and who works.
+
+## Why you might like it
+
+| | |
+|---|---|
+| **See everything** | Working, waiting for you, or done: it's all in the list. View terminals as tabs or a grid. |
+| **Get past usage limits** | When one AI hits its limit, another can pick up the task, with your permission. |
+| **Stay focused** | You're notified only when work finishes or needs a decision while you're looking elsewhere. |
+| **Talk to it** | Hold F2 and speak. Audio is transcribed on your own computer. |
+| **Keep it light** | Hidden terminals rest and nothing animates forever. The bear in the corner shows how busy your PC is. |
+| **Use it as a terminal** | No AI needed: run as many PowerShell, Command Prompt and Git Bash sessions as you like. |
+
+![Dark and light themes](docs/images/themes-en.png)
+
+<sub>Images use a sample project and a sample conversation.</sub>
+
+## Get started
+
+There's no packaged release yet, so for now you run it from source.
+
+```powershell
+git clone https://github.com/akaz01/grizz.git
+cd grizz
+npm ci
+npm run dev
+```
+
+**You'll need**
+- Windows 11, 64-bit (Windows 10 is untested; macOS and Linux aren't supported yet)
+- [Git for Windows](https://git-scm.com/download/win) and Node.js 24
+- The AI tools you want: Claude Code, Codex CLI or agy (Gemini), **installed and signed in separately with your own account and plan**
+
+**Your first five minutes**
+1. Click **Add folder** to open a project.
+2. Press **+** for a terminal and start `claude`, `codex` or `agy` as usual.
+3. To hand out work, click **Orchestrator** at the top right and say what you want.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| `Ctrl`+`1`–`8` | Go to that terminal |
+| `Ctrl`+`.` | Next thing to check (needs your OK, or done) |
+| `Ctrl`+`Shift`+`G` | Switch between tabs and grid |
+| `Ctrl`+`Shift`+`O` | Show or hide the Orchestrator |
+| `Ctrl`+`Shift`+`F` | Find in terminal |
+| Hold `F2` | Dictate |
+| `F1` | All shortcuts |
+
+## Privacy
+
+- Grizz collects and sends no usage data.
+- It goes online to check for updates (GitHub) and, only when you ask, to download the speech model (Hugging Face, about 547 MB).
+- AI tools you run in a terminal talk directly to their own services, under those companies' terms.
+
+> [!IMPORTANT]
+> Commands from an AI really run on your computer. Read them before you accept, and keep important folders under git. Running several AIs also uses more of each plan's quota.
+
+<details>
+<summary><b>Development</b></summary>
+
+<br>
+
+```powershell
+npm run typecheck
+npm run lint
+npm test            # unit tests
+npm run test:e2e    # drives the real app (Windows; uses no AI quota)
+npm run dist        # builds the installer
+```
+
+`npm run dist` needs `whisper-server.exe` and its DLLs from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in `vendor/whisper`. They are too large for the repository. You don't need them for `npm run dev` or the unit tests.
+
+Code comments are in Korean. Issues and pull requests are welcome in English or Korean: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+</details>
+
+## License
+
+[MIT](LICENSE)
+
+<sub>Claude, Codex and Gemini are trademarks of their owners. Grizz is an independent project, not affiliated with Anthropic, OpenAI or Google.</sub>

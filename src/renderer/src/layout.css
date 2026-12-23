@@ -1,0 +1,229 @@
+/* 배치: 왼쪽 목록 · 위쪽 한 줄 · 한 장의 판(터미널과 입력칸).
+   원칙: 같은 이름은 한 번만, 선 대신 바탕색으로 나누고, 색은 뜻이 있을 때만(금색은 "허락 필요"에만). */
+
+/* ---------- 왼쪽: 목록 ---------- */
+.sidebar { display: flex; flex-direction: column; width: 226px; min-height: 0; background: var(--panel); }
+.sidebar__head { flex: none; display: flex; align-items: center; height: var(--bar-height); padding: 0 10px 0 20px; }
+.sidebar__brand { flex: 1; font-size: 14px; font-weight: 600; }
+.sidebar__list { flex: 1; min-height: 0; margin: 0; padding: 0 10px 8px; overflow-y: auto; list-style: none; }
+.sidebar__list::-webkit-scrollbar { width: 6px; }
+.sidebar__list::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--border-2); }
+.sidebar__tools { flex: none; padding: 6px 10px 4px; color: var(--text-dim); }
+.sidebar__foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 14px 10px 10px 18px; }
+
+/* 프로젝트: 작은 제목. 단추는 마우스를 올렸을 때만 */
+.project { margin-top: 10px; }
+.project__row { display: flex; align-items: center; height: 28px; padding-left: 10px; border-radius: var(--radius); color: var(--text-faint); }
+.project__name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0; border: 0; background: transparent; font-size: 12px; font-weight: 600; text-align: left; }
+.project__name:hover { color: var(--text); }
+.project__label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project__btn { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; opacity: 0; }
+.project__row:hover .project__btn, .project__btn:focus-visible, .project__btn--folded { opacity: 1; }
+.project__btn:hover { background: var(--hover); color: var(--text); }
+.project__btn--remove:hover { color: var(--danger); }
+.project__btn--folded .icon { transform: rotate(-90deg); }
+.project__rename, .tab__rename { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; outline: none; }
+.project--confirm { padding: 8px 10px; border-radius: 8px; background: var(--panel-raised); color: var(--text-dim); font-size: 12px; line-height: 1.5; }
+.project__confirm-actions { display: flex; gap: 6px; margin-top: 6px; }
+.project__confirm-actions button { height: 26px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--radius); background: transparent; color: var(--text); font-size: 12px; }
+.project__confirm-actions .danger { border-color: var(--danger); color: var(--danger); }
+.project__sessions { margin: 0; padding: 0; list-style: none; }
+
+/* 터미널 한 줄 */
+.session { position: relative; display: flex; border-radius: 8px; color: var(--text-dim); }
+.session:hover { background: var(--hover); color: var(--text); }
+.session--off { color: var(--text-faint); }
+.session--active, .session--active:hover { background: var(--panel-raised); color: var(--text); font-weight: 600; }
+.session__open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-weight: inherit; text-align: left; }
+.sidebar__tools > .session__open:hover { background: var(--hover); color: var(--text); }
+.sidebar__tools > .session__open .icon { width: 12px; margin: 0 -2px; }
+.session__open--idle { cursor: default; }
+/* 새 버전을 받아 두었을 때만 나오는 줄 (멈춰 있는 색만, 움직이는 효과 없음) */
+.sidebar__tools > .update-row, .sidebar__tools > .update-row:hover { margin-top: 4px; background: var(--accent-bg); color: var(--accent-text); }
+.update-row__icon { flex: none; width: 8px; font-size: 14px; line-height: 1; }
+.update-row__version { flex: none; font-size: 12px; }
+.session__open .knot-icon { margin: 0 -2px; }
+.session__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.session__state { flex: none; color: var(--text-faint); font-size: 12px; font-weight: 400; }
+.session__state--ask { color: var(--warn); font-weight: 600; }
+.session__state--done { color: var(--ok); }
+/* 상태 점: 켜짐 · 일하는 중(1초마다 바뀜, 부드러운 효과 없음) · 허락 필요 · 꺼짐 · 멈춤 */
+.session__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.session__dot--busy { background: var(--accent); animation: busy-pulse 2s step-end infinite; }
+.session__dot--ask { background: var(--warn); }
+.session__dot--off { background: var(--dot-off); }
+.session__dot--stopped { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
+.session__num { flex: none; width: 14px; height: 14px; margin: 0 -3px; border-radius: 3px; background: var(--accent); color: var(--bg); font: 700 10px/14px 'Cascadia Mono', Consolas, monospace; text-align: center; }
+/* 닫기: 마우스를 올리면 상태 글자 자리에 나온다 */
+.session__close { position: absolute; top: 5px; right: 6px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-faint); font-size: 14px; line-height: 1; opacity: 0; }
+.session:hover .session__close, .session__close:focus-visible { opacity: 1; }
+.session:hover:has(.session__close) .session__state { visibility: hidden; }
+.session:hover:has(.session__close) .session__open { padding-right: 30px; }
+.session__close:hover { background: var(--border-2); color: var(--text); }
+
+/* Orchestrator 아래의 Workers */
+.workers__progress { display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 10px 0 28px; color: var(--text-faint); font-size: 12px; }
+.workers__bar { flex: 1; display: flex; height: 4px; overflow: hidden; border-radius: 2px; background: var(--border-2); }
+.workers__bar i { display: block; flex-basis: 0; }
+.workers__seg--done { background: var(--ok); }
+.workers__seg--busy { background: var(--accent); }
+.workers__seg--ask { background: var(--warn); }
+.workers__seg--wait { background: var(--border-2); }
+.workers__seg--fail { background: var(--danger); }
+.session--worker .session__open { height: 28px; padding-left: 28px; }
+.worker__id { flex: none; color: var(--text-faint); font: 11px 'Cascadia Mono', Consolas, monospace; }
+.worker__merge { flex: none; padding: 0 5px; border: 1px solid var(--border-2); border-radius: 4px; color: var(--text-faint); font-size: 11px; line-height: 16px; }
+
+/* 컴퓨터 상태: 곰돌이(그림 한 장에서 한 칸만 보인다. 칸은 PcBear가 바꾼다)와 한마디 */
+.pc { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 45px; }
+.pc-bear { --width: 50px; flex: none; width: var(--width); height: calc(var(--width) * 0.9); background: url('./assets/bear.webp') 0 0 / 1000% 300% no-repeat; }
+.pc__text { display: grid; gap: 1px; min-width: 0; white-space: nowrap; }
+.pc__word { font-weight: 600; }
+.pc__numbers { color: var(--text-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pc--compact { flex: none; min-height: 0; }
+.pc--compact .pc-bear { --width: 40px; }
+
+/* ---------- 왼쪽: 접은 모습 (첫 글자만) ---------- */
+.rail { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 52px; min-height: 0; padding: 0 0 8px; background: var(--panel); }
+/* 프로젝트가 많으면 이 칸만 넘긴다 (곰돌이·설정과 아래 입력칸이 창 밖으로 밀리지 않게). 여백은 배지가 잘리지 않을 만큼 */
+.rail__projects { flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; min-height: 0; padding: 4px 0; overflow-y: auto; scrollbar-width: none; }
+.rail__head { flex: none; display: grid; place-items: center; width: 100%; height: var(--bar-height); }
+.rail__spacer { flex: 1; }
+.rail__project, .rail__btn { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 14px; font-weight: 600; }
+.rail__project:hover, .rail__btn:hover { background: var(--hover); color: var(--text); }
+.rail__project--active { background: var(--panel-raised); color: var(--text); }
+.rail__btn--update, .rail__btn--update:hover { background: var(--accent-bg); color: var(--accent-text); }
+.rail__ask { flex: none; width: 36px; height: 24px; border: 0; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 700; }
+.rail__badge { position: absolute; top: -3px; right: -4px; display: grid; place-items: center; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--warn-fill); color: var(--on-warn); font-size: 10px; font-weight: 700; line-height: 15px; }
+.rail__badge--done { background: var(--ok); color: var(--bg); }
+.rail__marks { display: grid; grid-template-columns: repeat(3, 6px); gap: 3px; margin: -2px 0 2px; }
+.rail__mark { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.rail__mark--busy { background: var(--accent); }
+.rail__mark--ask { background: var(--warn); }
+.rail__mark--off, .rail__mark--stopped { background: var(--dot-off); }
+
+/* ---------- 위쪽 한 줄 (창 제목줄 겸용) ---------- */
+.tabbar { flex: none; display: flex; align-items: center; gap: 4px; height: var(--bar-height); padding: 0 8px 0 14px; background: var(--panel); }
+.tabbar__title { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.tabbar__project { flex: none; max-width: 140px; padding-right: 8px; overflow: hidden; color: var(--text-dim); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.tabbar__tabs { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tabbar__tabs::-webkit-scrollbar { display: none; }
+.tabbar__divider { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--border-2); }
+.tabbar__spacer { flex: 1; min-width: 16px; align-self: stretch; }
+.git { flex: 0 1 auto; display: inline-flex; gap: 6px; min-width: 0; max-width: 220px; margin-left: 10px; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+.git__branch { overflow: hidden; text-overflow: ellipsis; }
+
+/* 탭 (목록을 접었을 때) */
+.tab { position: relative; flex: none; display: flex; align-items: center; gap: 8px; max-width: 200px; height: 28px; padding: 0 4px 0 10px; border-radius: 8px; color: var(--text-dim); white-space: nowrap; cursor: pointer; user-select: none; }
+.tab:hover { background: var(--hover); color: var(--text); }
+.tab--active, .tab--active:hover { background: var(--panel-raised); color: var(--text); font-weight: 600; }
+.tab__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot-off); }
+.tab__dot--running, .tab__dot--starting { background: var(--ok); }
+.tab__dot--busy { background: var(--accent); animation: busy-pulse 2s step-end infinite; }
+.tab__dot--error { background: var(--danger); }
+/* 끝난 탭: 속이 빈 점 (아직 안 켠 탭의 흐린 점과 구분) */
+.tab__dot--exited { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-dim); }
+.tab__title { min-width: 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }
+.tab__close { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-faint); font-size: 14px; line-height: 1; opacity: 0; }
+.tab:hover .tab__close, .tab--active .tab__close, .tab__close:focus-visible { opacity: 1; }
+.tab__close:hover { background: var(--border-2); color: var(--text); }
+/* PowerShell 탭: 평소엔 핀, 보고 있을 때는 같은 자리에 "다시 열기" (폭은 그대로) */
+.tab__slot { flex: none; display: grid; place-items: center; }
+.tab__slot > * { grid-area: 1 / 1; }
+.tab__slot .tab__pin { pointer-events: none; } /* 겹친 핀이 "다시 열기" 클릭을 가로채지 않게 */
+.tab--global.tab--active .tab__pin { opacity: 0; }
+.tab__ps { color: var(--text-faint); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; font-weight: 700; }
+.tab__pin { color: var(--text-faint); }
+.tab__task { flex: none; padding: 0 6px; border-radius: 9px; background: var(--accent-bg); color: var(--accent); font-size: 12px; font-weight: 600; line-height: 16px; }
+
+/* 점을 두르는 고리: AI가 기억하는 양(context)이 많이 찼을 때만. 점보다 넘치는 만큼 자리를 되돌려 글자가 밀리지 않는다. */
+.ctx-ring { --ring: var(--warn); flex: none; position: relative; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -4px; }
+.ctx-ring--danger { --ring: var(--danger); }
+.ctx-ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--ring) var(--used), var(--border-2) 0); mask: radial-gradient(closest-side, transparent 74%, #000 80%); }
+
+/* Workers 칩: 일꾼 탭들을 하나로 묶는다 */
+.runchip { position: relative; flex: none; display: flex; align-items: center; }
+.runchip__button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+.runchip__button:hover { background: var(--hover); color: var(--text); }
+.runchip__button--ask { background: var(--warn-bg); }
+.runchip__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.runchip__ask { color: var(--warn); font-weight: 600; }
+.runpanel { left: auto; right: 0; }
+
+/* 격자 켜기 · 범위 · 쪽 */
+.viewctl { flex: none; display: flex; align-items: center; gap: 2px; font-size: 12px; }
+.viewctl__btn { height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-faint); font-size: 12px; }
+.viewctl__btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.viewctl__btn--on { background: var(--panel-raised); color: var(--text); }
+.viewctl__btn:disabled { opacity: 0.3; cursor: default; }
+.viewctl__pager { display: inline-flex; align-items: center; gap: 2px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+/* Orchestrator 단추: 처음 보는 사람도 찾게 글자로 */
+.orchopen { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--panel-raised); color: var(--accent-text); font-weight: 600; white-space: nowrap; }
+.orchopen:hover { background: var(--border-2); }
+
+/* ---------- 한 장의 판: 터미널과 입력칸 ---------- */
+.workspace { background: var(--panel); }
+.sheet { flex: 1; display: flex; flex-direction: column; min-height: 0; border-top-left-radius: 12px; background: var(--bg); }
+.app--orch-open .sheet { border-top-right-radius: 12px; }
+/* 바뀐 줄 보기는 판을 가득 채우므로 모서리를 같이 둥글게 (판을 잘라 내면 터미널을 그릴 때마다 일이 늘어서 쓰지 않는다) */
+.sheet :is(.fileview, .fileview__head) { border-top-left-radius: 12px; }
+/* 격자는 칸 머리줄이 위쪽 줄과 같은 색으로 이어지므로 모서리를 둥글리지 않고, 아래 칸이 입력칸에 붙지 않게 띄운다 */
+.sheet:has(.grid) { border-radius: 0; }
+.sheet .grid { bottom: 8px; }
+.terminal-area { padding: 14px 8px 4px 20px; }
+
+/* 입력칸은 늘 한 줄 높이: 긴 글(받아쓰기 등)은 칸 안에서 넘긴다. (줄이 늘어 터미널 자리를 빼앗지 않게) */
+.input-bar { position: relative; flex: none; padding: 0 12px 10px 14px; }
+.input-bar__box { display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 3px 0 0; border: 1px solid transparent; border-radius: 9px; background: var(--panel-raised); }
+.input-bar__box:focus-within { border-color: var(--accent-line); }
+/* 위아래 여백 없이 줄 높이 = 칸 높이(28px): 넘겨도 줄이 반쯤 걸치지 않고, 끝으로 넘기면 마지막 줄이 꼭 맞게 보인다. */
+.input-bar__field { flex: 1; display: block; min-width: 56px; height: 28px; padding: 0 13px; overflow-y: auto; border: 0; background: transparent; color: var(--text); font: inherit; line-height: 28px; resize: none; }
+.input-bar__field:focus-visible { outline: none; }
+.input-bar__field::-webkit-scrollbar { width: 6px; }
+.input-bar__field::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--border-2); }
+/* 비어 있을 때 안내 글이 좁은 창에서 두 줄로 내려가지 않게: 한 줄로 두고 넘치면 자른다 (글을 쓰면 원래대로 줄바꿈) */
+.input-bar__field:placeholder-shown { overflow: hidden; white-space: nowrap; }
+.input-bar__field::placeholder { overflow: hidden; color: var(--text-dim); white-space: nowrap; text-overflow: ellipsis; }
+.input-bar__field:disabled::placeholder { color: var(--text-faint); }
+.input-bar .modelchip { padding: 0; }
+.input-bar .saved__opener { width: 28px; height: 28px; border: 0; }
+.input-bar .saved__opener:hover:not(:disabled), .input-bar .saved__opener[aria-expanded='true'] { background: var(--border-2); }
+.input-bar__send { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; }
+.input-bar__send:hover:not(:disabled) { background: var(--accent-text); }
+.input-bar__send:disabled { cursor: default; }
+.input-bar__field:disabled ~ .input-bar__send { background: transparent; color: var(--text-faint); }
+
+/* 음성 받아쓰기(F2): 녹음 중엔 입력칸 테두리가 붉고 소리 크기만큼 빛난다. 상태는 입력줄 위에 겹쳐 띄운다 (새 줄 없음) */
+.input-bar--recording .input-bar__box { border-color: var(--danger); box-shadow: 0 0 0 calc(1px + var(--mic-level, 0) * 4px) color-mix(in srgb, var(--danger) 30%, transparent); transition: box-shadow 90ms linear; }
+.input-bar--transcribing .input-bar__box { border-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .input-bar--recording .input-bar__box { transition: none; }
+  .session__dot--busy, .tab__dot--busy { animation: none; }
+}
+.input-bar__speech { position: absolute; left: 50%; bottom: calc(100% + 6px); z-index: 30; max-width: min(640px, 90%); padding: 5px 12px; border: 1px solid var(--border-2); border-radius: 999px; background: var(--panel-raised); box-shadow: 0 6px 20px var(--shadow); color: var(--text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: translateX(-50%); pointer-events: none; }
+.input-bar--recording .input-bar__speech { border-color: var(--danger); }
+.input-bar__speech--notice { border-radius: var(--radius); white-space: normal; }
+/* 받아쓰기 모델 내려받기 말풍선: 단추를 누를 수 있게 한다 */
+.input-bar__offer { display: flex; align-items: center; gap: 8px; max-width: min(760px, 94%); border-radius: var(--radius); white-space: normal; pointer-events: auto; }
+.input-bar__offer button { flex: none; height: 24px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 4px; background: transparent; color: var(--text); font-size: 12px; }
+.input-bar__offer button:hover { background: var(--hover); }
+.input-bar__offer .input-bar__offer-primary { border-color: var(--accent); color: var(--accent); }
+.input-bar__offer-meter { flex: none; width: 90px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--border-2); }
+.input-bar__offer-meter > span { display: block; height: 100%; background: var(--accent); }
+
+/* ---------- 오른쪽 Orchestrator: 틀과 같은 바탕, 선 없이 ---------- */
+.orch { border-left: 0; }
+.orch__head, .orch__input { border: 0; }
+/* 좁은 창에서는 상태 글자가 잘리므로 색 점만 (글자는 아래쪽 줄에도 있다) */
+@media (max-width: 1400px) {
+  .orch .chat__status { font-size: 0; }
+}
+
+/* 좁은 창 */
+@media (max-width: 1100px) {
+  .sidebar { width: 208px; }
+}
+
+/* 화면에는 안 보이고 화면 읽기 프로그램만 읽는 글자 */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

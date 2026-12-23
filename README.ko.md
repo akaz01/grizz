@@ -1,0 +1,103 @@
+![Grizz — 여러 AI를 한 화면에서, 한 줄로 지휘하세요](docs/images/hero-ko.png)
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8468ff" alt="MIT 허가서"></a>
+  <img src="https://img.shields.io/badge/Windows_11-x64-2b2c33" alt="Windows 11 64비트">
+  <img src="https://img.shields.io/badge/상태-초기_버전-b49bf0" alt="초기 버전">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>한국어</b> &nbsp;|&nbsp;
+  <a href="#시작하기">시작하기</a> · <a href="#단축키">단축키</a> · <a href="#개인정보">개인정보</a> · <a href="CONTRIBUTING.md">함께 만들기</a>
+</p>
+
+AI 터미널을 여러 개 켜 두면 어느 창이 끝났는지, 어느 창이 허락을 기다리는지 찾아다니게 됩니다.<br>
+**Grizz는 그 터미널들을 한 창에 모으고, 일을 나누고 합치는 것까지 도와주는 Windows 앱입니다.**
+
+## 한 번 말하면, 나눠서 끝냅니다
+
+![나 → Orchestrator → Codex·Gemini·Claude → 다른 AI가 검토 → 합치기](docs/images/flow-ko.png)
+
+할 일을 Orchestrator에게 말하면 일마다 맞는 AI에게 맡깁니다. 일꾼은 저마다 git 별도 폴더에서 일할 수 있어 서로 부딪히지 않습니다. 큰 변경은 **만들지 않은 AI의 검토를 통과해야** 합쳐집니다. 누가 지휘하고 누가 일할지는 설정에서 고릅니다.
+
+## 이런 점이 좋아요
+
+| | |
+|---|---|
+| **한눈에 보여요** | 일하는 중, 허락 필요, 끝남이 왼쪽 목록에 바로 보입니다. 탭으로도, 격자로도 봅니다. |
+| **한도에 걸려도 이어 가요** | 한 AI가 사용량 한도에 걸리면, 허락을 받고 다른 AI가 하던 일을 이어받습니다. |
+| **조용해요** | 다른 창을 보는 동안 일이 끝나거나 결정이 필요할 때만 알려 줍니다. |
+| **말로 시켜요** | F2를 누른 채 말하면 받아써 줍니다. 소리는 내 컴퓨터 안에서만 처리합니다. |
+| **가벼워요** | 안 보는 화면은 쉬고, 끝없이 도는 효과가 없습니다. 왼쪽 아래 곰이 컴퓨터가 얼마나 바쁜지 알려 줍니다. |
+| **그냥 터미널로도 좋아요** | AI가 없어도 PowerShell, 명령 프롬프트, Git Bash를 여러 개 띄워 쓸 수 있습니다. |
+
+![다크 모드와 화이트 모드](docs/images/themes-ko.png)
+
+<sub>그림은 예시 프로젝트와 예시 대화로 만들었습니다.</sub>
+
+## 시작하기
+
+아직 설치 파일을 내놓기 전이라, 지금은 코드에서 바로 켭니다.
+
+```powershell
+git clone https://github.com/akaz01/grizz.git
+cd grizz
+npm ci
+npm run dev
+```
+
+**필요한 것**
+- Windows 11 64비트 (Windows 10은 아직 시험하지 않았고, macOS와 Linux는 아직 지원하지 않습니다)
+- [Git for Windows](https://git-scm.com/download/win), Node.js 24
+- 쓰고 싶은 AI 도구: Claude Code, Codex CLI, agy(Gemini). **각자의 계정과 요금제로 따로 설치하고 로그인해야 합니다.**
+
+**처음 5분**
+1. **폴더 추가**를 눌러 프로젝트를 엽니다.
+2. **+** 로 터미널을 열고 평소처럼 `claude`, `codex`, `agy`를 켭니다.
+3. 일을 나눠 맡기고 싶으면 오른쪽 위 **Orchestrator**를 누르고 할 일을 말합니다.
+
+## 단축키
+
+| 키 | 하는 일 |
+|---|---|
+| `Ctrl`+`1`~`8` | 그 번호의 터미널로 |
+| `Ctrl`+`.` | 다음 확인할 것으로 (허락 필요 · 끝남) |
+| `Ctrl`+`Shift`+`G` | 탭 보기 ↔ 격자 보기 |
+| `Ctrl`+`Shift`+`O` | Orchestrator 열기·닫기 |
+| `Ctrl`+`Shift`+`F` | 터미널에서 글자 찾기 |
+| `F2` 누른 채 | 말로 입력 |
+| `F1` | 모든 단축키 보기 |
+
+## 개인정보
+
+- Grizz는 사용 기록을 모으거나 보내지 않습니다.
+- 인터넷은 새 버전을 확인할 때(GitHub)와 받아쓰기 모델을 내려받을 때(Hugging Face, 약 547MB, 누를 때만) 씁니다.
+- 터미널에서 켠 AI 도구는 각 회사의 서비스와 직접 통신하며, 그 회사의 약관을 따릅니다.
+
+> [!IMPORTANT]
+> AI가 시킨 명령은 내 컴퓨터에서 실제로 실행됩니다. 허락을 묻는 명령을 읽고 누르고, 중요한 폴더는 git으로 관리하세요. 여러 AI를 함께 쓰면 사용량도 그만큼 더 듭니다.
+
+<details>
+<summary><b>만드는 사람을 위해</b></summary>
+
+<br>
+
+```powershell
+npm run typecheck   # 형 검사
+npm run lint        # 규칙 검사
+npm test            # 단위 시험
+npm run test:e2e    # 실제 앱을 띄우는 시험 (Windows, AI 사용량을 쓰지 않음)
+npm run dist        # 설치 파일 만들기
+```
+
+`npm run dist`에는 [whisper.cpp](https://github.com/ggml-org/whisper.cpp)의 `whisper-server.exe`와 dll이 `vendor/whisper`에 있어야 합니다. 크기가 커서 저장소에는 넣지 않았습니다. 개발 실행과 단위 시험에는 없어도 됩니다.
+
+함께하는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 배포 방법은 [docs/release.md](docs/release.md)에 있습니다.
+
+</details>
+
+## 사용 허가
+
+[MIT](LICENSE)
+
+<sub>Claude, Codex, Gemini는 각 회사의 상표입니다. Grizz는 Anthropic, OpenAI, Google과 관계없는 독립 프로젝트입니다.</sub>

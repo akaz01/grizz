@@ -1,0 +1,129 @@
+/* 화면 색은 모두 여기에: 기본은 다크(숯색), <html data-theme="light">이면 화이트.
+   창 바탕·제목줄 색(--bg·--panel·--text-dim)은 src/shared/theme.ts, 터미널 색은 terminal/terminalAppearance.ts와 맞춘다. */
+:root {
+  /* 스크롤 막대·체크 칸 같은 기본 부품도 어둡게 */
+  color-scheme: dark;
+  --bg: #121017;
+  --panel: #1c1c1f;
+  --panel-raised: #323238;
+  --hover: #28282d;
+  --border: #2e2e33;
+  --border-2: #44444c;
+  --text: #f2f2f4;
+  --text-dim: #bcbcc4;
+  /* 흐린 글자도 읽히게 (대비 4.5:1 이상) */
+  --text-faint: #9b9ba5;
+  /* 강조(초점·보는 중·기본 단추)는 브랜드 라벤더. 금색은 "허락 필요" 한 가지 뜻으로만 쓴다 */
+  --accent: #b49bf0;
+  --accent-bg: #2b2638;
+  --accent-line: #4a4170;
+  /* 바탕 위의 보라 글자 */
+  --accent-text: #d3c4f8;
+  /* 보라로 채운 단추 위의 글자 */
+  --on-accent: #1a1326;
+  /* 꺼진 터미널의 점 */
+  --dot-off: #5a5a64;
+  --ok: #8fd3b0;
+  --warn: #efc27a;
+  --warn-bg: #241d12;
+  --warn-line: #4f4020;
+  /* 금색으로 채운 곳: 허락 카드의 왼쪽 선, [허락] 단추, 허락 필요 표시와 그 위의 글자 */
+  --warn-mark: #efc27a;
+  --warn-fill: #efc27a;
+  --on-warn: #241b05;
+  --danger: #ee8c94;
+  --kind-shell: #a9a2ba;
+  --kind-claude: #e0915f;
+  --kind-codex: #5fc9a0;
+  --kind-agy: #6fa8f5;
+  --kind-orchestrator: #b49bf0;
+  /* 떠 있는 것의 그림자, 창 뒤를 어둡게 덮는 막 */
+  --shadow: rgb(0 0 0 / 0.45);
+  --scrim: rgb(0 0 0 / 0.45);
+  --settings-bg: var(--panel-raised);
+
+  /* 대화창 */
+  --orch-bg: #161618;
+  --orch-warn-bg: #2a2418;
+  --orch-warn-line: #5c4b26;
+  --code-bg: #2a2a2f;
+  --me-bg: #372f52;
+  --me-text: #ffffff;
+  --ask-code-bg: #14110a;
+  --ask-code-line: #33301f;
+  --ask-code-text: #e8dcc0;
+  --risk-read-bg: #18261d;
+  --risk-read-text: #9ee0b0;
+  --risk-change-bg: #2a2018;
+  --risk-change-text: #f2b48a;
+  --risk-run-bg: #2a1b1d;
+  --risk-run-text: #f2b7b7;
+
+  /* 끝난 일 카드 · 바뀐 줄 보기 */
+  --done-bg: #121a17;
+  --done-line: rgb(143 209 158 / 0.35);
+  --done-files-bg: rgb(0 0 0 / 0.15);
+  --diff-add: rgb(95 201 160 / 0.1);
+  --diff-del: rgb(239 138 138 / 0.1);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #f3f3f5;
+  --panel-raised: #e3e3e8;
+  --hover: #e9e9ed;
+  --border: #dcdce1;
+  --border-2: #bdbdc6;
+  --text: #1c1c20;
+  --text-dim: #4a4a54;
+  --text-faint: #63636d;
+  --accent: #6a48c4;
+  --accent-bg: #e8e0fa;
+  --accent-line: #c4b2ee;
+  --accent-text: #5535ad;
+  --on-accent: #ffffff;
+  --dot-off: #a3a3ad;
+  --ok: #17693f;
+  --warn: #8a5a00;
+  --warn-bg: #fff6df;
+  --warn-line: #e8cf94;
+  --warn-mark: #d99a1c;
+  --warn-fill: #e0a32e;
+  --danger: #b3303c;
+  --kind-shell: #63636d;
+  --kind-claude: #b85a2b;
+  --kind-codex: #146a4b;
+  --kind-agy: #2b67c4;
+  --kind-orchestrator: #6a48c4;
+  --shadow: rgb(30 25 50 / 0.18);
+  --scrim: rgb(30 25 50 / 0.28);
+  --settings-bg: #fafafb;
+
+  --orch-bg: #ffffff;
+  --orch-warn-bg: var(--warn-bg);
+  --orch-warn-line: var(--warn-line);
+  --code-bg: #e8e8ec;
+  --me-bg: #e4dbfa;
+  --me-text: #1c1c20;
+  --ask-code-bg: #ffffff;
+  --ask-code-line: #e8cf94;
+  --ask-code-text: #3b2c08;
+  --risk-read-bg: #dff2e6;
+  --risk-read-text: #1b5e3c;
+  --risk-change-bg: #fbe6d8;
+  --risk-change-text: #84380f;
+  --risk-run-bg: #fbe3e3;
+  --risk-run-text: #8f2430;
+
+  --done-bg: #f1faf5;
+  --done-line: #a9d8bf;
+  --done-files-bg: rgb(31 122 82 / 0.06);
+  --diff-add: rgb(31 122 82 / 0.1);
+  --diff-del: rgb(179 48 60 / 0.09);
+}
+
+/* 고리 무늬는 어두운 바탕용 옅은 색이라, 흰 바탕에서는 진하게 */
+:root[data-theme='light'] .knot-icon { filter: saturate(1.7) brightness(0.78); }
+/* 판과 바탕이 둘 다 밝아 경계가 흐리다 */
+:root[data-theme='light'] .sheet { box-shadow: 0 0 0 1px var(--border); }
