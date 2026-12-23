@@ -72,6 +72,8 @@ AI 터미널을 여러 개 켜 두면 어느 창이 끝났는지, 어느 창이 
 - 인터넷은 새 버전을 확인할 때(GitHub)와 받아쓰기 모델을 내려받을 때(Hugging Face, 약 547MB, 누를 때만) 씁니다.
 - 터미널에서 켠 AI 도구는 각 회사의 서비스와 직접 통신하며, 그 회사의 약관을 따릅니다.
 
+자세한 내용은 [개인정보 안내](docs/privacy.md)에 있습니다.
+
 > [!IMPORTANT]
 > AI가 시킨 명령은 내 컴퓨터에서 실제로 실행됩니다. 허락을 묻는 명령을 읽고 누르고, 중요한 폴더는 git으로 관리하세요. 여러 AI를 함께 쓰면 사용량도 그만큼 더 듭니다.
 
@@ -99,7 +101,7 @@ npm run test:e2e    # 실제 앱을 띄우는 시험 (Windows, AI 사용량을 �
 npm run dist        # 설치 파일 만들기
 ```
 
-`npm run dist`에는 [whisper.cpp](https://github.com/ggml-org/whisper.cpp)의 `whisper-server.exe`와 dll이 `vendor/whisper`에 있어야 합니다. 크기가 커서 저장소에는 넣지 않았습니다. 개발 실행과 단위 시험에는 없어도 됩니다.
+`npm run dist`를 하기 전에 `npm run fetch:whisper`로 받아쓰기 엔진을 한 번 받아 두세요. 개발 실행과 단위 시험에는 없어도 됩니다.
 
 함께하는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 배포 방법은 [docs/release.md](docs/release.md)에 있습니다.
 
@@ -107,6 +109,6 @@ npm run dist        # 설치 파일 만들기
 
 ## 사용 허가
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [코드 서명 정책](docs/code-signing-policy.md)
 
 <sub>Claude, Codex, Gemini는 각 회사의 상표입니다. Grizz는 Anthropic, OpenAI, Google과 관계없는 독립 프로젝트입니다.</sub>

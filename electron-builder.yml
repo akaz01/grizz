@@ -3,6 +3,7 @@ appId: com.grizz.app
 # 파일·폴더 이름은 영어로 (일부 도구가 한글 경로를 잘 다루지 못함). 바로 가기 이름도 영어(Grizz).
 productName: Grizz
 executableName: grizz
+copyright: Copyright © 2026 akaz01 and Grizz contributors
 directories:
   output: release
   buildResources: build

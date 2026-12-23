@@ -72,6 +72,8 @@ Get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is read
 - It goes online to check for updates (GitHub) and, only when you ask, to download the speech model (Hugging Face, about 547 MB).
 - AI tools you run in a terminal talk directly to their own services, under those companies' terms.
 
+Details are in the [privacy policy](docs/privacy.md).
+
 > [!IMPORTANT]
 > Commands from an AI really run on your computer. Read them before you accept, and keep important folders under git. Running several AIs also uses more of each plan's quota.
 
@@ -99,7 +101,7 @@ npm run test:e2e    # drives the real app (Windows; uses no AI quota)
 npm run dist        # builds the installer
 ```
 
-`npm run dist` needs `whisper-server.exe` and its DLLs from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in `vendor/whisper`. They are too large for the repository. You don't need them for `npm run dev` or the unit tests.
+Run `npm run fetch:whisper` once before `npm run dist` to get the speech engine. You don't need it for `npm run dev` or the unit tests.
 
 Code comments are in Korean. Issues and pull requests are welcome in English or Korean: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -107,6 +109,6 @@ Code comments are in Korean. Issues and pull requests are welcome in English or 
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [Code signing policy](docs/code-signing-policy.md)
 
 <sub>Claude, Codex and Gemini are trademarks of their owners. Grizz is an independent project, not affiliated with Anthropic, OpenAI or Google.</sub>
