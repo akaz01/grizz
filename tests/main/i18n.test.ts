@@ -111,6 +111,7 @@ const KEPT: Record<string, RegExp> = {
   'shared/tabTitle.ts': /터미널\|/, // 앱이 붙인 이름 알아보기
   'shared/speech.ts': /설치되지 않았어요/, // 화면이 이 글을 보고 내려받기를 띄우는 약속된 값
   'shared/ipc.ts': /^검사하지 못했어요$/, // 화면이 이 글을 보고 다른 안내를 고르는 약속된 값
+  'renderer/src/components/FileIcon.tsx': /^한$/, // 한글 문서 아이콘 속 글자
   'renderer/src/components/SettingsDialog.tsx': /^(언어 · Language|한국어)$/, // 두 언어를 함께 적는다
   'renderer/src/preview/cellFormat.ts': /^(오전|오후|요일|[월화수목금토일]|yyyy"년".*)$/, // 엑셀 문서 속 날짜의 글자 (화면 글이 아니라 문서 내용)
   'renderer/src/terminal/terminalAppearance.ts': /^가나다/, // 글꼴 불러오기용

@@ -31,7 +31,28 @@
 .filetree__arrow { flex: none; display: grid; place-items: center; width: 12px; color: var(--text-faint); }
 .filetree__arrow .icon { transform: rotate(-90deg); }
 .filetree__arrow--open .icon { transform: none; }
-.filetree__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.filetree__name { flex: 1; min-width: 0; display: flex; margin-left: 2px; white-space: pre; }
+/* 이름이 길면 앞부분만 줄이고 확장자는 늘 보인다 */
+.filetree__stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.filetree__extension { flex: none; }
+.file-icon { flex: none; fill: none; stroke: #ffffff; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.file-icon__tile { fill: var(--tile); stroke: none; }
+.file-icon__solid { fill: #ffffff; stroke: none; }
+.file-icon__letter { fill: #ffffff; stroke: none; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; font-weight: 700; }
+.file-icon--folder { fill: var(--folder-bg); stroke: var(--folder); }
+.file-icon--hwp { --tile: #2b95d6; }
+.file-icon--sheet { --tile: #2f9e63; }
+.file-icon--word { --tile: #4a74d9; }
+.file-icon--slides { --tile: #d9683a; }
+.file-icon--pdf { --tile: #d64a4a; }
+.file-icon--markdown { --tile: #8a6fd1; }
+.file-icon--html { --tile: #c9822b; }
+.file-icon--image { --tile: #1f9d97; }
+.file-icon--video { --tile: #a45fd0; }
+.file-icon--audio { --tile: #cf5a94; }
+.file-icon--code { --tile: #5f7f9e; }
+.file-icon--archive { --tile: #9c7a4c; }
+.file-icon--text, .file-icon--other { --tile: #7d7d89; }
 .filetree__row--changed .filetree__name, .filetree__mark { color: var(--ok); }
 .filetree__mark { flex: none; font-size: 11px; }
 .filetree__note { margin: 0; padding: 4px 8px; color: var(--text-faint); font-size: 12px; line-height: 1.5; }

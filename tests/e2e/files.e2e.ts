@@ -103,6 +103,35 @@ test('창으로 돌아오면 그사이 생긴 파일이 보인다', async () => 
   await expect(row('later.txt')).toBeVisible()
 })
 
+test('파일마다 종류를 알리는 아이콘이 있고, 이름이 길어도 확장자는 끝까지 보인다', async () => {
+  const long = '2027 아주 긴 이름의 참가신청서 양식 (최종 수정본) 다시 고침.hwpx'
+  const names = [long, '예산표.xlsx', '회의록.docx', '발표 자료.pptx', '운영 안내.pdf', '작업 정리.md', 'index.html', '포스터.png', '소개.mp4', '녹음.mp3', '설정.json', '제출본.zip', '글꼴.ttf']
+  for (const name of names) writeFileSync(join(shopDir, name), '')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const longRow = files().getByRole('button', { name: `${long} 새 파일`, exact: true }) // 읽어 주는 이름은 나뉘지 않는다
+  await expect(longRow.locator('.file-icon--hwp')).toBeVisible()
+  await expect(row('예산표').locator('.file-icon--sheet')).toBeVisible()
+  await expect(row('src').locator('.file-icon--folder.file-icon--open')).toBeVisible()
+  await expect(row('ui').locator('.file-icon--folder:not(.file-icon--open)')).toBeVisible()
+  const seen = await longRow.evaluate((button) => {
+    const stem = button.querySelector('.filetree__stem')!
+    const extension = button.querySelector('.filetree__extension')!
+    const mark = button.querySelector('.filetree__mark')!
+    return {
+      isStemCut: stem.scrollWidth > stem.clientWidth,
+      extension: extension.textContent,
+      isExtensionWhole: extension.scrollWidth <= extension.clientWidth + 1 && extension.getBoundingClientRect().right <= mark.getBoundingClientRect().left,
+      isInside: mark.getBoundingClientRect().right <= button.getBoundingClientRect().right
+    }
+  })
+  expect(seen).toEqual({ isStemCut: true, extension: '.hwpx', isExtensionWhole: true, isInside: true })
+  await shot('icons-dark')
+  if (!SHOTS) return
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+  await shot('icons-light')
+  await page.evaluate(() => delete document.documentElement.dataset.theme)
+})
+
 test('Ctrl+Shift+E로 터미널 목록과 오가고, 목록을 접어 두었으면 펴서 보여 준다', async () => {
   await page.keyboard.press('Control+Shift+KeyE')
   await expect(files()).toHaveCount(0)

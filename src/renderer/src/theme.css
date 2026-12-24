@@ -59,6 +59,10 @@
   --risk-run-bg: #2a1b1d;
   --risk-run-text: #f2b7b7;
 
+  /* [파일] 목록의 폴더 아이콘 */
+  --folder: #d9b978;
+  --folder-bg: rgb(217 185 120 / 0.2);
+
   /* 끝난 일 카드 · 바뀐 줄 보기 */
   --done-bg: #121a17;
   --done-line: rgb(143 209 158 / 0.35);
@@ -115,6 +119,9 @@
   --risk-change-text: #84380f;
   --risk-run-bg: #fbe3e3;
   --risk-run-text: #8f2430;
+
+  --folder: #a87c2c;
+  --folder-bg: rgb(226 185 90 / 0.33);
 
   --done-bg: #f1faf5;
   --done-line: #a9d8bf;

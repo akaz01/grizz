@@ -3,8 +3,10 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { ChangedFiles } from '../../../shared/ipc'
 import type { Project } from '../../../shared/workspace'
 import { treeRows, useOpenFolders, type LoadedFolders, type TreeRow } from '../state/fileTree'
+import { fileIconOf, splitName } from '../state/fileIcon'
 import { useTouched } from '../state/useTouched'
 import { useUi } from '../state/uiStore'
+import { FileIcon, FolderIcon } from './FileIcon'
 import { ChevronIcon, SearchIcon } from './icons'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
@@ -110,6 +112,7 @@ function Row({ row, isViewed, onPress }: { row: TreeRow; isViewed: boolean; onPr
     )
   }
   const isFolder = row.kind === 'folder'
+  const { stem, extension } = isFolder ? { stem: row.name, extension: '' } : splitName(row.name)
   const mark = row.change && !isFolder ? t(row.change === 'new' ? '새 파일' : '수정') : null
   return (
     <button
@@ -117,13 +120,19 @@ function Row({ row, isViewed, onPress }: { row: TreeRow; isViewed: boolean; onPr
       className={`filetree__row${isViewed ? ' filetree__row--on' : ''}${row.change ? ' filetree__row--changed' : ''}`}
       style={style}
       title={row.path}
+      // 보이는 이름은 둘로 나뉘어 있어서, 읽어 주는 이름은 하나로 준다
+      aria-label={mark ? `${row.name} ${mark}` : row.name}
       aria-expanded={isFolder ? row.isOpen : undefined}
       aria-current={isViewed ? 'true' : undefined}
       onClick={() => onPress(row)}
       onKeyDown={(event) => handleRowKey(event, row, () => onPress(row))}
     >
       <span className={`filetree__arrow${row.isOpen ? ' filetree__arrow--open' : ''}`}>{isFolder && <ChevronIcon size={12} />}</span>
-      <span className="filetree__name">{row.name}</span>
+      {isFolder ? <FolderIcon isOpen={row.isOpen} /> : <FileIcon name={fileIconOf(row.name)} />}
+      <span className="filetree__name">
+        <span className="filetree__stem">{stem}</span>
+        {extension && <span className="filetree__extension">{extension}</span>}
+      </span>
       {mark && <span className="filetree__mark">{mark}</span>}
     </button>
   )
