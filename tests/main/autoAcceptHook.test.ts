@@ -85,6 +85,8 @@ describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
       runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'npm test 2>$null' })),
       runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'npm test 2>$null' })),
       runHookOnce(POWERSHELL, auto, inProject('npx vitest run')),
+      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'npm test > /dev/null 2>&1 && git log --format="%h | %s" | head -5' })),
+      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'git log --format=%h|calc' })),
       runHookOnce(POWERSHELL, auto, inProject('npx tsc --noEmit')),
       runHookOnce(POWERSHELL, auto, inProject('cd src; npx vitest run')),
       runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'echo hi > \\DEV\\null' })),
@@ -95,7 +97,7 @@ describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
       runHookOnce(POWERSHELL, all, payload('Bash', { command: 'git push' })),
       runHookOnce(POWERSHELL, all, payload('Write', { file_path: 'a.ts' }))
     ])
-    expect(answers).toEqual(['allow', 'ask', 'allow', 'ask', 'ask', 'ask', 'allow', 'allow', 'ask', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'allow', 'allow'])
+    expect(answers).toEqual(['allow', 'ask', 'allow', 'ask', 'ask', 'ask', 'allow', 'allow', 'ask', 'allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'allow', 'allow'])
   }, 60_000)
 })
 

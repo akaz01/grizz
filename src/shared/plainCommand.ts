@@ -68,7 +68,7 @@ function piecesOf(knowsShell: boolean): Pieces {
   // 찾을 글은 grep·git·rg 같은 exe에만 가므로 cmd가 특별하게 보는 글자(& < > |)도 글일 뿐이다. 화살표·체크 같은 기호도 받는다
   const search = String.raw`${plain}|^&<>\u00B7\u00D7\u2026\u2190-\u2193\u2713-\u2718`
   const LINES = '[0-9]+(?:,[0-9]+)?p'
-  const quotedSearch = (other: string): string => String.raw`(?:[${search}${other}]|\x5C[${search}-])(?:[${search}${other}-]|\x5C[${search}-])*`
+  const quotedSearch = (other: string, escaped = ''): string => String.raw`(?:[${search}${other}]|\x5C[${search}${escaped}-])(?:[${search}${other}-]|\x5C[${search}${escaped}-])*`
   return [
     [GIT, String.raw`git(?:\.exe)?(?:${SP}--no-pager)?(?:${SP}-C${SP}(?:${FILE}|${HERE}))?${SP}`],
     [SCRIPT, `${SCRIPT_PART}(?:[:_-]${SCRIPT_PART})*`],
@@ -79,21 +79,22 @@ function piecesOf(knowsShell: boolean): Pieces {
     ['%Z%', wrap(`:!(?:${WORD}/)*${WORD}`)],
     // 앞의 글을 그대로 넘기기. PowerShell의 cat은 다른 명령이라 셸을 알 때만 받는다 (PowerShell은 쓰는 쪽에서 막는다)
     ['%Y%', knowsShell ? `|cat(?:${SP}-[nA])?` : ''],
-    [GREP_FLAGS, `(?:${SP}(?:-[hilnowvx]{1,5}|${CONTEXT}))*`],
-    [SEARCH, `(?:${SP}-[hilnowvx]{0,4}e)?${SP}${PATTERN}`],
+    [GREP_FLAGS, `(?:${SP}(?:-[hilnowv]{1,5}|${CONTEXT}))*`],
+    [SEARCH, `(?:${SP}-[hilnowv]{0,4}e)?${SP}${PATTERN}`],
     [HERE, `(?:\\./?|${wrap(String.raw`\./?`)})`],
     [NPX, `(?:(?:npx|bunx)${EXE}${SP}|pnpm${EXE}${SP}exec${SP})?`],
     // 커밋 글: git은 exe라 큰따옴표 안의 작은따옴표도 글일 뿐이다
     ['%M%', `(?:"[${plain}\\x27][${plain}\\x27-]*"${knowsShell ? String.raw`|\x27[${plain}][${plain}-]*\x27` : ''})`],
     [TEXT, wrap(`[${plain}][${plain}-]*`)],
-    [PATTERN, `(?:"${quotedSearch(String.raw`\x27`)}"${knowsShell ? String.raw`|\x27${quotedSearch(String.raw`"$%\x60`)}\x27` : ''}|${WORD})`],
+    [PATTERN, `(?:"${quotedSearch(String.raw`\x27`)}"${knowsShell ? String.raw`|\x27${quotedSearch(String.raw`"$%\x60`, '$')}\x27` : ''}|${WORD})`],
     [GLOB, `(?:%B%|${wrap('%B%')})`],
     ['%B%', String.raw`(?:\./)?(?:(?:${WORD}|\*\*?)/)*(?:${WORD})?\*\.(?:${TEXT_EXTENSION})`],
     [FILE, String.raw`(?:(?:\./)?(?:%H%|${WORD})(?:/@?${WORD})*/?|${wrap(String.raw`(?:\./)?(?:%H%|%S%)(?:/%S%)*/?`)})`],
     [EXE, String.raw`(?:\.(?:exe|cmd))?`],
     // 점으로 시작하지만 봐도 되는 것
     ['%H%', String.raw`\.(?:gitignore|gitattributes|editorconfig|github|multiterm/runs)`],
-    ['%D%', knowsShell ? String.raw`(?: *2>&1| *[12]?> ?(?:/dev/null|\$null))*` : '(?: *2>&1)?'],
+    // 앞에 빈칸이 꼭 있어야 한다: 셸은 a2>b 를 a 2>b 로 읽지 않지만, 규칙이 "2"를 파일 이름으로 읽을 수 있다
+    ['%D%', knowsShell ? String.raw`(?: +2>&1| +[12]?> ?(?:/dev/null|\$null))*` : '(?: +2>&1)?'],
     ['%J%', knowsShell ? String.raw` *(?:;|&&|\|\||\r?\n)[ \r\n]*` : String.raw` *(?:&&|\|\|) *`],
     ['%S%', `[A-Za-z0-9_${HANGUL}][A-Za-z0-9_.+@ ()${HANGUL}-]*`],
     [WORD, `[A-Za-z0-9_${HANGUL}][A-Za-z0-9_.+@${HANGUL}-]*`]
@@ -166,7 +167,7 @@ const GIT_FLAG = `(?:--|-(?:${NUMBER}|[abnpsuwz]|sb|uno|U${NUMBER})|--(?:${[
   ...['stat', 'shortstat', 'numstat', 'oneline', 'short', 'branch', 'porcelain', 'name-only', 'name-status', 'cached', 'staged', 'graph', 'all', 'decorate', 'no-color', 'merges', 'no-merges'],
   ...['abbrev-ref', 'show-toplevel', 'verify', 'tags', 'others', 'modified', 'exclude-standard', 'follow', 'reverse', 'first-parent', 'patch', 'no-patch', 'word-diff', 'since', 'until', 'author'],
   ...['max-count', 'untracked-files', 'ignore-all-space', 'ignore-space-change', 'ignore-cr-at-eol', 'ignore-blank-lines', 'no-renames', 'summary', 'date', 'left-right']
-].join('|')})(?:=${WORD})?|--(?:format|pretty)=(?:%[A-Za-z0-9%:,._|-]+|"%[A-Za-z0-9% :,._|()<>/-]+"))`
+].join('|')})(?:=${WORD})?|--(?:format|pretty)=(?:%[A-Za-z0-9%:,._-]+|"%[A-Za-z0-9% :,._|()<>/-]+"))`
 
 const GIT_FORMS: readonly string[] = [
   `${GIT}(?:status|diff|log|show|rev-parse|ls-files|blame|shortlog|describe)${args(GIT_FLAG, GIT_REF, GIT_OLD_FILE, HERE, FILE, GLOB, '%Z%')}`,
@@ -182,11 +183,11 @@ const GIT_FORMS: readonly string[] = [
 // ---------- 읽기 ----------
 
 /** 폴더째 찾기: r이 꼭 들어 있다 (다른 옵션과 겹치지 않는다) */
-const GREP_DEEP = `[ef]?grep${GREP_FLAGS}${SP}-[hilnowvx]*r[hilnorwvx]*`
+const GREP_DEEP = `[ef]?grep${GREP_FLAGS}${SP}-[hilnowv]*r[hilnorwv]*`
 const INCLUDE = `--include=${GLOB}`
 const INCLUDES = some(INCLUDE)
 /** 찾을 글 뒤에 오는 옵션. 여기서는 값이 밀려도 프로젝트 안의 파일 이름이 될 뿐이다 */
-const LATE_FLAG = `-(?:[hilnowvxr]{1,5}|[ABC] ?${NUMBER})`
+const LATE_FLAG = `-(?:[hilnowvr]{1,5}|[ABC] ?${NUMBER})`
 
 /** 폴더째 찾기는 폴더를 적었거나 확장자를 적었을 때만 (프로젝트 전체를 찾으면 .env 같은 비밀도 나온다) */
 const TEXT_READS: readonly string[] = [
@@ -198,7 +199,7 @@ const TEXT_READS: readonly string[] = [
   // 파일이나 폴더가 꼭 하나는 있어야 한다: 없이 -r 만 있으면 프로젝트 전체를 찾는다
   `[ef]?grep${GREP_FLAGS}${SEARCH}${args(LATE_FLAG)}${SP}(?:${FILE}|${GLOB})${args(FILE, GLOB, LATE_FLAG)}`,
   `${GREP_DEEP}(?:${GREP_FLAGS}(?:${INCLUDES}${SEARCH}${some(FILE, HERE)}|${SEARCH}(?:${some(FILE, GLOB)}${args(INCLUDE, LATE_FLAG)}|(?:${SP}${HERE})${some(INCLUDE)}))|e${SP}${PATTERN}(?:${some(FILE, GLOB)}${args(INCLUDE, LATE_FLAG)}|(?:${SP}${HERE})${some(INCLUDE)}))`,
-  `rg${args('-[hilnowvx]{1,5}', CONTEXT, `-g${SP}${GLOB}`, `-t${SP}${WORD}`)}${SEARCH}${args(FILE, HERE, `-g${SP}${GLOB}`)}`,
+  `rg${args('-[hilnowv]{1,5}', CONTEXT, `-g${SP}${GLOB}`, `-t${SP}${WORD}`)}${SEARCH}${args(FILE, HERE, `-g${SP}${GLOB}`)}`,
   `(?:sls|Select-String)${SP}(?:-Pattern${SP})?${PATTERN}(?:${SP}-SimpleMatch)?${SP}(?:-Path${SP})?(?:${FILE}|${GLOB})`,
   `(?:sls|Select-String)${SP}-Path${SP}(?:${FILE}|${GLOB})${SP}-Pattern${SP}${PATTERN}(?:${SP}-SimpleMatch)?`,
   `(?:echo|Write-Output|Write-Host)${args(TEXT, WORD, '"-[=-]*"')}`
@@ -261,3 +262,21 @@ const RISKY_FILE =
 const RISKY_NAME = `${RISKY_FILE}|push|submit|clean|send|sync|ship|eject|rimraf|[ :_-]rm(?:$|[^A-Za-z0-9])| env(?:$|[ ;|&\\r\\n])`
 /** 모양은 맞지만 묻는 명령: 비밀 파일을 가리키는 것, 위험한 이름의 스크립트, 시험 도구의 init(새 파일을 만들며 덮어쓴다) */
 export const SECRET_READ_BODY = String.raw`(?:\.(?:${SECRET_EXTENSION})(?:$|[^A-Za-z0-9])|${SECRET_WORD}[^"\x27/;|&\r\n]*\.(?:${DATA_EXTENSION})(?:$|[^A-Za-z0-9])|${SECRET_KEY_NAME}|(?:^|[ "\x27/:])(?:secret|credential)s?(?:$|[ "\x27/;|&\r\n])|(?:^|[ ;&|\r\n])(?:run|run-script) [^;|&\r\n]*(?:${RISKY_NAME})|(?:^|[ ;&|\r\n])(?:run|run-script)${' +'}(?:rm|env)(?:$|[^A-Za-z0-9:_-])|(?:^|[ ;&|\r\n])(?:node|python3?|py|tsx|ts-node)(?:\.exe)? [^;|&\r\n]*(?:${RISKY_FILE})|(?:vitest|mocha)[^;|&\r\n]*[ "\x27]init(?:$|[ "\x27;|&\r\n]))`
+
+// ---------- 두 번째 안전망 ----------
+// 위의 규칙에 실수가 있어도 모르는 프로그램이 실행되지 않게, 규칙을 지난 명령을 셸처럼 다시 잘라 본다.
+// 따옴표 묶음과 출력 버리기를 지운 뒤, 이음 글자로 나눈 조각이 모두 아는 명령으로 시작하고, 셸이 특별하게 보는 글자가 남지 않아야 한다.
+
+/** 따옴표 묶음 */
+export const QUOTED_BODY = String.raw`"[^"]*"|\x27[^\x27]*\x27`
+/** 출력을 합치거나 버리는 것 */
+export const DISCARD_BODY = String.raw` [12]?> ?(?:&[12]|/dev/null|\$null)(?:$|[ ;|&\r\n])`
+/** 따옴표 밖에 남으면 안 되는 글자 */
+export const SHELL_CHARS_BODY = String.raw`[<>$\x60(){}"\x27]`
+/** 조각의 첫 낱말로 올 수 있는 명령 */
+export const HEADS_BODY = `^(?:${[
+  'npm|npx|pnpm|yarn|bun|bunx|node|tsx|ts-node|python3?|py|pytest|mypy|flake8|black|isort|ruff|cargo|go|dotnet|mvnw?|gradlew?|make|java',
+  'vitest|jest|mocha|playwright|tsc|vue-tsc|svelte-check|vite|next|nuxt|astro|electron-vite|eslint|oxlint|stylelint|prettier|biome|turbo|nx|git|gh',
+  'cat|type|gc|head|tail|sed|wc|[ef]?grep|rg|sls|echo|ls|dir|gci|find|cd|sl|mkdir|which|where|gcm|sleep|pwd|date|true|sort|uniq|cut',
+  'Get-(?:Content|ChildItem|Command|Location|Date)|Set-Location|Test-Path|Start-Sleep|Select-(?:String|Object)|Measure-Object|Out-String|Write-(?:Output|Host)'
+].join('|')})(?:\\.(?:exe|cmd|bat))?(?:$| )`

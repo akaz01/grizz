@@ -1,6 +1,6 @@
 // 자동 수락: 되돌리기 어려운 명령만 사용자에게 묻는다
 import { describe, expect, it } from 'vitest'
-import { isAutoAcceptMode, isPlainCommand, MAX_AUTO_COMMAND_LENGTH, RISKY_COMMAND_BODY } from '../../src/shared/autoAccept'
+import { isAutoAcceptMode, isPlainCommand, MAX_AUTO_COMMAND_LENGTH, RISKY_COMMAND_BODY, startsWithKnownTools } from '../../src/shared/autoAccept'
 import { KNOWN_COMMAND_BODY, KNOWN_COMMAND_BODY_ANY_SHELL, SECRET_READ_BODY } from '../../src/shared/plainCommand'
 import { RISKY_COMMANDS, SAFE_COMMANDS } from './autoAcceptSamples'
 
@@ -43,6 +43,13 @@ describe('isPlainCommand', () => {
     expect(isPlainCommand('cat /c/work/shop2/a.ts', project)).toBe(false)
     expect(isPlainCommand('cat /c/work/shop/../a.ts', project)).toBe(false)
     expect(isPlainCommand('cat /c/work/shop/src/a.ts', project, 'powershell')).toBe(false)
+  })
+
+  it('두 번째 안전망: 규칙과 상관없이, 셸처럼 자른 조각이 모두 아는 명령으로 시작해야 한다', () => {
+    expect(SAFE_COMMANDS.filter((command) => !startsWithKnownTools(command))).toEqual([])
+    for (const command of ['git log --format=%h|calc', 'npm test;calc', 'npm test&calc', 'npm test\ncalc', 'echo $(calc)', 'echo `calc`', 'npm test > a.txt', 'cat < a.txt', 'calc', '"a" | calc', 'echo "a" "b|c" | calc']) {
+      expect(startsWithKnownTools(command), command).toBe(false)
+    }
   })
 
   it('대소문자를 바꿔 써도 묻는다', () => {

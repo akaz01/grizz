@@ -114,6 +114,7 @@ export const SAFE_COMMANDS: readonly string[] = [
   'grep "x" a.ts -A 5',
   `git commit -m "it's done"`,
   'git log --format=%h -5',
+  'git log --format="%h | %s" | head -5',
   'git log -1 --format="%h %s"',
   'echo "===" && git status',
   'grep -rn "total" src',
@@ -307,6 +308,15 @@ export const RISKY_COMMANDS: readonly string[] = [
   'node node_modules/rimraf/dist/esm/bin.mjs src',
   'python manage.py flush',
   'python setup.py develop',
+  // 따옴표 밖의 | 와, 옵션이 값을 가져가 폴더가 사라지는 것 (2026-12-24 다섯 번째 검토)
+  'git log --format=%B|sh',
+  'git log --format=%h|node',
+  'git log --format=%h|calc',
+  'git log --format=%h||calc',
+  'grep -n KEY -r 2>/dev/null',
+  'grep KEY -rX egrep',
+  'grep -rX egrep KEY',
+  'grep -n -rX grep KEY',
   // 이름이 위험한 스크립트
   'node scripts/deploy.js',
   'python tools/upload.py',

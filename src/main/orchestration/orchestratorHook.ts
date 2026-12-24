@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { Result } from '../../shared/ipc'
 import { CLI_NAME } from '../../shared/control'
 import { MAX_AUTO_COMMAND_LENGTH, UNSAFE_IN_POWERSHELL_BODY, type AutoAcceptMode } from '../../shared/autoAccept'
-import { KNOWN_COMMAND_PIECES, KNOWN_COMMAND_TEMPLATE, MOVES_BODY, NPX_TOOL_BODY, SECRET_READ_BODY } from '../../shared/plainCommand'
+import { DISCARD_BODY, HEADS_BODY, KNOWN_COMMAND_PIECES, KNOWN_COMMAND_TEMPLATE, MOVES_BODY, QUOTED_BODY, SHELL_CHARS_BODY, NPX_TOOL_BODY, SECRET_READ_BODY } from '../../shared/plainCommand'
 import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
 import { writeIfChanged } from '../control/cliInstall'
 import { t, type TextKey } from '../../shared/i18n'
@@ -61,7 +61,7 @@ export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode
   // .NET의 $ 는 끝 줄바꿈 앞에서도 맞으므로 \A ... \z 로 고정한다.
   const pattern = `${BACKSLASH}A(?:${CONTROL_LINE_BODY})${BACKSLASH}z`
   assertSafeForPowerShell(pattern)
-  for (const text of [SECRET_READ_BODY, NPX_TOOL_BODY, MOVES_BODY]) assertSafeForPowerShell(text)
+  for (const text of [SECRET_READ_BODY, NPX_TOOL_BODY, MOVES_BODY, QUOTED_BODY, DISCARD_BODY, SHELL_CHARS_BODY, HEADS_BODY]) assertSafeForPowerShell(text)
   const isShellTool = CLAUDE_SHELL_TOOLS.map((tool) => `$tool -ceq '${tool}'`).join(' -or ')
   const isWorker = role === 'worker'
   const failCode = isWorker ? 0 : BLOCK_EXIT_CODE
@@ -129,6 +129,11 @@ function autoAcceptLines(mode: AutoAcceptMode, isShellTool: string): string[] {
     // 시간 제한: 넘으면 오류가 나서 묻게 된다
     `    $limit = [TimeSpan]::FromSeconds(${MATCH_LIMIT_SECONDS})`,
     `    $ok = -not $escaped -and -not $command.ToLowerInvariant().Contains($discard) -and [regex]::IsMatch($command, $known, $options, $limit) -and -not [regex]::IsMatch($command, $secret, $options, $limit)`,
+    // 두 번째 안전망 (앱의 startsWithKnownTools와 같다)
+    `    $bare = [regex]::Replace($command, '${QUOTED_BODY}', 'Q')`,
+    `    foreach ($pass in 1, 2) { $bare = [regex]::Replace($bare, '${DISCARD_BODY}', { param($m) ' ' + [regex]::Match($m.Value, '[ ;|&${BACKSLASH}r${BACKSLASH}n]${BACKSLASH}z').Value }, $options) }`,
+    `    if ([regex]::IsMatch($bare, '${SHELL_CHARS_BODY}')) { $ok = $false }`,
+    `    foreach ($part in [regex]::Split($bare, '[;|&${BACKSLASH}r${BACKSLASH}n]+')) { $part = [regex]::Replace($part.Trim(), '^${BACKSLASH}./', ''); if ($part -ne '' -and -not [regex]::IsMatch($part, '${HEADS_BODY}', $options)) { $ok = $false } }`,
     // npx로 부르는 도구는 이 폴더에 설치된 것만 (앱의 acceptsCommand와 같다)
     `    foreach ($found in [regex]::Matches($command, '${NPX_TOOL_BODY}', $options)) {`,
     `      $name = $found.Groups[1].Value`,

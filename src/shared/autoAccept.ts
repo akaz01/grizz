@@ -2,7 +2,17 @@
 // ask: 매번 묻기 · auto: 안전하다고 아는 것만 바로 하고 나머지는 묻기 · all: 아무것도 묻지 않기
 //
 // auto의 명령: plainCommand.ts에 적힌 모양과 딱 맞고(KNOWN_COMMAND_BODY), 비밀을 읽지 않을 때만(SECRET_READ_BODY) 묻지 않는다.
-import { KNOWN_COMMAND_BODY, MOVES_BODY, NPX_TOOL_BODY, SECRET_NAME_BODY, SECRET_READ_BODY } from './plainCommand'
+import {
+  DISCARD_BODY,
+  HEADS_BODY,
+  KNOWN_COMMAND_BODY,
+  MOVES_BODY,
+  NPX_TOOL_BODY,
+  QUOTED_BODY,
+  SECRET_NAME_BODY,
+  SECRET_READ_BODY,
+  SHELL_CHARS_BODY
+} from './plainCommand'
 import type { ShellKind } from './ipc'
 
 export const AUTO_ACCEPT_MODES = ['ask', 'auto', 'all'] as const
@@ -43,7 +53,7 @@ const ARGUMENTS: readonly string[] = [
 
 /** 프로젝트 밖이나, 비밀·도구 설정이 든 곳 */
 const PLACES: readonly string[] = [
-  String.raw`(?:^|[^.])\.\.(?:[/\x5C "\x27;&|]|$)|~|\$HOME|\$PROFILE|\$env:|%[a-z]+%`,
+  String.raw`(?:^|[^.])\.\.(?:[/\x5C "\x27;&|]|$)|~|\$HOME|\$PROFILE|\$env:|%[a-z0-9_]+%`,
   // 전체 경로(드라이브, Git Bash의 /c/, 네트워크 폴더). 프로젝트 자신의 경로는 앱이 먼저 떼어 낸다
   String.raw`(?:^|[^a-z0-9])[a-z]:(?:[/\x5C]|[ ]|$)|(?:^|[ "\x27=])(?:/[a-z]/|/(?:home|root|usr|var|tmp|mnt|opt|Users)(?:/|$|[ ])|\x5C\x5C|//)`,
   String.raw`\.(?:git|ssh|aws|claude|codex|gemini|agents|agent|husky|githooks|vscode|npmrc|netrc|env|mcp\.json|pem|key)(?:$|[^A-Za-z0-9])|id_rsa|id_ed25519`,
@@ -140,6 +150,20 @@ const SECRET_READ = new RegExp(SECRET_READ_BODY, 'i')
 /** 따옴표 바로 앞의 역슬래시: 셸과 프로그램이 따옴표의 끝을 서로 다르게 읽는다 */
 const ESCAPED_QUOTE = /\\["']/
 
+const HEADS = new RegExp(HEADS_BODY, 'i')
+const SHELL_CHARS = new RegExp(SHELL_CHARS_BODY)
+
+/** 두 번째 안전망: 셸처럼 잘라 본 조각이 모두 아는 명령으로 시작하는지 (plainCommand.ts 끝의 설명) */
+export function startsWithKnownTools(command: string): boolean {
+  // 버리기가 잇달아 올 수 있어(> /dev/null 2>&1) 두 번 지운다. 뒤의 글자는 다음 조각의 것이라 남긴다
+  const discard = (text: string): string => text.replace(new RegExp(DISCARD_BODY, 'gi'), (found) => ` ${/[ ;|&\r\n]$/.exec(found)?.[0] ?? ''}`)
+  const bare = discard(discard(command.replace(new RegExp(QUOTED_BODY, 'g'), 'Q')))
+  if (SHELL_CHARS.test(bare)) return false
+  // 앞의 ./ 는 gradlew·mvnw만 쓴다
+  const parts = bare.split(/[;|&\r\n]+/).map((part) => part.trim().replace(/^\.\//, ''))
+  return parts.every((part) => part === '' || HEADS.test(part))
+}
+
 /**
  * PowerShell에서만 다르게 읽히는 것: 작은따옴표 안의 큰따옴표(프로그램에 넘길 때 인자가 쪼개진다),
  * `|` 뒤의 cat(Get-Content라 앞의 글을 파일 이름으로 받을 수 있다)
@@ -160,7 +184,7 @@ export function isPlainCommand(command: unknown, projectPath?: string, shell: Sh
   const local = projectPath ? withoutProjectPath(command, projectPath, shell) : command
   const text = shell === 'gitbash' ? local : local.replaceAll('\\', '/')
   if (text.toLowerCase().includes(shell === 'powershell' ? '/dev/null' : '$null')) return false
-  return KNOWN_COMMAND.test(text) && !SECRET_READ.test(text)
+  return KNOWN_COMMAND.test(text) && !SECRET_READ.test(text) && startsWithKnownTools(text)
 }
 
 /** 명령이 npx로 부르는 도구들. 폴더를 옮긴 뒤라 어느 폴더의 도구인지 알 수 없으면 null */
