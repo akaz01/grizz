@@ -14,6 +14,8 @@
 Run a few AI terminals at once and you end up hunting for the one that finished, or the one still waiting for your OK.<br>
 **Grizz is a Windows app that keeps them in one window, and helps split the work and bring it back together.**
 
+![Say it once, three AIs split the work, an AI that didn’t write it reviews it, and the finished page opens inside Grizz](docs/images/demo-en.gif)
+
 ## Why I made it
 
 **I made Grizz because I wanted to use it myself.** I'm not a professional developer. I'm a vibe coder: I build things by telling AI what I want.
