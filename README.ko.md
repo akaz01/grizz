@@ -46,12 +46,14 @@ AI 터미널을 여러 개 켜 두면 어느 창이 끝났는지, 어느 창이 
 
 ## 시작하기
 
-### [⬇ Grizz 내려받기](https://github.com/akaz01/grizz/releases/latest)
+### [⬇ Microsoft Store에서 받기](https://apps.microsoft.com/detail/9P2RXMJFSQXM)
 
-`Grizz-Setup-….exe`를 받아 실행하세요. 새 버전이 나오면 앱이 알려 줍니다.
+**이 방법을 권합니다.** Microsoft의 심사를 거쳤고, 새 버전도 Store가 알아서 받아 줍니다.
+
+설치 파일로 받고 싶으면 [GitHub에서 내려받기](https://github.com/akaz01/grizz/releases/latest)에서 `Grizz-Setup-….exe`를 받아 실행하세요. 새 버전이 나오면 앱이 알려 줍니다. 쓰던 프로젝트 목록과 설정은 Store판을 처음 켤 때 가져오며, 둘 중 하나만 켜 두세요.
 
 > [!NOTE]
-> 아직 코드 서명이 없어서 Windows가 “PC 보호” 창을 띄울 수 있습니다. 위 주소에서 받은 파일이 맞는지 확인한 뒤 **추가 정보 → 실행**을 누르면 설치됩니다.
+> 설치 파일에는 아직 코드 서명이 없어서 Windows가 “PC 보호” 창을 띄울 수 있습니다. 위 주소에서 받은 파일이 맞는지 확인한 뒤 **추가 정보 → 실행**을 누르면 설치됩니다.
 
 **필요한 것**
 - Windows 11 64비트 (Windows 10은 아직 시험하지 않았고, macOS와 Linux는 아직 지원하지 않습니다)
@@ -79,7 +81,7 @@ AI 터미널을 여러 개 켜 두면 어느 창이 끝났는지, 어느 창이 
 ## 개인정보
 
 - Grizz는 사용 기록을 모으거나 보내지 않습니다.
-- 인터넷은 새 버전을 확인할 때(GitHub)와 받아쓰기 모델을 내려받을 때(Hugging Face, 약 547MB, 누를 때만) 씁니다.
+- 인터넷은 새 버전을 확인할 때(GitHub, 설치 파일로 받은 경우만)와 받아쓰기 모델을 내려받을 때(Hugging Face, 약 547MB, 누를 때만) 씁니다.
 - 터미널에서 켠 AI 도구는 각 회사의 서비스와 직접 통신하며, 그 회사의 약관을 따릅니다.
 
 자세한 내용은 [개인정보 안내](docs/privacy.md)에 있습니다.

@@ -46,12 +46,14 @@ Tell the Orchestrator what you want and it hands each part to an AI that suits i
 
 ## Get started
 
-### [⬇ Download Grizz](https://github.com/akaz01/grizz/releases/latest)
+### [⬇ Get it from Microsoft Store](https://apps.microsoft.com/detail/9P2RXMJFSQXM)
 
-Get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is ready.
+**Recommended.** This version is certified by Microsoft, and the Store keeps it up to date.
+
+Prefer an installer? [Download it from GitHub](https://github.com/akaz01/grizz/releases/latest), get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is ready. The Store version brings over your projects and settings the first time it starts; keep only one of the two open.
 
 > [!NOTE]
-> Grizz isn't code-signed yet, so Windows may show a “Windows protected your PC” screen. Make sure the file came from the link above, then choose **More info → Run anyway**.
+> The installer isn't code-signed yet, so Windows may show a “Windows protected your PC” screen. Make sure the file came from the link above, then choose **More info → Run anyway**.
 
 **You'll need**
 - Windows 11, 64-bit (Windows 10 is untested; macOS and Linux aren't supported yet)
@@ -79,7 +81,7 @@ Get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is read
 ## Privacy
 
 - Grizz collects and sends no usage data.
-- It goes online to check for updates (GitHub) and, only when you ask, to download the speech model (Hugging Face, about 547 MB).
+- It goes online to check for updates (GitHub, installer version only) and, only when you ask, to download the speech model (Hugging Face, about 547 MB).
 - AI tools you run in a terminal talk directly to their own services, under those companies' terms.
 
 Details are in the [privacy policy](docs/privacy.md).
