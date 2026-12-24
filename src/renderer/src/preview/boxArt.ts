@@ -44,14 +44,36 @@ function readRow(text: string): Row | null {
   return null
 }
 
+/** 이음과 세로선이 놓인 자리 (두 칸 글자를 세어서) */
+function edgesOf(line: string, row: Row): string {
+  const edges: number[] = []
+  let width = 0
+  for (const char of line) {
+    if (row.kind === 'line' ? JOINTS.includes(char) : char === row.wall) edges.push(width)
+    width += displayWidth(char)
+  }
+  // 가로줄의 양 끝(+)과 세로줄의 양 끝은 빼고 안쪽만
+  return edges.filter((edge) => edge > 0 && edge < width - 1).join()
+}
+
+/** 폭과 안쪽 선이 이미 맞는지 */
+function isAligned(lines: readonly string[], rows: readonly Row[], isTable: boolean): boolean {
+  if (new Set(lines.map(displayWidth)).size > 1) return false
+  if (!isTable) return true
+  return new Set(lines.map((line, index) => edgesOf(line, rows[index])).filter((edges) => edges !== '')).size <= 1
+}
+
 /** 한 상자(첫 줄 ┌─┐ ~ 끝 줄 └─┘)를 맞춘다. 모양을 알 수 없으면 null */
 function alignBox(lines: readonly string[]): string[] | null {
-  const rows = lines.map((line) => readRow(line.trim()))
+  const texts = lines.map((line) => line.trim())
+  const rows = texts.map(readRow)
   if (rows.some((row) => row === null)) return null
   const known = rows as Row[]
   const columns = Math.max(...known.map((row) => (row.kind === 'line' ? row.joints.length + 1 : 1)))
   // 칸 수가 줄마다 같아야 표다. 아니면(상자 안에 또 상자가 있거나 글에 | 가 들어 있으면) 한 칸짜리 상자로 보고 오른쪽 끝만 맞춘다.
   const isTable = columns > 1 && known.every((row) => (row.kind === 'line' ? row.joints.length === 0 || row.joints.length === columns - 1 : row.cells.length === columns || row.cells.length === 1))
+  // 이미 맞는 것은 그대로 둔다 (오른쪽에 맞춘 숫자가 왼쪽으로 붙지 않게)
+  if (isAligned(texts, known, isTable)) return texts
   const cellsOf = (row: Extract<Row, { kind: 'cells' }>): string[] => (isTable && row.cells.length === columns ? row.cells.map((cell) => ` ${cell.trim()} `) : [row.cells.join(row.wall).trimEnd() + ' '])
   const count = isTable ? columns : 1
   const widths = Array.from({ length: count }, (_, column) =>

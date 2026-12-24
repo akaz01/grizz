@@ -1,6 +1,7 @@
 // 자동 수락: 되돌리기 어려운 명령만 사용자에게 묻는다
 import { describe, expect, it } from 'vitest'
-import { isAutoAcceptMode, isPlainCommand, KNOWN_COMMAND_BODY, MAX_AUTO_COMMAND_LENGTH, RISKY_ARGUMENT_BODY } from '../../src/shared/autoAccept'
+import { isAutoAcceptMode, isPlainCommand, MAX_AUTO_COMMAND_LENGTH, RISKY_COMMAND_BODY } from '../../src/shared/autoAccept'
+import { KNOWN_COMMAND_BODY, KNOWN_COMMAND_BODY_ANY_SHELL, SECRET_READ_BODY } from '../../src/shared/plainCommand'
 import { RISKY_COMMANDS, SAFE_COMMANDS } from './autoAcceptSamples'
 
 describe('isPlainCommand', () => {
@@ -10,6 +11,26 @@ describe('isPlainCommand', () => {
 
   it.each(RISKY_COMMANDS)('묻는다: %s', (command) => {
     expect(isPlainCommand(command)).toBe(false)
+  })
+
+  it.each(RISKY_COMMANDS)('PowerShell·cmd로 읽어도 묻는다: %s', (command) => {
+    expect([isPlainCommand(command, undefined, 'powershell'), isPlainCommand(command, undefined, 'cmd')]).toEqual([false, false])
+  })
+
+  it('역슬래시는 PowerShell에서만 경로로 보고, 출력을 버리는 곳은 그 셸의 것만 받고, cmd는 늘 묻는다', () => {
+    const answers = (command: string): boolean[] => (['powershell', 'gitbash', 'cmd'] as const).map((shell) => isPlainCommand(command, undefined, shell))
+    expect(answers('cat src\\a.ts')).toEqual([true, false, false])
+    expect(answers('npm test 2>$null | Select-Object -Last 20')).toEqual([true, false, false])
+    expect(answers('npm test 2>/dev/null')).toEqual([false, true, false])
+    expect(answers('echo hi > \\dev\\null')).toEqual([false, false, false])
+    expect(answers('echo hi > /DEV/NULL')).toEqual([false, true, false])
+    expect(answers('git branch ; ls main')).toEqual([true, true, false])
+  })
+
+  it('보통 명령 뒤에 무엇을 이어도, 모르는 것이 하나라도 있으면 묻는다', () => {
+    for (const safe of SAFE_COMMANDS) {
+      for (const joint of [' ; ', ' && ', ' || ', ' | ', '\n', ' & ']) expect(isPlainCommand(`${safe}${joint}rm -rf src`), `${safe}${joint}`).toBe(false)
+    }
   })
 
   it('대소문자를 바꿔 써도 묻는다', () => {
@@ -32,12 +53,15 @@ describe('isPlainCommand', () => {
       expect(isPlainCommand(command, project)).toBe(false)
     }
     expect(isPlainCommand('cat C:/Users/a.txt', 'C:\\')).toBe(false)
+    // 경로에 빈칸이 있는데 따옴표가 없으면 셸은 C:/work/my 와 shop/a 로 읽는다
+    expect(isPlainCommand('mkdir C:/work/my shop/a', project)).toBe(false)
+    expect(isPlainCommand('grep -rn KEY "C:/work/shop"', 'C:\\work\\shop')).toBe(false)
   })
 })
 
 describe('정규식 원문', () => {
   it('JavaScript·.NET·Go가 똑같이 읽는 문법만 쓴다', () => {
-    for (const body of [KNOWN_COMMAND_BODY, RISKY_ARGUMENT_BODY]) {
+    for (const body of [KNOWN_COMMAND_BODY, KNOWN_COMMAND_BODY_ANY_SHELL, SECRET_READ_BODY, RISKY_COMMAND_BODY]) {
       expect(body).toMatch(/^[\x20-\x7e]+$/)
       expect(body).not.toContain("'")
       expect(body).not.toMatch(/\(\?[=!<]/)
@@ -45,9 +69,17 @@ describe('정규식 원문', () => {
     }
   })
 
+  it('보통 명령을 여러 번 이어도 바로 판단한다 (갈래가 겹치면 이을 때마다 두 배로 늘어난다)', () => {
+    for (const command of SAFE_COMMANDS) {
+      const start = performance.now()
+      for (const joint of ['; ', ' | ', '\n']) isPlainCommand(`${`${command}${joint}`.repeat(Math.floor((MAX_AUTO_COMMAND_LENGTH - 2) / (command.length + joint.length)))}!<`)
+      expect(performance.now() - start, command).toBeLessThan(100)
+    }
+  })
+
   it('긴 명령도 바로 판단한다 (되짚느라 멈추지 않는다)', () => {
     const start = performance.now()
-    for (const part of ['git ', 'npm a ', 'gh -', '..a', 'a"" ', '& ', 'npx a ', 'ls ', 'ls;', 'ls | ', 'git add a ', '>&1', 'ls "a" ', '"', 'npm run a ', '\n', ' ']) {
+    for (const part of ['git ', 'npm a ', 'gh -', '..a', 'a"" ', '& ', 'npx a ', 'ls ', 'ls;', 'ls | ', 'git add a ', '>&1', 'ls "a" ', '"', 'npm run a ', '\n', ' ', 'git log HEAD~1 ', 'grep -A 3 ', '-A 3 ', '-n ', 'a/', './a ', "'a' ", 'test:', 'build ', '*.ts ', '**/', 'sls -Pattern a ', ':app']) {
       isPlainCommand(`ls ${part.repeat(Math.floor((MAX_AUTO_COMMAND_LENGTH - 5) / part.length))}!<`)
       isPlainCommand(part.repeat(Math.floor(MAX_AUTO_COMMAND_LENGTH / part.length)))
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { treeRows, useOpenFolders, type LoadedFolders } from '../../src/renderer/src/state/fileTree'
+import { mergeLoaded, treeRows, useOpenFolders, type LoadedFolders } from '../../src/renderer/src/state/fileTree'
 import { contentRows, fullRows, parseDiff } from '../../src/renderer/src/state/fileViewModel'
 import { unifiedDiff } from '../../src/main/files/lineDiff'
 
@@ -33,6 +33,26 @@ describe('파일 목록의 줄', () => {
     toggle('p1', 'src')
     expect(useOpenFolders.getState().open).toEqual({ p1: ['src/ui'], p2: ['docs'] })
   })
+})
+
+describe('새로 읽은 폴더로 바꾸기', () => {
+  const list = (name: string) => ({ entries: [{ name, isFolder: false }], hidden: 0 })
+
+  it('읽는 사이에 펼친 폴더의 안쪽은 사라지지 않고, 접은 폴더와 옛 내용은 남지 않는다', () => {
+    const current: LoadedFolders = { '': list('old.md'), src: list('a.ts'), closed: list('b.ts') }
+    expect(mergeLoaded(current, { '': list('new.md') }, ['src'])).toEqual({ '': list('new.md'), src: list('a.ts') })
+    expect(mergeLoaded(current, { '': list('new.md'), src: list('c.ts') }, ['src'])).toEqual({ '': list('new.md'), src: list('c.ts') })
+    expect(mergeLoaded(null, { '': list('new.md') }, ['src'])).toEqual({ '': list('new.md') })
+  })
+})
+
+it('바뀐 파일이 아주 많아도 목록을 바로 만든다', () => {
+  const many: LoadedFolders = { '': { entries: Array.from({ length: 1500 }, (_, index) => ({ name: `f${index}`, isFolder: index < 200 })), hidden: 0 } }
+  const changed = Object.fromEntries(Array.from({ length: 20_000 }, (_, index) => [`f${index % 200}/deep/x${index}.ts`, 'changed' as const]))
+  const start = performance.now()
+  const rows = treeRows(many, new Set(), changed)
+  expect(performance.now() - start).toBeLessThan(120)
+  expect(rows.filter((row) => row.change === 'changed')).toHaveLength(200)
 })
 
 describe('파일 전체를 바뀐 줄 표시와 함께', () => {

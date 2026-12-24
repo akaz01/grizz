@@ -6,12 +6,50 @@ export interface PageSource {
   count: number
   /** 쪽 크기 (px, 화면 배율 100%일 때) */
   sizeOf(index: number): { width: number; height: number }
-  /** 그 쪽을 holder 안에 그린다. 돌려준 함수를 부르면 쓰던 것을 놓아준다 */
-  draw(index: number, holder: HTMLElement): Promise<() => void>
+  /** 그 쪽의 그림을 만든다. (화면에 끼우는 것은 Page가 한다) signal: 그 사이에 필요 없어졌다 */
+  draw(index: number, signal: AbortSignal): Promise<Drawing>
+}
+
+export interface Drawing {
+  element: HTMLElement
+  /** 그리면서 알게 된 실제 쪽 크기 */
+  size: { width: number; height: number } | null
+  /** 쓰던 것을 놓아준다 */
+  release(): void
 }
 
 /** 자리를 만드는 최대 쪽 수 (쪽 수를 거짓으로 적은 작은 파일이 앱을 멈추지 않게) */
 export const MAX_PAGES = 3000
+
+/** 보이고 숨기는 사이에 그리기가 엇갈려 끝나도 마지막 것만 끼운다. 나머지는 만들자마자 놓아준다. */
+export function keepLatest(draw: (signal: AbortSignal) => Promise<Drawing>, place: (drawing: Drawing) => void, onFail: () => void): { show(): void; hide(): void } {
+  let current: AbortController | null = null
+  let placed: Drawing | null = null
+  const run = async (mine: AbortController): Promise<void> => {
+    try {
+      const drawing = await draw(mine.signal)
+      if (mine.signal.aborted) return drawing.release()
+      placed = drawing
+      place(drawing)
+    } catch {
+      if (!mine.signal.aborted) onFail()
+    }
+  }
+  return {
+    show: () => {
+      // 이미 그렸거나 그리는 중이다
+      if (current) return
+      current = new AbortController()
+      void run(current)
+    },
+    hide: () => {
+      current?.abort()
+      current = null
+      placed?.release()
+      placed = null
+    }
+  }
+}
 
 interface PageListProps {
   source: PageSource
@@ -26,7 +64,8 @@ export function PageList({ source, onPage }: PageListProps) {
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        const middle = entries.find((entry) => entry.isIntersecting)
+        // 빠르게 넘기면 알림이 쌓여 온다: 마지막 것이 지금 쪽이다
+        const middle = entries.findLast((entry) => entry.isIntersecting)
         if (middle) onPage(Number((middle.target as HTMLElement).dataset.page))
       },
       { root: rootRef.current, rootMargin: '-50% 0px -50% 0px' }
@@ -52,29 +91,20 @@ function Page({ source, index }: { source: PageSource; index: number }) {
   useEffect(() => {
     const holder = ref.current
     if (!holder) return
-    let release: (() => void) | null = null
-    let turn = 0
-    const show = async (): Promise<void> => {
-      const mine = ++turn
-      try {
-        const done = await source.draw(index, holder)
-        // 그리는 사이에 멀어졌으면 바로 놓아준다
-        if (mine === turn) release = done
-        else done()
-      } catch {
-        if (mine === turn) setFailed(true)
-      }
-    }
-    const hide = (): void => {
-      turn++
-      release?.()
-      release = null
-    }
-    const observer = new IntersectionObserver(([entry]) => (entry.isIntersecting ? void show() : hide()), { root: holder.closest('.pages'), rootMargin: '100% 0px' })
+    const page = keepLatest(
+      (signal) => source.draw(index, signal),
+      ({ element, size }) => {
+        if (size && holder.parentElement) Object.assign(holder.parentElement.style, { width: `${size.width}px`, aspectRatio: `${size.width} / ${size.height}` })
+        holder.replaceChildren(element)
+        setFailed(false)
+      },
+      () => setFailed(true)
+    )
+    const observer = new IntersectionObserver((entries) => (entries.at(-1)?.isIntersecting ? page.show() : page.hide()), { root: holder.closest('.pages'), rootMargin: '100% 0px' })
     observer.observe(holder)
     return () => {
       observer.disconnect()
-      hide()
+      page.hide()
     }
   }, [source, index])
 

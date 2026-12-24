@@ -132,6 +132,35 @@ test('파일마다 종류를 알리는 아이콘이 있고, 이름이 길어도 
   await page.evaluate(() => delete document.documentElement.dataset.theme)
 })
 
+test('아주 깊은 폴더에서도 파일 이름과 확장자가 겹치지 않고 보인다', async () => {
+  const folders = ['java', 'com', 'example', 'shop', 'service', 'impl', 'cart']
+  mkdirSync(join(shopDir, 'src', 'ui', ...folders), { recursive: true })
+  writeFileSync(join(shopDir, 'src', 'ui', ...folders, 'CartServiceImplementation.java'), '')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  for (const name of ['ui', ...folders]) await row(`${name}( |$)`).click()
+  const deep = files().getByRole('button', { name: 'CartServiceImplementation.java 새 파일', exact: true })
+  await expect(deep).toBeVisible()
+  const seen = await deep.evaluate((button) => {
+    const box = (selector: string): DOMRect => button.querySelector(selector)!.getBoundingClientRect()
+    return { stem: box('.filetree__stem').width, isApart: box('.filetree__extension').right <= box('.filetree__mark').left, isInside: box('.filetree__mark').right <= button.getBoundingClientRect().right }
+  })
+  expect(seen.stem).toBeGreaterThan(30)
+  expect([seen.isApart, seen.isInside]).toEqual([true, true])
+  await shot('deep')
+  await row('ui( |$)').click()
+})
+
+test('파일을 보다가 격자로 바꾸면 파일이 닫히고, F6은 가려진 터미널로 가지 않는다', async () => {
+  await row('cart.ts').click()
+  await expect(viewer()).toBeVisible()
+  await page.locator('.input-bar__field').focus()
+  await page.keyboard.press('F6')
+  expect(await page.evaluate(() => document.activeElement?.closest('.fileview') !== null)).toBe(true)
+  await page.keyboard.press('Control+Shift+KeyG')
+  await expect(viewer()).toHaveCount(0)
+  await page.keyboard.press('Control+Shift+KeyG')
+})
+
 test('Ctrl+Shift+E로 터미널 목록과 오가고, 목록을 접어 두었으면 펴서 보여 준다', async () => {
   await page.keyboard.press('Control+Shift+KeyE')
   await expect(files()).toHaveCount(0)
@@ -189,6 +218,16 @@ test('자동 수락: 처음은 매번 묻고, 고르면 바로 수락하며, 저
     )
     for (let index = 1; index < edges.length; index++) expect(edges[index][0]).toBeGreaterThanOrEqual(edges[index - 1][1])
   }
+  // 가장 긴 이름(영어, 다시 켜야 적용)이 들어가도 겹치지 않고 이름만 줄어든다
+  const overlap = await page.locator('.composer__bar').evaluate((bar) => {
+    const name = bar.querySelector('.acceptpick__name')!
+    const before = name.textContent
+    name.textContent = 'Accept everything · applies after restart'
+    const [model, accept, saved] = ['.modelpick__change', '.acceptpick__button', '.saved__opener'].map((selector) => bar.querySelector(selector)!.getBoundingClientRect())
+    name.textContent = before
+    return { isApart: model.right <= accept.left && accept.right <= saved.left, isInside: bar.scrollWidth <= bar.clientWidth }
+  })
+  expect(overlap).toEqual({ isApart: true, isInside: true })
   await page.getByRole('menuitemradio', { name: /^자동 수락/ }).click()
   await expect(chip).toHaveAccessibleName('허락: 자동 수락')
   await input.fill('허락 시험')

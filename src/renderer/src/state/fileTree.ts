@@ -19,16 +19,47 @@ export type LoadedFolders = Record<string, FolderList | string>
 
 export const childPath = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name)
 
-/** 통째로 새로 생긴 폴더("이름/")의 안쪽도 새 파일로 본다. 폴더는 안쪽에 바뀐 것이 있으면 "바뀜" */
-function changeOf(path: string, isFolder: boolean, changed: ChangedFiles, paths: readonly string[]): TreeRow['change'] {
+/** 그 경로를 품은 폴더들 (가까운 것부터) */
+function parentsOf(path: string): string[] {
+  const parents: string[] = []
+  for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) parents.push(path.slice(0, at))
+  return parents
+}
+
+/** 바뀐 파일이 수만 개여도 줄마다 다시 훑지 않게 미리 나눠 둔 것 */
+interface ChangeIndex {
+  changed: ChangedFiles
+  /** 통째로 새로 생긴 폴더 ("이름/") */
+  newFolders: ReadonlySet<string>
+  /** 안쪽에 바뀐 것이 있는 폴더 */
+  touchedFolders: ReadonlySet<string>
+}
+
+function indexChanges(changed: ChangedFiles): ChangeIndex {
+  const paths = Object.keys(changed)
+  return {
+    changed,
+    newFolders: new Set(paths.filter((path) => path.endsWith('/')).map((path) => path.slice(0, -1))),
+    touchedFolders: new Set(paths.flatMap((path) => parentsOf(path.replace(/\/$/, ''))))
+  }
+}
+
+/** 통째로 새로 생긴 폴더의 안쪽도 새 파일로 본다. 폴더는 안쪽에 바뀐 것이 있으면 "바뀜" */
+function changeOf(path: string, isFolder: boolean, { changed, newFolders, touchedFolders }: ChangeIndex): TreeRow['change'] {
   if (Object.hasOwn(changed, path)) return changed[path]
-  if (paths.some((key) => key.endsWith('/') && `${path}/`.startsWith(key))) return 'new'
-  return isFolder && paths.some((key) => key.startsWith(`${path}/`)) ? 'changed' : undefined
+  if (newFolders.size > 0 && [path, ...parentsOf(path)].some((folder) => newFolders.has(folder))) return 'new'
+  return isFolder && touchedFolders.has(path) ? 'changed' : undefined
+}
+
+/** 새로 읽은 폴더들로 바꾸되, 읽는 사이에 펼친 폴더(이번에 읽지 않은 것)는 남긴다. */
+export function mergeLoaded(current: LoadedFolders | null, loaded: LoadedFolders, open: readonly string[]): LoadedFolders {
+  const openedMeanwhile = open.filter((path) => !Object.hasOwn(loaded, path) && current !== null && Object.hasOwn(current, path))
+  return { ...Object.fromEntries(openedMeanwhile.map((path) => [path, (current as LoadedFolders)[path]])), ...loaded }
 }
 
 /** 펼친 폴더를 따라 보일 줄을 위에서부터 늘어놓는다. */
 export function treeRows(folders: LoadedFolders, open: ReadonlySet<string>, changed: ChangedFiles): TreeRow[] {
-  const changedPaths = Object.keys(changed)
+  const index = indexChanges(changed)
   const visit = (folder: string, depth: number): TreeRow[] => {
     const loaded = folders[folder]
     if (loaded === undefined) return []
@@ -36,7 +67,7 @@ export function treeRows(folders: LoadedFolders, open: ReadonlySet<string>, chan
     const rows = loaded.entries.flatMap(({ name, isFolder }): TreeRow[] => {
       const path = childPath(folder, name)
       const isOpen = isFolder && open.has(path)
-      const row: TreeRow = { kind: isFolder ? 'folder' : 'file', path, name, depth, isOpen, change: changeOf(path, isFolder, changed, changedPaths) }
+      const row: TreeRow = { kind: isFolder ? 'folder' : 'file', path, name, depth, isOpen, change: changeOf(path, isFolder, index) }
       return isOpen ? [row, ...visit(path, depth + 1)] : [row]
     })
     return loaded.hidden > 0 ? [...rows, { kind: 'more', path: folder, name: '', depth, isOpen: false, hidden: loaded.hidden }] : rows

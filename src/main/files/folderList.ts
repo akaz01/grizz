@@ -1,10 +1,9 @@
 // 왼쪽 [파일] 목록: 폴더 하나의 내용(펼칠 때마다 그 폴더만 읽는다)과, 마지막 커밋 뒤로 바뀐 파일.
-import { readdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readdir } from 'node:fs/promises'
 import type { ChangedFiles, FolderEntry, FolderList, Result } from '../../shared/ipc'
 import { hasUnsafeChar } from '../../shared/unsafeText'
 import { runSafeGit } from '../git/safeGit'
-import { isInside, safeRelative } from './projectFiles'
+import { locateInside, safeRelative } from './projectFiles'
 import { t } from '../../shared/i18n'
 
 /** 한 폴더에서 보여 줄 최대 수 (파일이 수만 개인 폴더를 펼쳐도 멈추지 않게) */
@@ -21,10 +20,10 @@ const inOrder = (a: FolderEntry, b: FolderEntry): number => Number(b.isFolder) -
 export async function listFolder(root: string, raw: unknown): Promise<Result<FolderList>> {
   const path = raw === '' ? '' : safeRelative(raw)
   if (path === null) return { ok: false, error: t('폴더 경로가 올바르지 않아요.') }
-  const [realRoot, realFolder] = await Promise.all([realpath(root).catch(() => null), realpath(join(root, path)).catch(() => null)])
-  if (!realRoot || !realFolder) return { ok: false, error: t('폴더를 찾을 수 없어요: {0}', path || root) }
-  if (path && !isInside(realRoot, realFolder)) return { ok: false, error: t('프로젝트 폴더 밖은 볼 수 없어요.') }
-  const found = await readdir(realFolder, { withFileTypes: true }).catch(() => null)
+  const located = path ? await locateInside(root, path) : ({ kind: 'found', path: root } as const)
+  if (located.kind === 'missing') return { ok: false, error: t('폴더를 찾을 수 없어요: {0}', path) }
+  if (located.kind === 'outside') return { ok: false, error: t('프로젝트 폴더 밖은 볼 수 없어요.') }
+  const found = await readdir(located.path, { withFileTypes: true }).catch(() => null)
   if (!found) return { ok: false, error: t('폴더를 읽지 못했어요.') }
   const entries = found
     .filter((entry) => (entry.isDirectory() ? !HIDDEN_FOLDERS.has(entry.name) : entry.isFile()) && !hasUnsafeChar(entry.name))

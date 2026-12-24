@@ -1,14 +1,18 @@
 /* 가운데 파일 보기: 종류마다의 모습. 문서(한글·pdf·워드·발표·엑셀)는 어두운 모드에서도 원래처럼 흰 종이로 */
 .fileview__body--preview { display: flex; overflow: hidden; }
 .fileview__body--preview > * { flex: 1; min-width: 0; }
-.fileview__note-inline { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.fileview__note-inline { flex: 0 100000 auto; min-width: 0; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .fileview__note-inline--problem { color: var(--danger); }
 .fileview__link { padding: 0 2px; border: 0; background: transparent; color: var(--accent-text); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+/* 문서 속의 글은 문서가 정한 대로 꺾는다 (앱의 한글 줄바꿈 규칙을 따르지 않는다) */
+.docx-host, .sheet-table, .slide { word-break: normal; overflow-wrap: normal; }
 .preview-note { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--text-dim); text-align: center; overflow-wrap: anywhere; }
 .preview-note b { color: var(--text); font-size: 16px; }
 
 /* 종이 쪽들 (한글·pdf) */
 .pages, .slides, .docx-host { overflow: auto; background: var(--code-bg); }
+/* 워드 문서가 정한 자리(position: fixed, z-index)가 앱 화면을 덮지 못하게 이 칸 안에 가둔다 */
+.docx-host { contain: paint; isolation: isolate; }
 .pages { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px 12px; }
 .page { position: relative; flex: none; max-width: 100%; background: #fff; box-shadow: 0 2px 12px var(--shadow); }
 .page__body, .page__body > :is(img, canvas) { display: block; width: 100%; height: 100%; }
@@ -18,6 +22,7 @@
 /* 발표 자료 */
 .slides { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 12px; }
 .slide { position: relative; flex: none; width: min(100%, 1100px); overflow: hidden; container-type: size; box-shadow: 0 2px 12px var(--shadow); color: #1f1f1f; font-family: 'Malgun Gothic', sans-serif; }
+.slide__backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .slide__item { position: absolute; display: flex; flex-direction: column; }
 .slide__item > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .slide__item p { margin: 0; line-height: 1.2; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -28,7 +33,14 @@
 .image-view { display: grid; place-items: center; padding: 16px; overflow: auto; }
 .image-view > :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; }
 /* 투명한 그림도 보이게 바둑판 바탕 */
-.image-view > img { background: repeating-conic-gradient(#8883 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.image-view > img, .svg-frame { background: repeating-conic-gradient(#8883 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+/* svg는 가둔 화면(iframe)에서 그린다: 제 크기로 그린 뒤, 자리가 좁으면 통째로 줄인다 */
+.image-view--svg { container-type: size; place-items: safe center; }
+.svg-frame { width: min(var(--width) * 1px, 100cqw); aspect-ratio: var(--width) / var(--height); overflow: hidden; }
+.svg-frame > iframe { display: block; width: calc(var(--width) * 1px); height: calc(var(--height) * 1px); border: 0; color-scheme: light; pointer-events: none; transform-origin: 0 0; scale: min(1, 100cqw / (var(--width) * 1px)); }
+/* 크기를 적지 않은 svg는 화면에 다 들어오게 키운다 */
+.svg-frame--fluid { width: min(100cqw, 100cqh * var(--width) / var(--height)); }
+.svg-frame--fluid > iframe { width: 100%; height: 100%; scale: none; }
 .image-view > audio { width: min(520px, 100%); }
 .web-view { width: 100%; height: 100%; border: 0; background: #fff; }
 
@@ -40,6 +52,8 @@
 .sheet-view__value { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sheet-view__scroll { flex: 1; min-height: 0; overflow: auto; }
 .sheet-view__note { margin: 10px 12px; color: #666; font-size: 12px; }
+.sheet-view__warn { flex: none; margin: 0; padding: 4px 10px; border-bottom: 1px solid #e6d9a8; background: #fff4ce; color: #5c4400; font-size: 12px; }
+.sheet-view > .preview-note { flex: 1; color: #555; }
 .sheet-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
 .sheet-table :is(td, th) { height: 22px; padding: 0 5px; overflow: hidden; border: 0 solid #e1e1e1; border-width: 0 1px 1px 0; }
 .sheet-table td { vertical-align: middle; white-space: pre; cursor: cell; }

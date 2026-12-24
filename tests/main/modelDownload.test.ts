@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ModelDownloader, type ModelSource } from '../../src/main/speech/modelDownload'
 import type { SpeechModelProgress } from '../../src/shared/speech'
 
@@ -150,7 +150,7 @@ describe('받아쓰기 모델 내려받기', () => {
   test('멈추면 받은 데까지 남겨 두고 멈췄다고 알린다', async () => {
     const loader = downloader(fakeServer({ hangAfter: 2_500 }))
     const result = loader.download()
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await vi.waitFor(() => expect(statSync(loader.partPath).size).toBe(2_500))
     expect(loader.currentProgress()).not.toBeNull()
     loader.cancel()
     expect(await result).toMatchObject({ ok: false, error: expect.stringContaining('멈췄어요') })

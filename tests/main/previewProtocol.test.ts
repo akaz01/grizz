@@ -12,6 +12,8 @@ const root = mkdtempSync(join(tmpdir(), 'grizz-preview-'))
 const project = join(root, 'shop')
 mkdirSync(join(project, 'web', '.git'), { recursive: true })
 mkdirSync(join(root, 'outside'))
+mkdirSync(join(project, '.multiterm', 'pastes'), { recursive: true })
+writeFileSync(join(project, '.multiterm', 'pastes', 'shot.png'), 'screen')
 const files: Record<string, string> = { 'web/index.html': '<h1>hi</h1>', 'web/a b#.png': 'png', 'web/app.js': 'js', 'web/.env': 'SECRET', 'web/key.pem': 'KEY', 'web/.git/config.json': 'x', 'web/notes.txt': 'private', 'web/clip.mp4': '0123456789', 'web/credentials.json': 'x', 'web/guide.pdf': 'x', 'server.js': 'x', 'shared.css': 'x' }
 for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text)
 writeFileSync(join(root, 'outside', 'x.png'), 'outside')
@@ -65,6 +67,19 @@ describe('주소 내주기', () => {
     expect(await near('../server.js')).toBe(403)
     expect(await near('../shared.css')).toBe(200) // 모양·그림은 위 폴더의 것도 쓴다
     expect(await near('guide.pdf')).toBe(403)
+  })
+
+  it('켜 둔 웹 페이지는 붙여넣은 화면 그림을 못 읽고, 보통 문서는 읽는다', async () => {
+    const shot = '../.multiterm/pastes/shot.png'
+    expect((await read(new URL(shot, await urlOf('web/index.html', 'live-page')).href))[0]).toBe(403)
+    expect((await read(new URL(shot, await urlOf('web/index.html', 'page')).href))[0]).toBe(200)
+  })
+
+  it('다른 파일로 옮기거나 끄면, 켜 두었던 주소로는 더 읽히지 않는다', async () => {
+    const live = await urlOf('web/index.html', 'live-page')
+    const page = await urlOf('web/index.html', 'page')
+    await urlOf('web/notes.txt')
+    expect([(await read(live))[0], (await read(page))[0]]).toEqual([404, 200])
   })
 
   it('웹 페이지는 늘 갇힌 채로 열리고, 켰을 때만 스크립트와 인터넷이 풀린다', async () => {

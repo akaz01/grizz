@@ -61,6 +61,8 @@ export const IPC = {
   filesWatch: 'files:watch',
   /** 메인 → 화면: 파일이 바뀌었다 */
   filesTouched: 'files:touched',
+  previewKey: 'files:previewKey',
+  previewBlocked: 'files:previewBlocked',
   filesReveal: 'files:reveal',
   filesOpen: 'files:open',
   filesSavePastedImage: 'files:save-pasted-image',
@@ -107,6 +109,15 @@ export interface FolderList {
   entries: FolderEntry[]
   /** 너무 많아 보내지 않은 수 */
   hidden: number
+}
+
+/** 화면이 다시 만들 키 누름 (KeyboardEvent의 같은 이름 칸) */
+export interface PreviewKey {
+  key: string
+  code: string
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
 }
 
 /** 지켜보던 프로젝트에서 바뀐 파일들. paths가 null이면 많이 바뀌어 하나하나 알 수 없다 */
@@ -347,6 +358,10 @@ export interface MultitermApi {
     /** 파일이 바뀌는지 지켜볼 프로젝트 (한 번에 하나, null이면 그만) */
     watch(projectId: string | null): void
     onTouched(listener: (event: FilesTouchedEvent) => void): () => void
+    /** 웹 페이지 미리보기 안에 초점이 있을 때 누른 키 가운데 앱이 쓸 수 있는 것 (그 안의 키는 앱 화면으로 오지 않는다) */
+    onPreviewKey(listener: (key: PreviewKey) => void): () => void
+    /** 웹 페이지 미리보기 안에서 바깥 주소로 가려는 것을 막았다 */
+    onPreviewBlocked(listener: (url: string) => void): () => void
     /** 마지막 커밋 뒤로 바뀐 파일 */
     changed(projectId: string): Promise<ChangedFiles>
     /** 한 파일의 바뀐 줄·내용 */

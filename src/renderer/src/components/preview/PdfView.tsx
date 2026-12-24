@@ -40,25 +40,35 @@ async function readPages(task: PDFDocumentLoadingTask): Promise<Paper> {
     source: {
       count: Math.min(pdf.numPages, MAX_PAGES),
       sizeOf: (index) => sizes.get(index) ?? { width: first.width, height: first.height },
-      draw: async (index, holder) => {
+      draw: async (index, signal) => {
         const page = await pdf.getPage(index + 1)
+        signal.throwIfAborted()
         const { width, height } = page.getViewport({ scale: SCALE })
-        sizes.set(index, { width, height })
-        const frame = holder.parentElement
-        if (frame) Object.assign(frame.style, { width: `${width}px`, aspectRatio: `${width} / ${height}` })
+        const size = { width, height }
+        sizes.set(index, size)
         // 큰 도면은 그림 한 장의 한도를 넘어 빈 쪽이 되므로 그 안에서만 선명하게
         const sharpness = Math.min(2, window.devicePixelRatio || 1, MAX_CANVAS_SIDE / Math.max(width, height))
         const viewport = page.getViewport({ scale: SCALE * sharpness })
         const canvas = document.createElement('canvas')
         canvas.width = Math.ceil(viewport.width)
         canvas.height = Math.ceil(viewport.height)
-        await page.render({ canvas, viewport }).promise
-        holder.replaceChildren(canvas)
-        return () => {
+        const release = (): void => {
           canvas.remove()
           // 크기를 0으로 해야 그림이 차지한 메모리가 바로 돌아온다
           canvas.width = canvas.height = 0
           page.cleanup()
+        }
+        const work = page.render({ canvas, viewport })
+        const cancel = (): void => work.cancel()
+        signal.addEventListener('abort', cancel)
+        try {
+          await work.promise
+          return { element: canvas, size, release }
+        } catch (error) {
+          release()
+          throw error
+        } finally {
+          signal.removeEventListener('abort', cancel)
         }
       }
     }

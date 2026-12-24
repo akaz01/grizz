@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,11 +12,13 @@ describe('바뀐 파일을 모아서 알리기', () => {
     const touched = vi.fn()
     const close = vi.fn()
     let change: (path: string | null) => void = () => {}
-    const start = vi.fn((_root: string, onChange: (path: string | null) => void) => {
+    let end = (): void => {}
+    const start = vi.fn((_root: string, onChange: (path: string | null) => void, onEnd: () => void) => {
       change = onChange
+      end = onEnd
       return { close }
     })
-    return { watcher: new FolderWatch(touched, start), touched, close, start, change: (path: string | null) => change(path) }
+    return { watcher: new FolderWatch(touched, start), touched, close, start, change: (path: string | null) => change(path), end: () => end() }
   }
 
   it('조용해지면 한 번만 알리고, 볼 일이 없는 폴더는 알리지 않는다', () => {
@@ -67,12 +69,41 @@ describe('바뀐 파일을 모아서 알리기', () => {
     expect([close.mock.calls.length, touched.mock.calls.length]).toEqual([2, 0])
   })
 
+  it('지켜보기가 끊기면, 다음에 같은 폴더를 다시 지켜본다', () => {
+    const { watcher, start, close, end } = setup()
+    watcher.follow('C:/shop')
+    end()
+    expect(close).toHaveBeenCalledTimes(1)
+    watcher.follow('C:/shop')
+    expect(start).toHaveBeenCalledTimes(2)
+  })
+
   it('지켜볼 수 없는 폴더여도 오류를 내지 않는다', () => {
     const watcher = new FolderWatch(vi.fn(), () => {
       throw new Error('EPERM')
     })
     expect(() => watcher.follow('C:/locked')).not.toThrow()
   })
+})
+
+it('폴더를 옮기고 같은 이름으로 새로 만들면 새 폴더를 지켜본다', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'grizz-watch-'))
+  const root = join(base, 'shop')
+  mkdirSync(root)
+  const touched = vi.fn()
+  const watcher = new FolderWatch(touched)
+  try {
+    watcher.follow(root)
+    renameSync(root, join(base, 'old'))
+    mkdirSync(root)
+    watcher.follow(root)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    writeFileSync(join(root, 'new.md'), 'hi')
+    await vi.waitFor(() => expect(touched.mock.calls.flatMap(([, paths]) => paths ?? [])).toContain('new.md'), { timeout: 5000 })
+  } finally {
+    watcher.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
 })
 
 it('실제 폴더에서 바뀐 파일을 알린다', async () => {

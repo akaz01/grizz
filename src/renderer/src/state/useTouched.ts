@@ -14,9 +14,12 @@ export function useTouched(projectId: string, onTouched: (paths: readonly string
   useEffect(() => {
     watchers.set(projectId, (watchers.get(projectId) ?? 0) + 1)
     tellMain()
+    // 창으로 돌아올 때 다시 말한다: 그사이 폴더가 옮겨졌거나 끊겼으면 메인이 새로 지켜본다
+    window.addEventListener('focus', tellMain)
     const off = window.multiterm.files.onTouched((event) => event.projectId === projectId && notify(event.paths))
     return () => {
       off()
+      window.removeEventListener('focus', tellMain)
       const left = (watchers.get(projectId) ?? 1) - 1
       if (left > 0) watchers.set(projectId, left)
       else watchers.delete(projectId)

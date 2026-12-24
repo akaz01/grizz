@@ -48,6 +48,41 @@ describe('도구 요청', () => {
     expect(tool('WebFetch', { url: 'https://example.com/?d=secret' })).toBe(false)
   })
 
+  it('자동 수락: npx는 프로젝트에 설치된 도구만 (없으면 묻지 않고 내려받는다)', () => {
+    mkdirSync(join(project, 'node_modules', '.bin'), { recursive: true })
+    for (const file of ['vitest', 'vitest.cmd', 'tsc.cmd']) writeFileSync(join(project, 'node_modules', '.bin', file), '')
+    const run = (command: string): boolean => tool('Bash', { command })
+    expect(['npx vitest run', 'npx tsc --noEmit', 'npx vitest run; npx tsc', 'cd src; npx vitest run', 'cd src; npm test', 'npx --version'].map(run)).toEqual([true, false, false, false, true, true])
+  })
+
+  it('자동 수락: Grep의 glob은 확장자를 적은 것만 받는다 (무시 목록의 비밀 파일도 불러낸다)', () => {
+    const grep = (glob: string): boolean => tool('Grep', { pattern: 'KEY', glob })
+    for (const glob of ['.e{nv,x}', '.{en,e}v', '.en{v,}', '*nv', '*.en?', '*', '**/*', '*.json', '.env']) expect(grep(glob), glob).toBe(false)
+    for (const glob of ['*.ts', '**/*.{ts,tsx}', 'src/**/*.md']) expect(grep(glob), glob).toBe(true)
+  })
+
+  it('자동 수락: 도구가 쓰지 않는 칸이 있으면 묻는다 (검사한 칸과 실제로 쓰는 칸이 다를 수 있다)', () => {
+    expect(tool('Grep', { pattern: 'a', file_path: 'src', path: 'C:/Windows' })).toBe(false)
+    expect(tool('Read', { file_path: join(project, 'src', 'a.ts'), path: 'C:/Windows' })).toBe(false)
+    expect(tool('NotebookEdit', { file_path: join(project, 'a'), notebook_path: join(project, 'n.ipynb') })).toBe(false)
+  })
+
+  it.each(['C:/Users/**/*.pem', '../../**', '/etc/*', '\\\\server\\share\\*', '**/.env', '**/.e*', '**/*env', '.git/**', '[.]env', '{a.ts,.env}', 'certs/*.pem'])(
+    '자동 수락: 밖이나 비밀을 찾는 무늬는 묻는다: %s',
+    (pattern) => expect([tool('Glob', { pattern }), tool('Grep', { pattern: 'a', glob: pattern })]).toEqual([false, false])
+  )
+
+  it('자동 수락: 보통 무늬는 묻지 않는다', () => {
+    expect(['**/*', 'src/**/*.{ts,tsx}', '*.md', '**/.github/**'].every((pattern) => tool('Glob', { pattern }))).toBe(true)
+    expect(tool('Grep', { pattern: 'https?://[a-z]+', glob: '*.ts' })).toBe(true)
+  })
+
+  it('자동 수락: AI 지시문과 앞으로 돌 명령을 적은 파일은 읽기만 되고 고칠 때 묻는다', () => {
+    for (const name of ['CLAUDE.md', 'sub/AGENTS.override.md', 'package.json', '.github/workflows/x.yml', 'GNUmakefile', '.cursorrules', 'lefthook.yml', 'gradlew.bat', 'sub/HEAD', 'node_modules/a/index.js']) {
+      expect([tool('Read', { file_path: join(project, name) }), tool('Write', { file_path: join(project, name) })], name).toEqual([true, false])
+    }
+  })
+
   it('자동 수락: 프로젝트 안의 파일 고치기는 수락하고, 모르는 도구는 묻는다', () => {
     expect(tool('Edit', { file_path: join(project, 'src', 'a.ts') })).toBe(true)
     expect(tool('Write', { file_path: join(project, 'new', 'deep', 'b.ts') })).toBe(true)
@@ -88,6 +123,11 @@ describe('확인 막대의 질문', () => {
     expect(
       [command('git push'), worker({ tabTitle: '내 탭' }), worker({ gitRisks: ['훅 2개'] }), limit].map((request) => acceptsPrompt('auto', request, project))
     ).toEqual([false, false, false, false])
+  })
+
+  it('어느 셸에서 돌지에 맞춰 본다', () => {
+    const cmd = { ...command("echo 'a & del /q src & echo b'"), shell: 'cmd' } as ApprovalRequest
+    expect([acceptsPrompt('auto', cmd, project), acceptsPrompt('auto', command('cat src\\a.ts'), project)]).toEqual([false, true])
   })
 
   it('매번 묻기는 모두 묻고, 모두 자동 수락은 모두 수락한다', () => {

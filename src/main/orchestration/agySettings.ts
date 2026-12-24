@@ -8,7 +8,8 @@
 import { mkdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { KNOWN_COMMAND_BODY, RISKY_COMMAND_BODY, type AutoAcceptMode } from '../../shared/autoAccept'
+import { RISKY_COMMAND_BODY, type AutoAcceptMode } from '../../shared/autoAccept'
+import { KNOWN_COMMAND_BODY_ANY_SHELL, SECRET_READ_BODY } from '../../shared/plainCommand'
 import type { Result } from '../../shared/ipc'
 import { CLI_NAME } from '../../shared/control'
 import { CONTROL_LINE_BODY } from '../../shared/controlCommandLine'
@@ -44,9 +45,9 @@ export const OTHER_COMMAND = ((): string => {
 })()
 
 /** 되돌리기 어려운 일이 하나라도 든 줄 (규칙은 줄 전체와 맞아야 하므로 앞뒤에 아무 글이나 둔다) */
-export const RISKY_LINE = `(?is).*${toGoPattern(RISKY_COMMAND_BODY)}.*`
+export const RISKY_LINE = `(?is).*${toGoPattern(`(?:${RISKY_COMMAND_BODY}|${SECRET_READ_BODY})`)}.*`
 /** 안전하다고 아는 명령만으로 된 줄 */
-export const KNOWN_LINE = `(?i)${toGoPattern(KNOWN_COMMAND_BODY)}`
+export const KNOWN_LINE = `(?i)${toGoPattern(KNOWN_COMMAND_BODY_ANY_SHELL)}`
 const ANY_COMMAND = '(?s).*'
 
 /** 명령·파일 쓰기 규칙이 닿지 않는 것: 사용자가 전에 허락해 둔 MCP 도구와 브라우저 */

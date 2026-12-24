@@ -47,7 +47,10 @@ export function FileFinder({ projectId }: { projectId: string }) {
   }
 
   function handleKey(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === 'Escape') return close()
+    if (event.key === 'Escape') {
+      event.stopPropagation() // 뒤에 열린 파일 보기까지 닫히지 않게
+      return close()
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1

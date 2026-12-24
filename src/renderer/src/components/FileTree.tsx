@@ -1,10 +1,9 @@
 // 왼쪽 [파일] 목록: 보고 있는 프로젝트의 폴더와 파일. 폴더는 펼칠 때 그 폴더만 읽고, 파일을 누르면 가운데에 보기 전용으로 연다.
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import type { ChangedFiles } from '../../../shared/ipc'
+import { useMemo, type KeyboardEvent } from 'react'
 import type { Project } from '../../../shared/workspace'
-import { treeRows, useOpenFolders, type LoadedFolders, type TreeRow } from '../state/fileTree'
+import { treeRows, useOpenFolders, type TreeRow } from '../state/fileTree'
 import { fileIconOf, splitName } from '../state/fileIcon'
-import { useTouched } from '../state/useTouched'
+import { useFolders } from '../state/useFolders'
 import { useUi } from '../state/uiStore'
 import { FileIcon, FolderIcon } from './FileIcon'
 import { ChevronIcon, SearchIcon } from './icons'
@@ -12,18 +11,16 @@ import { t } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
 
 const INDENT_PX = 13
+/** 이보다 깊으면 더 들이지 않는다 (목록 폭이 정해져 있어 이름 자리가 없어진다) */
+const MAX_INDENT = 6
+/** 이 깊이부터는 "새 파일·수정" 글자 대신 점만 찍는다 */
+const SHORT_MARK_DEPTH = 4
 const NO_FOLDERS: readonly string[] = []
 
 interface FileTreeProps {
   project: Project
   /** 바뀌면 다시 읽는다 (터미널의 일이 시작되거나 끝났을 때: 계속 도는 타이머 없이 새 파일이 보이게) */
   refreshKey: string
-}
-
-/** 폴더 하나를 읽은 결과 (못 읽었으면 까닭) */
-async function readFolder(projectId: string, path: string): Promise<LoadedFolders> {
-  const result = await window.multiterm.files.folder(projectId, path).catch(() => null)
-  return { [path]: result === null ? t('폴더를 읽지 못했어요.') : result.ok ? result.data : result.error }
 }
 
 export function FileTree({ project, refreshKey }: FileTreeProps) {
@@ -34,38 +31,13 @@ export function FileTree({ project, refreshKey }: FileTreeProps) {
   const setFinderOpen = useUi((state) => state.setFinderOpen)
   const openFileView = useUi((state) => state.openFileView)
   const viewed = useUi((state) => (state.fileView?.projectId === projectId ? state.fileView.path : null))
-  const [folders, setFolders] = useState<LoadedFolders | null>(null)
-  const [changed, setChanged] = useState<ChangedFiles>({})
-  const [touches, setTouches] = useState(0)
-  useTouched(projectId, () => setTouches((count) => count + 1))
+  const { folders, changed, load } = useFolders(projectId, refreshKey)
   const rows = useMemo(() => treeRows(folders ?? {}, new Set(openList), changed), [folders, openList, changed])
-
-  // 처음, 파일이 바뀌었을 때, 터미널의 일이 바뀌었을 때, 창으로 돌아왔을 때: 펼쳐 둔 폴더와 바뀐 파일을 다시 읽는다.
-  useEffect(() => {
-    let isAlive = true
-    const refresh = async (): Promise<void> => {
-      const paths = ['', ...(useOpenFolders.getState().open[projectId] ?? [])]
-      const [loaded, changes] = await Promise.all([
-        Promise.all(paths.map((path) => readFolder(projectId, path))),
-        window.multiterm.files.changed(projectId).catch((): ChangedFiles => ({}))
-      ])
-      if (!isAlive) return
-      setFolders(Object.assign({}, ...loaded) as LoadedFolders)
-      setChanged(changes)
-    }
-    const onFocus = (): void => void refresh()
-    void refresh()
-    window.addEventListener('focus', onFocus)
-    return () => {
-      isAlive = false
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [projectId, refreshKey, touches])
 
   function press(row: TreeRow): void {
     if (row.kind === 'file') return openFileView(projectId, row.path, 'preview')
     toggle(projectId, row.path)
-    if (!row.isOpen) void readFolder(projectId, row.path).then((loaded) => setFolders((current) => ({ ...current, ...loaded })))
+    if (!row.isOpen) load(row.path)
   }
 
   return (
@@ -103,7 +75,7 @@ function handleRowKey(event: KeyboardEvent<HTMLButtonElement>, row: TreeRow, pre
 
 function Row({ row, isViewed, onPress }: { row: TreeRow; isViewed: boolean; onPress(row: TreeRow): void }) {
   useLanguage()
-  const style = { paddingLeft: 8 + row.depth * INDENT_PX }
+  const style = { paddingLeft: 8 + Math.min(row.depth, MAX_INDENT) * INDENT_PX }
   if (row.kind === 'more' || row.kind === 'error') {
     return (
       <p className="filetree__note" style={style}>
@@ -113,7 +85,8 @@ function Row({ row, isViewed, onPress }: { row: TreeRow; isViewed: boolean; onPr
   }
   const isFolder = row.kind === 'folder'
   const { stem, extension } = isFolder ? { stem: row.name, extension: '' } : splitName(row.name)
-  const mark = row.change && !isFolder ? t(row.change === 'new' ? '새 파일' : '수정') : null
+  // 폴더는 색으로만 보이므로, 읽어 주는 이름에는 글로 넣는다
+  const mark = row.change ? t(row.change === 'new' ? (isFolder ? '새 폴더' : '새 파일') : '수정') : null
   return (
     <button
       type="button"
@@ -133,7 +106,7 @@ function Row({ row, isViewed, onPress }: { row: TreeRow; isViewed: boolean; onPr
         <span className="filetree__stem">{stem}</span>
         {extension && <span className="filetree__extension">{extension}</span>}
       </span>
-      {mark && <span className="filetree__mark">{mark}</span>}
+      {mark && !isFolder && <span className="filetree__mark">{row.depth < SHORT_MARK_DEPTH ? mark : '●'}</span>}
     </button>
   )
 }

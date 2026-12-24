@@ -26,6 +26,7 @@ import { ControlTokens } from './control/controlTokens'
 import { registerPtyIpc, type PtyControl, type PtyIpc } from './ipc'
 import { registerStatsIpc } from './stats/statsIpc'
 import { registerFilesIpc } from './files/filesIpc'
+import { IPC, type PreviewKey } from '../shared/ipc'
 import { createSystemShellEnvironment } from './pty/shell'
 import { registerSettingsIpc } from './settings/settingsIpc'
 import { ContextReader } from './context/contextReader'
@@ -105,6 +106,9 @@ function applyWindowTheme(theme: Theme): void {
   }
 }
 
+/** 막은 주소를 알릴 때 보낼 최대 길이 */
+const MAX_BLOCKED_URL = 300
+
 function createWindow(theme: Theme): BrowserWindow {
   const win = new BrowserWindow({
     width: 1400,
@@ -143,7 +147,17 @@ function createWindow(theme: Theme): BrowserWindow {
   })
   // 파일 보기 안의 웹 페이지는 자기 파일들 사이로만 옮겨 다닌다. (링크를 눌러 다른 사이트가 앱 안에 열리지 않게)
   win.webContents.on('will-frame-navigate', (event) => {
-    if (!event.isMainFrame && !event.url.startsWith(`${FILE_SCHEME}:`)) event.preventDefault()
+    if (event.isMainFrame || event.url.startsWith(`${FILE_SCHEME}:`)) return
+    event.preventDefault()
+    // 막힌 자리에는 빈 오류 화면이 남는다: 화면이 문서를 다시 띄우고 까닭을 알린다
+    win.webContents.send(IPC.previewBlocked, event.url.slice(0, MAX_BLOCKED_URL))
+  })
+  // 파일 보기 안의 웹 페이지에 초점이 있으면 키가 앱 화면으로 가지 않는다. Esc와 앱 단축키가 될 수 있는 키만 화면에도 알린다.
+  win.webContents.on('before-input-event', (_event, input) => {
+    if (input.type !== 'keyDown' || input.isAutoRepeat || !win.webContents.focusedFrame?.parent) return
+    if (input.key !== 'Escape' && !input.control && !/^F\d+$/.test(input.key)) return
+    const key: PreviewKey = { key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt }
+    win.webContents.send(IPC.previewKey, key)
   })
 
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -197,7 +211,8 @@ function createUpdateManager(): UpdateManager {
  */
 function blockNetworkFolders(): void {
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
-    callback({ cancel: details.url.startsWith('file:') && new URL(details.url).hostname !== '' })
+    // 읽을 수 없는 모양의 주소도 막는다 (Chromium은 받아들여도 URL로는 읽지 못할 수 있다)
+    callback({ cancel: details.url.startsWith('file:') && URL.parse(details.url)?.hostname !== '' })
   })
 }
 

@@ -40,6 +40,26 @@ export function isInside(parent: string, child: string): boolean {
   return Boolean(relativePath) && relativePath.split(/[\\/]/)[0] !== '..' && !win32.isAbsolute(relativePath)
 }
 
+export type Located = { kind: 'found'; path: string } | { kind: 'missing' } | { kind: 'outside' }
+
+/**
+ * 프로젝트 안의 상대 경로(safeRelative를 거친 것)가 가리키는 실제 위치.
+ * 링크(심볼릭 링크·junction)를 거치면 따라가지 않고 'outside'로 본다: 네트워크 폴더로 이어진 링크는 따라가기만 해도
+ * 그 서버에 접속해 Windows 로그인 정보가 나갈 수 있다. (목록에도 링크는 보이지 않는다)
+ */
+export async function locateInside(root: string, path: string): Promise<Located> {
+  let current = root
+  for (const part of path.split('/')) {
+    current = join(current, part)
+    const info = await lstat(current).catch(() => null)
+    if (!info) return { kind: 'missing' }
+    if (info.isSymbolicLink()) return { kind: 'outside' }
+  }
+  const [realRoot, real] = await Promise.all([realpath(root).catch(() => null), realpath(current).catch(() => null)])
+  if (!realRoot || !real) return { kind: 'missing' }
+  return isInside(realRoot, real) ? { kind: 'found', path: real } : { kind: 'outside' }
+}
+
 /** 프로젝트 파일 목록 (상대 경로, / 구분). git이면 git이 아는 파일과 무시하지 않는 새 파일, 아니면 폴더를 훑는다. */
 export async function listProjectFiles(root: string): Promise<string[]> {
   const out = await git(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
@@ -74,9 +94,10 @@ async function walk(root: string): Promise<string[]> {
 export async function readFileView(root: string, raw: unknown): Promise<Result<FileView>> {
   const path = safeRelative(raw)
   if (!path) return { ok: false, error: t('파일 경로가 올바르지 않아요.') }
-  const [realRoot, realFile] = await Promise.all([realpath(root).catch(() => null), realpath(join(root, path)).catch(() => null)])
-  if (!realRoot) return { ok: false, error: t('프로젝트 폴더를 찾을 수 없어요.') }
-  if (realFile && !isInside(realRoot, realFile)) return { ok: false, error: t('프로젝트 폴더 밖의 파일은 열 수 없어요.') }
+  if (!(await stat(root).catch(() => null))) return { ok: false, error: t('프로젝트 폴더를 찾을 수 없어요.') }
+  const located = await locateInside(root, path)
+  if (located.kind === 'outside') return { ok: false, error: t('프로젝트 폴더 밖의 파일은 열 수 없어요.') }
+  const realFile = located.kind === 'found' ? located.path : null
 
   const head = await readHeadBlob(root, path)
   let content: string | null = null
@@ -117,10 +138,10 @@ async function readHeadBlob(root: string, path: string): Promise<HeadBlob> {
 export async function resolveOpenTarget(root: string, raw: unknown): Promise<string | null> {
   const path = safeRelative(raw)
   if (!path) return null
-  const [realRoot, realFile] = await Promise.all([realpath(root).catch(() => null), realpath(join(root, path)).catch(() => null)])
-  if (!realRoot || !realFile || !isInside(realRoot, realFile)) return null
-  const info = await stat(realFile).catch(() => null)
-  return info?.isFile() ? realFile : null
+  const located = await locateInside(root, path)
+  if (located.kind !== 'found') return null
+  const info = await stat(located.path).catch(() => null)
+  return info?.isFile() ? located.path : null
 }
 
 /** 링크(심볼릭 링크·junction)를 하나도 거치지 않는 보통 파일인지. 링크는 따라가지 않는다. (네트워크 폴더로 이어질 수 있다) */

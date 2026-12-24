@@ -22,6 +22,9 @@ body,
   font-family: var(--font-ui);
   font-size: 13px;
   overflow: hidden;
+  /* 한글은 낱말 중간에서 꺾지 않는다. 긴 주소처럼 한 낱말이 자리보다 길 때만 꺾는다 */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 button {
@@ -245,8 +248,15 @@ textarea:focus-visible,
   border-top-color: color-mix(in srgb, var(--kind-orchestrator) 45%, transparent);
 }
 
-.notice--ask span {
-  flex: 1;
+/* 좁으면 단추가 글 아래로 내려간다 (글이 한 뼘에 눌려 여러 줄로 꺾이지 않게) */
+.notice--ask {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+}
+
+.notice--ask > span {
+  flex: 1 1 280px;
   min-width: 0;
 }
 
@@ -617,6 +627,7 @@ textarea:focus-visible,
 /* 음성 입력 묶음: 한 줄에 글·고르기·단추 */
 .settings__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--text-dim); font-size: 12px; }
 .settings__row > span { flex: 1; min-width: 200px; }
+.settings__row + .settings__choices { margin-top: 10px; }
 .settings__select { flex: 1; min-width: 180px; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; }
 /* 이름과 고르기 칸이 한 줄에 놓이게 이름 칸의 최소 너비를 줄인다 */
 .settings__row--agent > span { min-width: 110px; }
@@ -1008,12 +1019,16 @@ textarea:focus-visible,
 .cell--active { box-shadow: inset 0 0 0 1px var(--accent); }
 .cell--ask { box-shadow: inset 0 0 0 1px var(--warn-line); }
 .cell--active.cell--ask { box-shadow: inset 0 0 0 1px var(--accent); }
-.cell__header { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; background: var(--panel); border-bottom: 1px solid var(--border); color: var(--text-dim); font-size: 13px; cursor: default; }
+.cell__header { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; background: var(--panel); border-bottom: 1px solid var(--border); color: var(--text-dim); font-size: 13px; cursor: default; container: cell-head / inline-size; }
 .cell--active .cell__header { color: var(--text); }
 .cell--ask .cell__header { background: var(--warn-bg); border-bottom-color: var(--warn-line); }
 .cell__title { flex: none; max-width: 50%; overflow: hidden; color: var(--text); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .cell__project { min-width: 0; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .cell__spacer { flex: 1; }
+/* 좁은 칸에서는 터미널 이름이 먼저다 (프로젝트 이름이 글자 조각으로 남지 않게) */
+@container cell-head (max-width: 440px) {
+  .cell__project { display: none; }
+}
 .cell__state { flex: none; color: var(--text-faint); font-size: 12px; }
 .cell__state--busy { color: var(--text-dim); }
 .cell__state--ask { color: var(--warn); font-weight: 600; }
@@ -1025,8 +1040,8 @@ textarea:focus-visible,
 .cell__start { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 6px 14px; border: 1px solid var(--kind); border-radius: var(--radius); background: var(--panel-raised); color: var(--kind); }
 
 /* ---------- 오른쪽: Orchestrator ---------- */
-.orch { display: flex; flex-direction: column; width: 368px; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); }
-.orch__head { flex: none; display: flex; align-items: center; gap: 8px; height: var(--bar-height); padding: 0 var(--winctl-width) 0 12px; border-bottom: 1px solid var(--border); }
+.orch { display: flex; flex-direction: column; width: 384px; min-height: 0; background: var(--panel); border-left: 1px solid var(--border); }
+.orch__head { flex: none; display: flex; align-items: center; gap: 7px; height: var(--bar-height); padding: 0 var(--winctl-width) 0 12px; border-bottom: 1px solid var(--border); container: orch-head / inline-size; }
 .orch__name { flex: none; color: var(--accent); font-size: 14px; font-weight: 600; }
 .orch .chat__status { min-width: 0; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .orch__spacer { flex: 1; min-width: 4px; }
@@ -1181,7 +1196,12 @@ textarea:focus-visible,
 .composer__bar .composer__send { gap: 0; font-size: 0; }
 .composer__bar .composer__send span { font-size: 13px; }
 /* 대화 입력칸에서는 단추가 아니라 입력칸 폭에 맞춰 편다 (좁은 패널에서 창 밖으로 나가지 않게) */
-.composer__bar .acceptpick { position: static; }
+.composer__bar .acceptpick { position: static; flex: 0 2 auto; min-width: 48px; }
+/* 자리가 모자라면 단추끼리 겹치지 않고 이름을 줄인다 */
+.composer__bar .acceptpick__button { max-width: 100%; }
+.composer__bar .acceptpick__button .icon { flex: none; }
+.composer__bar :is(.acceptpick__name, .modelpick__model) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer__bar .composer__restart { padding: 0 8px; }
 .composer__bar .acceptpick__menu { right: 0; width: auto; }
 .acceptpick__item { position: relative; display: block; width: 100%; padding: 7px 28px 7px 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); text-align: left; }
 .acceptpick__item:hover, .acceptpick__item:focus-visible { background: var(--hover); }
@@ -1231,20 +1251,42 @@ textarea:focus-visible,
 
 /* ---------- 전문가형: 바뀐 줄 보기 ---------- */
 .fileview { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
-.fileview__head { flex: none; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
-.fileview__path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 13px 'Cascadia Mono', Consolas, monospace; }
-.fileview__dir { color: var(--text-faint); }
+.fileview__head { flex: none; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); background: var(--panel); container: fileview-head / inline-size; }
+/* 자리가 모자라면 폴더 경로와 설명 글 → 보는 방식 단추 → 파일 이름 순서로 줄인다 (줄어드는 정도를 크게 벌려 둔다) */
+.fileview__path { display: contents; white-space: nowrap; font: 13px 'Cascadia Mono', Consolas, monospace; }
+.fileview__dir { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
+.fileview__name { flex: 0 1 auto; min-width: 0; margin-left: -10px; overflow: hidden; text-overflow: ellipsis; }
 .fileview__count { flex: none; font: 12px 'Cascadia Mono', Consolas, monospace; }
 .fileview__add { color: var(--ok); }
 .fileview__del { color: var(--danger); }
-.fileview__seg { flex: none; display: flex; overflow: hidden; border: 1px solid var(--border-2); border-radius: 6px; }
-.fileview__seg button { height: 26px; padding: 0 10px; border: 0; background: transparent; color: var(--text-dim); font-size: 12px; }
+.fileview__seg { flex: 0 100 auto; display: flex; min-width: 0; overflow: hidden; border: 1px solid var(--border-2); border-radius: 6px; }
+.fileview__seg button { flex: 0 1 auto; min-width: 0; height: 26px; padding: 0 10px; overflow: hidden; border: 0; background: transparent; color: var(--text-dim); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .fileview__seg button[aria-pressed='true'] { background: var(--accent-bg); color: var(--accent); }
 .fileview__spacer { flex: 1; }
 .fileview__btn { flex: none; height: 28px; padding: 0 11px; border: 1px solid var(--border-2); border-radius: 6px; background: transparent; color: var(--text); font-size: 12px; white-space: nowrap; }
 .fileview__btn:hover { border-color: var(--accent); }
 .fileview__btn--icon { display: grid; place-items: center; width: 32px; padding: 0; color: var(--text-dim); }
 .fileview__btn--main { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+/* 좁은 창: 덜 중요한 단추는 짧은 표시만 남겨, 파일 이름·[켜기]·닫기가 늘 보이게 한다 */
+.fileview__short { display: none; }
+.fileview__live { display: contents; }
+.fileview__live .fileview__link { flex: none; margin-left: -6px; white-space: nowrap; }
+@container fileview-head (max-width: 900px) {
+  .fileview__btn--fold:not(.fileview__btn--later) { min-width: 32px; padding: 0 8px; }
+  .fileview__btn--fold:not(.fileview__btn--later) .fileview__long { display: none; }
+  .fileview__btn--fold:not(.fileview__btn--later) .fileview__short { display: inline; }
+}
+/* 아주 좁으면 파일 이름과 닫기만은 남게, 덜 쓰는 단추를 뺀다 */
+@container fileview-head (max-width: 380px) {
+  .fileview__btn--later, .fileview__btn--icon, .fileview__seg { display: none; }
+  .fileview__spacer { min-width: 0; margin-left: -10px; }
+}
+@container fileview-head (max-width: 720px) {
+  .fileview__btn--later { min-width: 32px; padding: 0 8px; }
+  .fileview__btn--later .fileview__long, .fileview__live .fileview__note-inline { display: none; }
+  .fileview__live .fileview__link { margin-left: 0; }
+  .fileview__btn--later .fileview__short { display: inline; }
+}
 .fileview__body { flex: 1; min-height: 0; overflow: auto; }
 .fileview__note { margin: 10px 16px; color: var(--text-dim); font-size: 12.5px; }
 .fileview__code { padding: 6px 0 16px; font: 12.5px/20px 'Cascadia Mono', Consolas, monospace; }

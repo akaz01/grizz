@@ -23,6 +23,7 @@ interface ShortcutHandlers {
 
 const INPUT_BAR_SELECTOR = '.input-bar__field'
 const FIND_SELECTOR = '.term-find__input'
+const FILE_VIEW_SELECTOR = '.fileview'
 /** 화면을 덮는 창 (설정·도움말·파일 찾기) */
 const COVERING_DIALOG_SELECTOR = '.settings, .help, .finder'
 
@@ -49,12 +50,14 @@ function findInTerminal(): void {
   input?.select()
 }
 
-/** F6: 아래 입력창과 터미널 사이로 초점을 옮긴다. */
+/** F6: 아래 입력창과 가운데(터미널, 파일을 보고 있으면 그 화면) 사이로 초점을 옮긴다. */
 function switchFocus(): void {
   const field = document.querySelector<HTMLTextAreaElement>(INPUT_BAR_SELECTOR)
   const session = shownSession()
   if (document.activeElement === field || !field || field.disabled) {
-    session?.focus()
+    // 덮인 터미널에 초점을 주면 Esc와 글자가 보이지 않는 AI에게 간다
+    if (isCenterCovered()) document.querySelector<HTMLElement>(FILE_VIEW_SELECTOR)?.focus()
+    else session?.focus()
   } else {
     field.focus()
   }
@@ -191,6 +194,13 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
       if (!event.repeat || action.type === 'cycleTab') runAction(action, latest.current)
     }
     window.addEventListener('keydown', onKeyDown, { capture: true })
-    return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
+    // 웹 페이지 미리보기 안에서 누른 키는 메인이 알려 준다: 앱 화면에서 누른 것처럼 다시 보낸다 (Esc로 닫기, 앱 단축키)
+    const stop = window.multiterm.files.onPreviewKey((key) => {
+      ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
+    })
+    return () => {
+      stop()
+      window.removeEventListener('keydown', onKeyDown, { capture: true })
+    }
   }, [])
 }

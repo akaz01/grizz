@@ -40,19 +40,19 @@
 .file-icon__solid { fill: #ffffff; stroke: none; }
 .file-icon__letter { fill: #ffffff; stroke: none; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; font-weight: 700; }
 .file-icon--folder { fill: var(--folder-bg); stroke: var(--folder); }
-.file-icon--hwp { --tile: #2b95d6; }
-.file-icon--sheet { --tile: #2f9e63; }
+.file-icon--hwp { --tile: #2385c2; }
+.file-icon--sheet { --tile: #2a8d58; }
 .file-icon--word { --tile: #4a74d9; }
-.file-icon--slides { --tile: #d9683a; }
+.file-icon--slides { --tile: #cc5c2e; }
 .file-icon--pdf { --tile: #d64a4a; }
 .file-icon--markdown { --tile: #8a6fd1; }
-.file-icon--html { --tile: #c9822b; }
-.file-icon--image { --tile: #1f9d97; }
+.file-icon--html { --tile: #b36f1c; }
+.file-icon--image { --tile: #188a85; }
 .file-icon--video { --tile: #a45fd0; }
 .file-icon--audio { --tile: #cf5a94; }
 .file-icon--code { --tile: #5f7f9e; }
 .file-icon--archive { --tile: #9c7a4c; }
-.file-icon--text, .file-icon--other { --tile: #7d7d89; }
+.file-icon--text, .file-icon--other { --tile: #757581; }
 .filetree__row--changed .filetree__name, .filetree__mark { color: var(--ok); }
 .filetree__mark { flex: none; font-size: 11px; }
 .filetree__note { margin: 0; padding: 4px 8px; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
@@ -121,11 +121,12 @@
 .worker__merge { flex: none; padding: 0 5px; border: 1px solid var(--border-2); border-radius: 4px; color: var(--text-faint); font-size: 11px; line-height: 16px; }
 
 /* 컴퓨터 상태: 곰돌이(그림 한 장에서 한 칸만 보인다. 칸은 PcBear가 바꾼다)와 한마디 */
-.pc { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 45px; }
-.pc-bear { --width: 50px; flex: none; width: var(--width); height: calc(var(--width) * 0.9); background: url('./assets/bear.webp') 0 0 / 1000% 300% no-repeat; }
+.pc { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 45px; }
+.pc-bear { --width: 44px; flex: none; width: var(--width); height: calc(var(--width) * 0.9); background: url('./assets/bear.webp') 0 0 / 1000% 300% no-repeat; }
 .pc__text { display: grid; gap: 1px; min-width: 0; white-space: nowrap; }
 .pc__word { font-weight: 600; }
-.pc__numbers { color: var(--text-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pc__text > * { overflow: hidden; text-overflow: ellipsis; }
+.pc__numbers { color: var(--text-faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .pc--compact { flex: none; min-height: 0; }
 .pc--compact .pc-bear { --width: 40px; }
 
@@ -149,14 +150,22 @@
 .rail__mark--off, .rail__mark--stopped { background: var(--dot-off); }
 
 /* ---------- 위쪽 한 줄 (창 제목줄 겸용) ---------- */
-.tabbar { flex: none; display: flex; align-items: center; gap: 4px; height: var(--bar-height); padding: 0 8px 0 14px; background: var(--panel); }
+.tabbar { flex: none; display: flex; align-items: center; gap: 4px; height: var(--bar-height); padding: 0 8px 0 14px; background: var(--panel); container: tabbar / inline-size; }
 .tabbar__title { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.tabbar__project { flex: none; max-width: 140px; padding-right: 8px; overflow: hidden; color: var(--text-dim); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.tabbar__project { flex: 0 1 auto; min-width: 48px; max-width: 140px; padding-right: 8px; overflow: hidden; color: var(--text-dim); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .tabbar__tabs { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .tabbar__tabs::-webkit-scrollbar { display: none; }
+/* 자리가 모자라면 git 정보부터 뺀다: 보고 있는 터미널의 이름이 먼저다 */
+@container tabbar (max-width: 340px) {
+  .tabbar .git { display: none; }
+}
+@container tabbar (max-width: 640px) {
+  .tabbar__tabs ~ .git { display: none; }
+  .tabbar__tabs .tab { max-width: 150px; }
+}
 .tabbar__divider { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--border-2); }
 .tabbar__spacer { flex: 1; min-width: 16px; align-self: stretch; }
-.git { flex: 0 1 auto; display: inline-flex; gap: 6px; min-width: 0; max-width: 220px; margin-left: 10px; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+.git { flex: 0 3 auto; display: inline-flex; gap: 6px; min-width: 0; max-width: 220px; margin-left: 10px; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
 .git__branch { overflow: hidden; text-overflow: ellipsis; }
 
 /* 탭 (목록을 접었을 때) */
@@ -229,7 +238,7 @@
 .input-bar__field::-webkit-scrollbar { width: 6px; }
 .input-bar__field::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--border-2); }
 /* 비어 있을 때 안내 글이 좁은 창에서 두 줄로 내려가지 않게: 한 줄로 두고 넘치면 자른다 (글을 쓰면 원래대로 줄바꿈) */
-.input-bar__field:placeholder-shown { overflow: hidden; white-space: nowrap; }
+.input-bar__field:placeholder-shown { overflow: hidden; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent calc(100% - 6px)); } /* 여러 줄 입력칸의 안내 글에는 말줄임(…)이 듣지 않아, 끝을 흐려 글자가 반쪽으로 잘려 보이지 않게 한다 */
 .input-bar__field::placeholder { overflow: hidden; color: var(--text-dim); white-space: nowrap; text-overflow: ellipsis; }
 .input-bar__field:disabled::placeholder { color: var(--text-faint); }
 .input-bar .modelchip { padding: 0; }
@@ -261,14 +270,15 @@
 /* ---------- 오른쪽 Orchestrator: 틀과 같은 바탕, 선 없이 ---------- */
 .orch { border-left: 0; }
 .orch__head, .orch__input { border: 0; }
-/* 좁은 창에서는 상태 글자가 잘리므로 색 점만 (글자는 아래쪽 줄에도 있다) */
-@media (max-width: 1400px) {
-  .orch .chat__status { font-size: 0; }
+/* 상태 글자가 다 들어가지 않으면 잘린 글자 대신 색 점만 (마우스를 올리면 글자가 보인다) */
+@container orch-head (max-width: 230px) {
+  .orch .chat__status { flex: none; font-size: 0; }
 }
 
 /* 좁은 창 */
 @media (max-width: 1100px) {
-  .sidebar { width: 208px; }
+  .sidebar { width: 220px; }
+  .pc:not(.pc--compact) .pc-bear { --width: 38px; }
 }
 
 /* 화면에는 안 보이고 화면 읽기 프로그램만 읽는 글자 */

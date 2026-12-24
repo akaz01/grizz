@@ -11,7 +11,7 @@ import { useLanguage } from '../state/language'
 
 const MODE_TEXT: Record<AutoAcceptMode, { name: TextKey; hint: TextKey }> = {
   ask: { name: '매번 묻기', hint: '하나하나 물어봐요' },
-  auto: { name: '자동 수락', hint: '시험·빌드·읽기는 바로 하고, 되돌리기 어렵거나 모르는 일은 물어봐요' },
+  auto: { name: '자동 수락', hint: '시험·빌드·읽기·파일 고치기는 바로 하고, 나머지는 물어봐요. 시험과 빌드가 부르는 프로젝트 코드의 속까지 살펴보지는 않아요' },
   all: { name: '모두 자동 수락', hint: '아무것도 묻지 않아요. 지우기·올리기도 바로 해요' }
 }
 
@@ -44,13 +44,15 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key !== 'Escape') return
+      event.stopPropagation() // 목록만 닫는다 (뒤에 열린 파일 보기는 그대로)
+      setOpen(false)
     }
     window.addEventListener('mousedown', onMouseDown)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('mousedown', onMouseDown)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [isOpen])
 

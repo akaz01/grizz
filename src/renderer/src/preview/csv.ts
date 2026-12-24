@@ -8,11 +8,17 @@ export function parseCsv(source: string, maxRows: number, maxColumns = 120): { r
   let row: string[] = []
   let cell = ''
   let isQuoted = false
-  const endRow = (): void => {
+  /** 넓어서 버린 칸에 글이 있었는지 */
+  let isCut = false
+  const endCell = (): void => {
     if (row.length < maxColumns) row.push(cell)
+    else if (cell !== '') isCut = true
+    cell = ''
+  }
+  const endRow = (): void => {
+    endCell()
     rows.push(row)
     row = []
-    cell = ''
   }
   for (let index = 0; index < text.length; index++) {
     if (rows.length >= maxRows) return { rows, isTruncated: true }
@@ -22,12 +28,10 @@ export function parseCsv(source: string, maxRows: number, maxColumns = 120): { r
       else if (text[index + 1] === '"') cell += text[++index]
       else isQuoted = false
     } else if (char === '"' && cell === '') isQuoted = true
-    else if (char === mark) {
-      if (row.length < maxColumns) row.push(cell)
-      cell = ''
-    } else if (char === '\n') endRow()
+    else if (char === mark) endCell()
+    else if (char === '\n') endRow()
     else if (char !== '\r') cell += char
   }
   if (cell !== '' || row.length > 0) endRow()
-  return { rows, isTruncated: false }
+  return { rows, isTruncated: isCut }
 }

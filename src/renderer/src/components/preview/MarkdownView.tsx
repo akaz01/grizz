@@ -5,9 +5,10 @@ import { useEffect, useRef } from 'react'
 import { decodeText } from '../../../../shared/decodeText'
 import type { PreviewInfo } from '../../../../shared/previewKind'
 import { alignBoxArt, hasBoxArt, widthRuns } from '../../preview/boxArt'
-import { fenceBoxArt, fixMarkdownTables } from '../../preview/markdownFix'
+import { dropFrontMatter, fenceBoxArt, fixMarkdownTables, strongBeforeHangul } from '../../preview/markdownFix'
 import { useUi } from '../../state/uiStore'
 import { PreviewNote } from './PreviewNote'
+import { MAX_SVG_WEIGHT, readSvg, svgWeight } from '../../preview/svgWeight'
 import { useDocument } from './usePreview'
 import { t } from '../../../../shared/i18n'
 
@@ -21,18 +22,7 @@ const markdown = new Marked({
   renderer: {
     code: ({ text }) => (hasBoxArt(text) ? `<pre class="md__code md__code--box">${boxHtml(text)}</pre>` : `<pre class="md__code">${escapeHtml(text)}</pre>`)
   },
-  extensions: [
-    {
-      // "**강조**는"처럼 별표 바로 뒤에 한글이 붙으면 표준 규칙은 굵은 글씨로 보지 않는다. 한국어 글에서는 굵게 하려던 것이다.
-      name: 'strongBeforeText',
-      level: 'inline',
-      start: (source) => source.indexOf('**'),
-      tokenizer(source) {
-        const match = /^\*\*(?=\S)((?:[^*\n]|\*(?!\*))+?)\*\*(?=[\p{L}\p{N}])/u.exec(source)
-        return match ? { type: 'strong', raw: match[0], text: match[1], tokens: this.lexer.inlineTokens(match[1]) } : undefined
-      }
-    }
-  ]
+  extensions: [strongBeforeHangul]
 })
 
 /** 화면에서 한 번에 정리하는 글의 최대 크기 (보통 글은 수십 KB다) */
@@ -45,27 +35,92 @@ const OWN_CLASS = /^md__code( md__code--box)?$/
 
 const slugOf = (text: string): string => text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
 
-/** 마크다운 글을 안전한 화면 조각으로. 글에 든 스크립트·모양·입력칸은 버린다. */
-function render(source: string, baseUrl: string): DocumentFragment {
-  // 맨 앞의 설정 묶음(--- ... ---)은 보이지 않는다
-  const body = source.replace(/^\ufeff?---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
-  const html = markdown.parse(fixMarkdownTables(fenceBoxArt(body)), { async: false })
+/** 글에 직접 넣은 그림(data:) 가운데 불어날 수 없는 종류 */
+const PHOTO_DATA = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)[;,]/i
+/** 한 글에 든 svg를 모두 더한 한도 (작은 것을 수없이 넣어도 멈추지 않게) */
+const MAX_SVG_TOTAL = 2 * MAX_SVG_WEIGHT
+/** 이보다 큰 svg는 글 사이에 그리지 않는다 */
+const MAX_SVG_BYTES = 5 * 1024 * 1024
+
+/** data: 주소에 든 svg의 바이트. 글자 방식을 따로 적은 것은 읽지 않는다 */
+function bytesOfData(link: string): Uint8Array | null {
+  const match = /^data:image\/svg\+xml((?:;[^,;]*)*),/i.exec(link)
+  if (!match || !/^(?:;charset=(?:utf-?8|us-ascii))?(?:;(?:utf-?8|base64))?$/i.test(match[1])) return null
+  const body = decodeURIComponent(link.slice(match[0].length).split('#')[0])
+  return /;base64$/i.test(match[1]) ? Uint8Array.from(atob(body), (char) => char.charCodeAt(0)) : new TextEncoder().encode(body)
+}
+
+/** 그림이 svg면 화면에 그릴 조각 수. 읽을 수 없으면 Infinity, 다른 그림이거나 파일이 없으면 0 */
+async function weighSvg(link: string, signal: AbortSignal): Promise<number> {
+  try {
+    let bytes: Uint8Array | null
+    if (link.startsWith('data:')) bytes = bytesOfData(link)
+    else {
+      // 이름이 아니라 실제로 내주는 종류를 본다 (다른 이름으로 svg를 가리킬 수 있다)
+      const head = await fetch(link, { method: 'HEAD', signal })
+      if (!head.ok || !head.headers.get('content-type')?.startsWith('image/svg')) return 0
+      const response = await fetch(link, { signal })
+      if (Number(response.headers.get('content-length')) > MAX_SVG_BYTES) return Infinity
+      bytes = new Uint8Array(await response.arrayBuffer())
+    }
+    const root = bytes && readSvg(bytes)
+    return root ? svgWeight(root) : Infinity
+  } catch {
+    return Infinity
+  }
+}
+
+interface NearImage {
+  image: HTMLImageElement
+  /** 그림 대신 보일 이름 */
+  name: string
+}
+
+/** svg 그림은 불어나지 않는 것만 남기고, 나머지는 글로 바꾼다. (img로 그리면 앱 화면과 터미널까지 함께 멈춘다) */
+async function guardSvgs(images: readonly NearImage[], signal: AbortSignal): Promise<void> {
+  const links = [...new Set(images.map(({ image }) => image.src))]
+  const weights = new Map(await Promise.all(links.map(async (link) => [link, await weighSvg(link, signal)] as const)))
+  let total = 0
+  for (const { image, name } of images) {
+    const weight = weights.get(image.src) ?? Infinity
+    if (weight <= MAX_SVG_WEIGHT && total + weight <= MAX_SVG_TOTAL) total += weight
+    else image.replaceWith(t('[여기서 열 수 없는 그림: {0}]', name))
+  }
+}
+
+/** 마크다운 글을 안전한 화면 조각으로. 글에 든 스크립트·모양·입력칸은 버린다. (화면에 붙이기 전까지는 그림을 불러오지 않는다) */
+async function render(source: string, baseUrl: string, signal: AbortSignal): Promise<DocumentFragment> {
+  const html = markdown.parse(fixMarkdownTables(fenceBoxArt(dropFrontMatter(source))), { async: false })
   const content = purify.sanitize(html, { USE_PROFILES: { html: true }, FORBID_TAGS, FORBID_ATTR, RETURN_DOM_FRAGMENT: true }) as DocumentFragment
+  // 할 일 목록의 체크박스만 남긴다
+  for (const input of content.querySelectorAll('input')) {
+    if (input.type === 'checkbox') input.disabled = true
+    else input.remove()
+  }
+  const images: NearImage[] = []
   for (const image of content.querySelectorAll('img')) {
-    const link = image.getAttribute('src') ?? ''
-    if (/^data:image\//i.test(link)) continue
+    // 브라우저처럼 앞뒤 빈칸과 줄바꿈을 빼고 본다
+    const link = (image.getAttribute('src') ?? '').trim().replace(/[\t\r\n]/g, '')
+    if (/^data:image\//i.test(link)) {
+      image.src = link.replace(/^data:/i, 'data:')
+      if (!PHOTO_DATA.test(link)) images.push({ image, name: image.alt || 'svg' })
+      continue
+    }
     // 옆에 있는 그림만 보인다. (인터넷 그림을 불러오면 이 글을 열어 봤다는 것이 밖에 알려진다)
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(link)) image.replaceWith(t('[인터넷 그림: {0}]', image.alt || link))
     else {
       const near = URL.parse(link.replace(/\\/g, '/'), baseUrl)
       const base = new URL(baseUrl)
       // 옆 파일을 읽는 통로의 주소일 때만
-      if (near && near.protocol === base.protocol && near.host === base.host) image.src = near.href
-      else image.replaceWith(image.alt)
+      if (near && near.protocol === base.protocol && near.host === base.host) {
+        image.src = near.href
+        images.push({ image, name: image.alt || link })
+      } else image.replaceWith(image.alt)
     }
   }
   for (const element of content.querySelectorAll('[class]')) if (!OWN_CLASS.test(element.className)) element.removeAttribute('class')
   for (const heading of content.querySelectorAll('h1, h2, h3, h4, h5, h6')) heading.id = `md-${slugOf(heading.textContent ?? '')}`
+  await guardSvgs(images, signal)
   return content
 }
 
@@ -88,7 +143,7 @@ interface MarkdownViewProps {
 
 export default function MarkdownView({ info, projectId, path }: MarkdownViewProps) {
   // 정리하다 난 오류(끝없이 겹친 인용 등)도 "읽지 못했어요"로 보인다
-  const loaded = useDocument(info, (bytes) => render(decodeText(bytes), info.url), MAX_MARKDOWN_BYTES)
+  const loaded = useDocument(info, (bytes, signal) => render(decodeText(bytes), info.url, signal), MAX_MARKDOWN_BYTES)
   const ref = useRef<HTMLElement>(null)
   const content = loaded.state === 'ready' ? loaded.data : null
 

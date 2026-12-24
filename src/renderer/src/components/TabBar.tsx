@@ -71,7 +71,12 @@ function CurrentTitle() {
 }
 
 function TabTitle({ tab }: { tab: TerminalTab }) {
-  return <span className="tabbar__title">{useTabTitle(tab)}</span>
+  const title = useTabTitle(tab)
+  return (
+    <span className="tabbar__title" title={title}>
+      {title}
+    </span>
+  )
 }
 
 /** 누르면 바로 새 터미널. (어느 AI를 쓸지는 터미널에서 사용자가 정한다) */

@@ -111,8 +111,10 @@ export function App() {
   const chatViews = useChat((store) => store.views)
   // 가운데에 보이는 탭 (지휘 채팅은 오른쪽 지휘석에 따로 있다)
   const activeTab = centerTabOf(workspace, chatViews)
-  // 다른 탭·프로젝트(또는 PowerShell)를 고르면 열어 둔 파일은 닫는다. (보려던 터미널이 가려지지 않게)
-  const viewKey = isGlobalShellActive ? 'powershell' : `${workspace?.activeProjectId ?? ''}:${activeTab?.id ?? ''}`
+  // 다른 탭·프로젝트(또는 PowerShell)를 고르거나 격자로 바꾸면 열어 둔 파일은 닫는다.
+  // (보려던 터미널이 가려지지 않게, 초점을 받은 뒤쪽 터미널로 Esc와 글자가 새지 않게)
+  const gridKey = useUi((state) => (state.viewMode === 'grid' ? state.gridScope : 'single'))
+  const viewKey = isGlobalShellActive ? 'powershell' : `${workspace?.activeProjectId ?? ''}:${activeTab?.id ?? ''}:${gridKey}`
   const lastViewKey = useRef(viewKey)
   useEffect(() => {
     if (lastViewKey.current === viewKey) return

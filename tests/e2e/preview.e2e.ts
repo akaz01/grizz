@@ -73,12 +73,15 @@ const EVIL = `<img src="a.png" srcset="//evil.test/s/x.png 1x"> <video poster="/
 끝까지 보여요
 `
 const BAD_SHEET = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="-1e308" max="1" width="9"/><col min="1" max="1e9" width="1e9"/></cols><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="3000"><c r="DP3000"><v>1</v></c></row></sheetData><mergeCells>${'<mergeCell ref="A1:DP3000"/>'.repeat(5000)}</mergeCells></worksheet>`
-const HTML = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><h1>이불 모음전</h1><p id="s">꺼짐</p>
+const HTML = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><h1>이불 모음전</h1><p id="s">꺼짐</p><a href="http://127.0.0.1:9/x">바깥</a>
 <script>
 const s = document.getElementById('s'); s.textContent = '켜짐'
 try { parent.document.title = 'hacked' } catch { s.textContent += ' · 앱은 못 건드림' }
 fetch('secret.txt').then((r) => s.append(r.ok ? ' · 샘' : ' · 막힘'), () => s.append(' · 막힘'))
 </script>`
+
+/** 열 번씩 여덟 겹으로 되풀이하는 작은 그림: 그대로 그리면 1억 조각이 된다 */
+const BOMB = `<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><defs><g id="g0"><circle r="1"/></g>${Array.from({ length: 8 }, (_, level) => `<g id="g${level + 1}">${`<use href="#g${level}"/>`.repeat(10)}</g>`).join('')}</defs><use href="#g8"/></svg>`
 
 const open = async (name: string): Promise<void> => {
   await page.locator('.filetree__row').filter({ hasText: name }).click()
@@ -98,6 +101,9 @@ test.beforeAll(async () => {
   writeFileSync(join(docsDir, 'index.html'), HTML)
   writeFileSync(join(docsDir, 'page.css'), 'h1 { color: rgb(47, 93, 67) }')
   writeFileSync(join(docsDir, 'secret.txt'), 'secret')
+  writeFileSync(join(docsDir, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><circle cx="40" cy="40" r="30" fill="teal"/></svg>')
+  writeFileSync(join(docsDir, 'bomb.svg'), BOMB)
+  writeFileSync(join(docsDir, 'bomb.md'), '![x](bomb.svg)\n\n끝까지 보여요\n')
   writeFileSync(join(docsDir, 'guide.pdf'), pdf())
   writeFileSync(join(docsDir, 'evil.md'), EVIL)
   writeFileSync(join(docsDir, 'deep.md'), `${'>'.repeat(5000)} 깊은 인용`)
@@ -195,6 +201,31 @@ test('웹 페이지: 처음에는 스크립트가 막혀 있고, 켜도 앱과 �
   await page.getByRole('button', { name: '켜기' }).click()
   await expect(web.locator('#s')).toHaveText('켜짐 · 앱은 못 건드림 · 막힘')
   expect(await page.title()).not.toBe('hacked')
+})
+
+test('웹 페이지: 바깥 링크를 누르면 빈 화면이 되지 않고 알려 주며, 안을 누른 뒤에도 Esc로 닫힌다', async () => {
+  await open('index.html')
+  const web = body().frameLocator('iframe')
+  await web.getByRole('link', { name: '바깥' }).click()
+  await expect(page.locator('.fileview__head')).toContainText('바깥 주소로 가지 않아요')
+  await expect(web.getByRole('heading')).toBeVisible()
+  await web.getByRole('heading').click()
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+  // page.keyboard는 메인의 before-input-event를 거치지 않으므로, 진짜 자판과 같은 길로 누른다
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
+  await expect(page.locator('.fileview')).toHaveCount(0)
+})
+
+test('불어나는 svg: 앱이 멈추지 않고, 보통 svg는 보이며 Esc로 닫힌다', async () => {
+  await open('bomb.svg')
+  await expect(body()).toContainText('여기서 열 수 없어요', { timeout: 5_000 })
+  await open('bomb.md')
+  await expect(body()).toContainText('끝까지 보여요', { timeout: 5_000 })
+  await open('logo.svg')
+  await expect(body().frameLocator('iframe').locator('circle')).toBeVisible()
+  await body().click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.fileview')).toHaveCount(0)
 })
 
 test('영상: 바로 재생되고, 원하는 때로 옮길 수 있다', async () => {

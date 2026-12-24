@@ -44,6 +44,7 @@ export const previewKindOf = (path: string): PreviewKind => KIND_OF.get(extensio
 /**
  * 원래 프로그램으로 열어도 되는 종류: 문서·그림·영상·소리와 보통 글.
  * 허용 목록이다: 여는 순간 프로그램이 도는 것(exe·bat·js·py·lnk 등)과 매크로가 든 문서(docm·xlsm·pptm)는 넣지 않는다.
+ * 옛 형식(doc·xls·ppt)은 매크로가 들었는지 이름으로 알 수 없지만 흔히 쓰여 넣는다: 매크로는 Office가 묻고 나서 돌린다.
  */
 const OPENABLE = new Set([
   ...['hwp', 'hwpx', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf', 'csv', 'tsv', 'txt', 'md', 'markdown', 'log', 'json', 'html', 'htm'],

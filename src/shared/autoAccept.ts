@@ -1,13 +1,9 @@
 // Orchestrator의 요청을 사용자 대신 수락할지 정하는 규칙. (일꾼이 묻는 것에는 쓰지 않는다)
-// ask: 매번 묻기 · auto: 되돌리기 어려운 일만 묻기 · all: 아무것도 묻지 않기
+// ask: 매번 묻기 · auto: 안전하다고 아는 것만 바로 하고 나머지는 묻기 · all: 아무것도 묻지 않기
 //
-// auto의 명령은 두 겹으로 가린다. 둘 다 지나야 묻지 않는다.
-//  1) KNOWN_COMMAND: 안전하다고 아는 명령(시험·빌드·읽기·git 상태와 커밋 등)만으로 된 줄인지. 모르는 명령은 묻는다.
-//  2) RISKY_ARGUMENT: 아는 명령이라도 되돌리기 어렵게 만드는 인자(지우는 옵션, 올리는 스크립트 이름, 프로젝트 밖·비밀)가 없는지.
-// 앱(JavaScript)과 터미널 지휘자의 hook(.NET), agy 권한 설정(Go)이 같은 정규식 원문을 쓰므로 셋이 똑같이 읽는 문법만 쓴다:
-// ASCII만, 앞보기·뒤보기·되부르기 없음, 작은따옴표 없음(\x27).
-// 대소문자를 가리지 않고 견주므로, 대소문자로 뜻이 갈리는 인자(git -C 와 -c)는 뒤따르는 모양으로 구분한다.
-// 한계: 명령이 부르는 스크립트의 속(npm run ..., node a.js 등)은 볼 수 없다.
+// auto의 명령: plainCommand.ts에 적힌 모양과 딱 맞고(KNOWN_COMMAND_BODY), 비밀을 읽지 않을 때만(SECRET_READ_BODY) 묻지 않는다.
+import { KNOWN_COMMAND_BODY, MOVES_BODY, NPX_TOOL_BODY, SECRET_NAME_BODY, SECRET_READ_BODY } from './plainCommand'
+import type { ShellKind } from './ipc'
 
 export const AUTO_ACCEPT_MODES = ['ask', 'auto', 'all'] as const
 export type AutoAcceptMode = (typeof AUTO_ACCEPT_MODES)[number]
@@ -15,59 +11,10 @@ export type AutoAcceptMode = (typeof AUTO_ACCEPT_MODES)[number]
 export const isAutoAcceptMode = (value: unknown): value is AutoAcceptMode => AUTO_ACCEPT_MODES.includes(value as AutoAcceptMode)
 
 /** 이보다 긴 명령은 사람이 본다 */
-export const MAX_AUTO_COMMAND_LENGTH = 4000
+export const MAX_AUTO_COMMAND_LENGTH = 1000
 
-// ---------- 1) 안전하다고 아는 명령 ----------
-
-/** 따옴표 밖의 글자: 명령을 잇거나 바꾸는 글자(; & | < > ( ) { } $ ` % ^)와 따옴표·줄바꿈은 뺀다 */
-const PLAIN = String.raw`[^;&|<>(){}$\x60%^"\x27\r\n]`
-/** 인자들: 보통 글자, 큰따옴표 묶음(안에서도 $ ` % 는 뺀다), 작은따옴표 묶음 */
-const ARGS = String.raw`(?:${PLAIN}|"[^"$\x60%\r\n]*"|\x27[^\x27\r\n]*\x27)*`
-/** 출력을 합치거나 버리는 것만 (파일로 보내면 있던 내용을 덮어쓸 수 있어 묻는다) */
-const DISCARD = String.raw`>(?:&[12]|[ ]*(?:/dev/null|\$null|NUL))`
-const TAIL = `(?:${ARGS}${DISCARD})*${ARGS}`
-/** 도구와 하위 명령 (npm.cmd 처럼 Windows 확장자가 붙어도 같은 도구다) */
-const tool = (name: string, actions: string): string => String.raw`(?:${name})(?:\.(?:exe|cmd))?[ ]+(?:${actions})`
-
-/** git -C <프로젝트 안의 폴더> */
-const GIT = String.raw`git(?:\.exe)?(?:[ ]+-C[ ]+[A-Za-z0-9_./\x5C-]+)?[ ]+`
-
-/** 명령의 앞부분. 뒤에는 인자가 오거나 끝난다. */
-const KNOWN_HEADS: readonly string[] = [
-  // 시험·빌드·검사
-  tool('npm|pnpm|yarn|bun', 'test|t|start|(?:run|run-script)[ ]+[A-Za-z0-9_:.-]+|build|lint|typecheck|ls|list|outdated|view|why|-v|--version'),
-  tool('npx|bunx|pnpm[ ]+exec', 'vitest|jest|mocha|ava|playwright|cypress|tsc|vue-tsc|svelte-check|tsx|ts-node|eslint|oxlint|stylelint|biome|prettier|vite|next|nuxt|astro|turbo|nx|electron-vite'),
-  tool('cargo', 'build|test|check|clippy|fmt|run|bench|doc|tree|metadata|--version'),
-  tool('go', 'build|test|vet|fmt|list|version'),
-  tool('dotnet', 'build|test|run|format|--version|--info'),
-  tool('mvn|mvnw|gradle|gradlew', 'test|build|check|compile|verify|package|assemble|-v|--version'),
-  tool('make', 'all|build|test|check|lint'),
-  tool('python[0-9.]*|py', String.raw`-m[ ]+(?:pytest|unittest|mypy|ruff|black|flake8|isort|compileall)|--version|-V|[A-Za-z0-9_./\x5C-]+\.py`),
-  tool('node', String.raw`--test|--check|--version|-v|[A-Za-z0-9_./\x5C]+\.(?:js|mjs|cjs|ts|mts)`),
-  'pytest|ruff|mypy|black|flake8|isort|tox|tsc|eslint|prettier|vitest|jest',
-  // git과 GitHub: 보기와, 되돌릴 수 있는 커밋
-  `${GIT}(?:status|diff|log|show|add|commit|rev-parse|ls-files|blame|shortlog|describe|grep|cat-file)`,
-  tool('gh', '(?:pr|issue|run|repo|release)[ ]+(?:view|list|status|diff|checks)'),
-  // 읽기와 살펴보기
-  'ls|dir|cat|type|head|tail|wc|grep|egrep|rg|findstr|find|tree|pwd|cd|echo|printf|which|where|date|sort|cut|diff|cmp|file|stat|du|basename|dirname|jq|sleep|true|mkdir|md|touch',
-  'gci|gc|gl|sl|sls|Get-(?:ChildItem|Content|Item|ItemProperty|Location|Command|Date|FileHash)|Set-Location|Select-String|(?:Test|Resolve|Split|Join)-Path',
-  'Write-(?:Output|Host)|(?:Sort|Measure|Select|Compare)-Object|Format-(?:Table|List)|Out-String|ConvertFrom-Json|ConvertTo-Json|Start-Sleep'
-]
-/** 인자를 더 붙이면 지우거나 바꿀 수 있어, 이 모양 그대로만 */
-const KNOWN_WHOLE: readonly string[] = [`${GIT}branch(?:[ ]+(?:--show-current|--list|-a|-r|-v|-vv|--all))*[ ]*`]
-
-const KNOWN_ONE = String.raw`(?:(?:${KNOWN_HEADS.join('|')})(?:[ \t]${TAIL})?|${KNOWN_WHOLE.join('|')})`
-/**
- * 명령을 잇는 글자: ; && || | 줄바꿈. 앞의 빈칸은 여기 넣지 않는다: 그 빈칸은 앞 명령의 인자 자리(TAIL)가 이미 받는다.
- * (두 곳이 다 받으면 이음마다 나누는 길이 둘이 되어, 맞지 않는 긴 줄에서 끝없이 되짚는다)
- */
-const JOIN = String.raw`(?:;|&&|\|\|?|\r?\n)[ \t\r\n]*`
-/** 안전하다고 아는 명령들만으로 된 줄 (전체가 맞아야 한다. 앞뒤 고정은 쓰는 쪽에서 붙인다) */
-export const KNOWN_COMMAND_BODY = String.raw`[ \t]*${KNOWN_ONE}(?:${JOIN}${KNOWN_ONE})*(?:[;\r\n][ \t\r\n]*)?`
-
-const KNOWN_COMMAND = new RegExp(`^(?:${KNOWN_COMMAND_BODY})$`, 'i')
-
-// ---------- 2) 되돌리기 어렵게 만드는 인자 ----------
+// ---------- agy만: 사용자가 전에 agy에 넓게 허락해 둔 명령도 다시 묻게 하는 목록 ----------
+// (모르는 명령은 agy가 스스로 묻지만, 전에 "늘 허락"해 둔 것은 여기에 적힌 말이 있어야 다시 묻는다)
 
 /** 낱말의 앞뒤 (영문·숫자·_ - 가 이어지지 않는 곳) */
 const BEFORE = String.raw`(?:^|[^A-Za-z0-9_-])`
@@ -103,14 +50,6 @@ const PLACES: readonly string[] = [
   String.raw`\.multiterm[/\x5C]+mailbox|AppData|Program[ ]Files|System32|C:[/\x5C]+Windows|/etc/`,
   String.raw`>[ \t]*["\x27]?(?:[a-z]:|/[a-z]/)`
 ]
-
-/** 아는 명령을 되돌리기 어렵게 만드는 인자가 하나라도 있으면 맞는 정규식의 원문 (대소문자 구분 없이 쓴다) */
-export const RISKY_ARGUMENT_BODY = `(?:${[...ARGUMENTS, ...PLACES].join('|')})`
-
-const RISKY_ARGUMENT = new RegExp(RISKY_ARGUMENT_BODY, 'i')
-
-// ---------- agy만: 사용자가 전에 agy에 넓게 허락해 둔 명령도 다시 묻게 하는 목록 ----------
-// (모르는 명령은 agy가 스스로 묻지만, 전에 "늘 허락"해 둔 것은 여기에 적힌 말이 있어야 다시 묻는다)
 
 /** 지우기·옮기기·덮어쓰기 */
 const DELETES: readonly string[] = [
@@ -180,21 +119,55 @@ export const RISKY_COMMAND_BODY = `(?:${[...DELETES, ...GIT_CHANGES, ...REMOTE, 
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
-/** 프로젝트 폴더의 전체 경로를 "."으로 바꾼다. (AI는 프로젝트 안의 파일도 전체 경로로 자주 적는다) */
+/**
+ * 프로젝트 폴더의 전체 경로를 "."으로 바꾼다. (AI는 프로젝트 안의 파일도 전체 경로로 자주 적는다)
+ * 경로에 빈칸이나 & 같은 글자가 있으면 따옴표 안에 적힌 것만: 따옴표가 없으면 셸은 그 글자에서 끊어 읽는다.
+ */
 function withoutProjectPath(command: string, projectPath: string): string {
   const parts = projectPath.replace(/[\\/]+$/, '').split(/[\\/]+/)
   // 드라이브만 있는 경로(C:\)는 떼지 않는다: 컴퓨터 전체가 프로젝트가 된다
   if (parts.length < 2) return command
   const pattern = parts.map(escapeRegExp).join(String.raw`[\\/]+`)
-  return command.replace(new RegExp(String.raw`(^|[\s"'=])${pattern}(?=$|[\s"';&|]|[\\/])`, 'gi'), '$1.')
+  const before = /^[\w.:\\/가-힣-]+$/.test(projectPath) ? String.raw`^|[\s"']` : `["']`
+  return command.replace(new RegExp(String.raw`(${before})${pattern}(?=$|[\s"';&|]|[\\/])`, 'gi'), '$1.')
 }
 
-/** 묻지 않고 실행해도 되는 명령인지: 안전하다고 아는 명령만으로 되어 있고, 되돌리기 어렵게 만드는 인자가 하나도 없다. */
-export function isPlainCommand(command: unknown, projectPath?: string): boolean {
+const KNOWN_COMMAND = new RegExp(`^(?:${KNOWN_COMMAND_BODY})$`, 'i')
+const SECRET_READ = new RegExp(SECRET_READ_BODY, 'i')
+/** 따옴표 바로 앞의 역슬래시: 셸과 프로그램이 따옴표의 끝을 서로 다르게 읽는다 */
+const ESCAPED_QUOTE = /\\["']/
+
+/**
+ * 묻지 않고 실행해도 되는 명령인지. 셸마다 다르게 읽는 것:
+ * cmd는 따옴표·이음 글자를 읽는 법이 달라 늘 묻는다.
+ * 역슬래시는 PowerShell에서는 경로 구분이라 /로 보고 견주고, Bash에서는 뒤 글자를 숨길 수 있어 그대로 둔다(따옴표 밖이면 묻게 된다).
+ * 출력을 버리는 곳은 그 셸의 것만(/dev/null, $null): 다른 셸에서는 진짜 파일이나 빈 이름이 된다.
+ * npx로 부르는 도구가 설치되어 있는지는 따로 본다(npxToolsOf).
+ */
+export function isPlainCommand(command: unknown, projectPath?: string, shell: ShellKind = 'gitbash'): boolean {
   if (typeof command !== 'string' || !command.trim() || command.length > MAX_AUTO_COMMAND_LENGTH) return false
-  const text = projectPath ? withoutProjectPath(command, projectPath) : command
-  return KNOWN_COMMAND.test(text) && !RISKY_ARGUMENT.test(text)
+  if (shell === 'cmd' || ESCAPED_QUOTE.test(command)) return false
+  const local = projectPath ? withoutProjectPath(command, projectPath) : command
+  const text = shell === 'gitbash' ? local : local.replaceAll('\\', '/')
+  if (text.toLowerCase().includes(shell === 'powershell' ? '/dev/null' : '$null')) return false
+  return KNOWN_COMMAND.test(text) && !SECRET_READ.test(text)
+}
+
+/** 명령이 npx로 부르는 도구들. 폴더를 옮긴 뒤라 어느 폴더의 도구인지 알 수 없으면 null */
+export function npxToolsOf(command: string): string[] | null {
+  const tools = [...command.matchAll(new RegExp(NPX_TOOL_BODY, 'gi'))].map((match) => match[1]).filter((name) => !name.startsWith('-'))
+  return tools.length > 0 && new RegExp(MOVES_BODY, 'i').test(command) ? null : tools
 }
 
 /** 고치면 다른 프로그램이 저절로 돌거나 AI의 허락 설정이 바뀌는 곳, 비밀이 든 곳: 자동 수락에서도 늘 묻는다 */
-export const GUARDED_NAME = /^(\.git|\.claude|\.codex|\.gemini|[._]agents?|\.ssh|\.aws|\.husky|\.githooks|\.vscode|\.mcp\.json|\.npmrc|\.yarnrc.*|\.netrc|\.env.*|.*\.(pem|key)|.*(credential|secret|service[-_ ]?account).*\.json|id_rsa|id_ed25519)$/i
+export const GUARDED_NAME = new RegExp(
+  String.raw`^(?:\.git|\.claude|\.codex|\.gemini|[._]agents?|\.ssh|\.aws|\.husky|\.githooks|\.vscode|\.cursor|\.mcp\.json|\.npmrc|\.yarnrc.*|\.pnpmfile\.cjs|\.netrc|${SECRET_NAME_BODY})$`,
+  'i'
+)
+
+/**
+ * 고치면 AI의 지시나 앞으로 돌 명령이 바뀌는 파일: 읽기는 되지만 고칠 때는 자동 수락에서도 묻는다.
+ * HEAD: 보통 폴더를 git 저장소로 보이게 만들어, git status만 해도 설정에 적힌 명령이 돌게 할 수 있다
+ */
+export const GUARDED_EDIT_NAME =
+  /^(\.github|(claude|agents|gemini)(\..+)?\.md|\.cursorrules|\.windsurfrules|package\.json|(gnu)?makefile|lefthook\.ya?ml|\.pre-commit-config\.yaml|(gradlew|mvnw)(\.bat|\.cmd)?|node_modules|head)$/i

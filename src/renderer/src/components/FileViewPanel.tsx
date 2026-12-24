@@ -1,5 +1,5 @@
 // 파일 보기: 한 파일을 읽기 전용으로. 마지막 커밋과 비교해 더한 줄은 초록, 뺀 줄은 빨강.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { createContext, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FileView } from '../../../shared/ipc'
 import { canOpenOutside, hasSource, previewKindOf } from '../../../shared/previewKind'
 import { isShortcutFile } from '../../../shared/unsafeText'
@@ -16,6 +16,34 @@ import { useLanguage } from '../state/language'
 const PreviewBody = lazy(() => import('./preview/PreviewBody'))
 
 type Loaded = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; view: FileView }
+
+/** 파일이 바뀌어 보기를 새로 그려도 이어 갈 것들. 파일 보기를 닫으면 사라진다 */
+export interface ViewMemoryState {
+  /** 엑셀에서 고른 시트 */
+  sheet?: number
+  /** 그 시트에서 그려 둔 줄 수 */
+  sheetRows?: number
+}
+export interface ViewMemoryStore {
+  read(): ViewMemoryState
+  keep(change: ViewMemoryState): void
+}
+function createViewMemory(): ViewMemoryStore {
+  let kept: ViewMemoryState = {}
+  return { read: () => kept, keep: (change) => void (kept = { ...kept, ...change }) }
+}
+export const ViewMemory = createContext<ViewMemoryStore>(createViewMemory())
+
+/** 닫았는데 초점이 돌아갈 곳이 없을 때 초점을 둘 곳 (보이는 터미널 → 입력칸 → 파일 목록) */
+const FOCUS_FALLBACKS = ['.terminal-pane .xterm-helper-textarea', '.input-bar__field', '.composer__field', 'button.filetree__row--on', 'button.filetree__row']
+
+function focusSomewhere(): void {
+  if (document.activeElement && document.activeElement !== document.body) return
+  for (const selector of FOCUS_FALLBACKS) {
+    const target = [...document.querySelectorAll<HTMLElement>(selector)].find((item) => item.checkVisibility({ visibilityProperty: true }) && !item.matches(':disabled'))
+    if (target) return target.focus()
+  }
+}
 
 /** 문서를 넘기는 칸들 (종류마다 다르다) */
 const SCROLLERS = '.md-scroll, .pages, .slides, .docx-host, .sheet-view__scroll'
@@ -59,9 +87,11 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
   /** 보고 있는 파일이 바뀐 횟수 (바뀌면 다시 읽는다) */
   const [version, setVersion] = useState(0)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [memory] = useState(createViewMemory)
   useTouched(projectId, (paths) => {
-    // 웹 페이지와 마크다운은 옆의 그림·모양이 바뀌어도 달라진다
-    const isTouched = paths === null || paths.includes(path) || ((kind === 'html' || kind === 'markdown') && paths.some((other) => previewKindOf(other) === 'image' || /\.(css|js|mjs|json)$/i.test(other)))
+    // 웹 페이지는 옆의 그림·모양·스크립트가 바뀌어도 달라진다. 마크다운은 그림만 쓴다 (코드가 바뀔 때마다 다시 읽으면 깜빡이고 긁어 둔 글이 풀린다)
+    const usesOther = (other: string): boolean => previewKindOf(other) === 'image' || (kind === 'html' && /\.(css|js|mjs|json)$/i.test(other))
+    const isTouched = paths === null || paths.includes(path) || ((kind === 'html' || kind === 'markdown') && paths.some(usesOther))
     if (!isTouched) return
     keepPlace(bodyRef.current)
     setVersion((count) => count + 1)
@@ -86,6 +116,9 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
       isAlive = false
     }
   }, [projectId, path, isText, version])
+
+  // 파일 찾기로 열었으면 닫을 때 초점이 돌아갈 곳(찾기 칸)이 이미 없다: 화면 밖(body)에 두지 않는다
+  useEffect(() => () => void requestAnimationFrame(focusSomewhere), [])
 
   async function openOutside(): Promise<void> {
     const result = await window.multiterm.files.open(projectId, path)
@@ -116,7 +149,7 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
       <header className="fileview__head">
         <span className="fileview__path">
           <span className="fileview__dir">{slash >= 0 ? path.slice(0, slash + 1) : ''}</span>
-          {path.slice(slash + 1)}
+          <span className="fileview__name">{path.slice(slash + 1)}</span>
         </span>
         {!isPreview && parsed && (parsed.added > 0 || parsed.removed > 0) && (
           <span className="fileview__count">
@@ -133,8 +166,9 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
           </span>
         )}
         {isPreview && kind === 'html' && (
-          <span className="fileview__note-inline">
-            {isLive ? t('스크립트·인터넷 켜짐') : t('스크립트·인터넷 꺼짐')}{' '}
+          // 좁으면 설명 글부터 줄고, [켜기]는 늘 보인다
+          <span className="fileview__live">
+            <span className="fileview__note-inline">{isLive ? t('스크립트·인터넷 켜짐') : t('스크립트·인터넷 꺼짐')}</span>
             <button type="button" className="fileview__link" title={t('이 파일에만 적용돼요. 켜면 인터넷과 옆의 그림·스크립트 파일을 쓸 수 있어요. Grizz는 건드리지 못해요.')} onClick={() => setLive(!isLive)}>
               {isLive ? t('끄기') : t('켜기')}
             </button>
@@ -147,12 +181,19 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
           </span>
         )}
         <span className="fileview__spacer" />
-        <button type="button" className="fileview__btn fileview__btn--main" title={t('아래 입력칸에 이 파일 경로를 넣어요')} onClick={() => insertIntoInputBar(path)}>
-          {t('@ AI에게 이 파일 말하기')}
+        {/* 좁으면 글 대신 짧은 표시만 남긴다 (CSS): 파일 이름과 닫기가 밀려나지 않게 */}
+        <button type="button" className="fileview__btn fileview__btn--main fileview__btn--fold" aria-label={t('@ AI에게 이 파일 말하기')} title={t('아래 입력칸에 이 파일 경로를 넣어요')} onClick={() => insertIntoInputBar(path)}>
+          <span className="fileview__long">{t('@ AI에게 이 파일 말하기')}</span>
+          <span className="fileview__short" aria-hidden="true">
+            @
+          </span>
         </button>
         {canOpenOutside(path) && (
-          <button type="button" className="fileview__btn" title={t('원래 프로그램으로 열어요 (한글 문서는 한컴오피스, 엑셀은 Excel 등)')} onClick={() => void openOutside()}>
-            {t('파일 열기')}
+          <button type="button" className="fileview__btn fileview__btn--fold fileview__btn--later" aria-label={t('파일 열기')} title={t('원래 프로그램으로 열어요 (한글 문서는 한컴오피스, 엑셀은 Excel 등)')} onClick={() => void openOutside()}>
+            <span className="fileview__long">{t('파일 열기')}</span>
+            <span className="fileview__short" aria-hidden="true">
+              ↗
+            </span>
           </button>
         )}
         <button
@@ -171,9 +212,11 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
       </header>
       {isPreview ? (
         <div ref={bodyRef} className="fileview__body fileview__body--preview">
-          <Suspense fallback={<PreviewNote loaded={{ state: 'loading' }} />}>
-            <PreviewBody version={version} projectId={projectId} path={path} kind={kind} isLive={isLive} onNote={setNote} />
-          </Suspense>
+          <ViewMemory value={memory}>
+            <Suspense fallback={<PreviewNote loaded={{ state: 'loading' }} />}>
+              <PreviewBody version={version} projectId={projectId} path={path} kind={kind} isLive={isLive} onNote={setNote} />
+            </Suspense>
+          </ViewMemory>
         </div>
       ) : (
         <div className="fileview__body">

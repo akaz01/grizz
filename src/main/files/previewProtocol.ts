@@ -11,7 +11,7 @@ import { protocol } from 'electron'
 import { GUARDED_NAME } from '../../shared/autoAccept'
 import type { Result } from '../../shared/ipc'
 import { ENGINE_SCHEME, extensionOf, FILE_SCHEME, type PreviewInfo } from '../../shared/previewKind'
-import { isInside, safeRelative } from './projectFiles'
+import { locateInside, safeRelative } from './projectFiles'
 import { t } from '../../shared/i18n'
 
 export type PreviewScope = 'file' | 'page' | 'live-page'
@@ -35,6 +35,7 @@ const TYPES: Record<string, string> = {
 const READABLE_BY_SCRIPTS = new Set(['js', 'mjs', 'json', 'html', 'htm', 'wasm'])
 /** Windows가 다른 이름으로 같은 파일을 여는 표기: 짧은 이름(CLAUDE~1), 다른 흐름(:$DATA). 이름 검사를 비켜 가므로 받지 않는다 */
 const ALIAS = /:|~\d/
+const APP_FOLDER = '.multiterm'
 const LOCKED_PAGE = `sandbox; default-src 'none'; img-src ${FILE_SCHEME}: data:; style-src ${FILE_SCHEME}: 'unsafe-inline'; font-src ${FILE_SCHEME}: data:; media-src ${FILE_SCHEME}: data:`
 const LIVE_PAGE = `sandbox allow-scripts allow-forms; default-src * ${FILE_SCHEME}: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-src 'none'`
 
@@ -84,6 +85,8 @@ export class PreviewFiles {
     const file = path && (await this.locate(root, path))
     const info = file ? await stat(file).catch(() => null) : null
     if (!path || !info?.isFile()) return { ok: false, error: t('파일을 찾을 수 없어요.') }
+    // 스크립트를 켜 둔 주소는 한 번에 하나만 산다: 다른 파일로 옮기거나 [끄기]를 누르면 앞의 주소는 더 읽히지 않는다
+    for (const [old, given] of this.grants) if (given.scope === 'live-page') this.grants.delete(old)
     const id = randomBytes(16).toString('hex')
     this.grants.set(id, { root, path, scope })
     for (const old of [...this.grants.keys()].slice(0, Math.max(0, this.grants.size - MAX_GRANTS))) this.grants.delete(old)
@@ -91,10 +94,10 @@ export class PreviewFiles {
     return { ok: true, data: { url, size: info.size, modifiedAt: info.mtimeMs } }
   }
 
-  /** 링크를 따라간 실제 위치가 프로젝트 안일 때만 */
+  /** 실제 위치 (프로젝트 안이고 링크를 거치지 않을 때만) */
   private async locate(root: string, path: string): Promise<string | null> {
-    const [realRoot, realFile] = await Promise.all([realpath(root).catch(() => null), realpath(join(root, path)).catch(() => null)])
-    return realRoot && realFile && isInside(realRoot, realFile) ? realFile : null
+    const located = await locateInside(root, path)
+    return located.kind === 'found' ? located.path : null
   }
 
   async answer(request: Request): Promise<Response> {
@@ -111,6 +114,8 @@ export class PreviewFiles {
     // 링크를 따라간 실제 이름으로도 다시 본다
     const actual = win32.relative(await realpath(grant.root), file).replaceAll('\\', '/')
     if (!isTarget && !isPagePart(actual)) return refuse(403)
+    // 앱의 폴더(.multiterm)에는 붙여넣은 화면 그림이 있다: 켜 둔 페이지가 밖으로 보내지 못하게
+    if (!isTarget && grant.scope === 'live-page' && actual.split('/').some((part) => part.toLowerCase() === APP_FOLDER)) return refuse(403)
     const folder = grant.path.slice(0, grant.path.lastIndexOf('/') + 1)
     if (!isTarget && grant.scope === 'live-page' && READABLE_BY_SCRIPTS.has(extensionOf(actual)) && !actual.startsWith(folder)) return refuse(403)
     return sendFile(request, file, {
