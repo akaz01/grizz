@@ -1,0 +1,176 @@
+// 실제 앱에서 왼쪽 [파일] 목록과 가운데 파일 보기, Orchestrator 자동 수락 단추를 확인한다.
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const root = mkdtempSync(join(tmpdir(), 'multiterm-e2e-files-'))
+const [userDataDir, shopDir] = ['data', 'shop'].map((name) => join(root, name))
+/** 그림을 남길 폴더 (손으로 볼 때만) */
+const SHOTS = process.env.GRIZZ_SHOTS
+
+let app: ElectronApplication
+let page: Page
+
+interface TestHooks {
+  __multitermTest: { run(command: object): Promise<boolean> }
+}
+
+const shot = async (name: string): Promise<void> => {
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) })
+}
+const files = () => page.getByRole('region', { name: 'shop의 파일' })
+const row = (name: string) => files().getByRole('button', { name: new RegExp(`^${name}`) })
+const viewer = () => page.locator('.fileview')
+
+test.describe.configure({ mode: 'serial' })
+
+test.beforeAll(async () => {
+  mkdirSync(join(shopDir, 'src', 'ui'), { recursive: true })
+  mkdirSync(join(shopDir, 'node_modules'))
+  mkdirSync(userDataDir)
+  const lines = Array.from({ length: 40 }, (_, index) => `const line${index + 1} = ${index + 1}`)
+  writeFileSync(join(shopDir, 'src', 'cart.ts'), `${lines.join('\n')}\n`)
+  writeFileSync(join(shopDir, 'src', 'ui', 'Header.tsx'), 'export {}\n')
+  writeFileSync(join(shopDir, 'README.md'), '# shop\n')
+  const git = (...args: string[]): Buffer => execFileSync('git', args, { cwd: shopDir, windowsHide: true })
+  git('init', '-q')
+  git('config', 'core.autocrlf', 'false')
+  git('add', '-A')
+  git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'first')
+  writeFileSync(join(shopDir, 'src', 'cart.ts'), `${lines.with(19, 'const line20 = 2000').join('\n')}\n`)
+  writeFileSync(join(shopDir, 'src', 'coupon.ts'), 'export const coupon = 1\n')
+  app = await electron.launch({
+    args: ['.'],
+    env: {
+      ...process.env,
+      MULTITERM_E2E: '1',
+      MULTITERM_RENDERER: 'dom',
+      MULTITERM_E2E_FAKE_CLAUDE: join(__dirname, 'fixtures', 'fakeClaude.mjs'),
+      MULTITERM_USER_DATA: userDataDir
+    }
+  })
+  page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'Grizz에 오신 걸 환영해요' })).toBeVisible()
+  await page.evaluate((path) => (window as unknown as TestHooks).__multitermTest.run({ type: 'addProject', path }), shopDir)
+  await page.getByRole('button', { name: '새 터미널' }).click()
+})
+
+test.afterAll(async () => {
+  await app?.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('[파일]을 누르면 폴더와 파일이 보이고, 폴더는 펼칠 때 안쪽이 나온다', async () => {
+  await page.getByRole('button', { name: '파일', exact: true }).click()
+  await expect(row('src')).toBeVisible()
+  await expect(row('README.md')).toBeVisible()
+  await expect(row('node_modules')).toHaveCount(0)
+  await expect(row('cart.ts')).toHaveCount(0)
+  await row('src').click()
+  await expect(row('cart.ts')).toContainText('수정')
+  await expect(row('coupon.ts')).toContainText('새 파일')
+  await expect(row('src')).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('파일을 누르면 가운데에 파일 전체가 바뀐 줄 표시와 함께 열리고, Esc로 터미널에 돌아온다 (전문가형이 아니어도)', async () => {
+  await row('cart.ts').click()
+  await expect(viewer()).toBeVisible()
+  await expect(viewer().locator('.fileview__row--del')).toHaveText(/const line20 = 20$/)
+  await expect(viewer().locator('.fileview__row--add')).toHaveText(/const line20 = 2000$/)
+  await expect(viewer().locator('.fileview__row')).toHaveCount(41)
+  await expect(row('cart.ts')).toHaveAttribute('aria-current', 'true')
+  await shot('files-dark')
+  await page.keyboard.press('Escape')
+  await expect(viewer()).toHaveCount(0)
+})
+
+test('화살표 키로 목록을 오가고 접고 편다', async () => {
+  await row('src').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(row('ui')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(row('Header.tsx')).toBeVisible()
+  await page.keyboard.press('ArrowLeft')
+  await expect(row('Header.tsx')).toHaveCount(0)
+})
+
+test('창으로 돌아오면 그사이 생긴 파일이 보인다', async () => {
+  writeFileSync(join(shopDir, 'later.txt'), '')
+  await expect(row('later.txt')).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row('later.txt')).toBeVisible()
+})
+
+test('Ctrl+Shift+E로 터미널 목록과 오가고, 목록을 접어 두었으면 펴서 보여 준다', async () => {
+  await page.keyboard.press('Control+Shift+KeyE')
+  await expect(files()).toHaveCount(0)
+  await expect(page.locator('.session').filter({ hasText: '터미널 1' })).toBeVisible()
+  await page.getByRole('button', { name: '프로젝트 목록 접기' }).click()
+  await page.keyboard.press('Control+Shift+KeyE')
+  await expect(row('src')).toBeVisible()
+  await expect(row('cart.ts')).toBeVisible() // 펼쳐 둔 폴더는 그대로
+  await page.keyboard.press('Control+Shift+KeyE')
+})
+
+test('자동 수락: 처음은 매번 묻고, 고르면 바로 수락하며, 저장된다', async () => {
+  await page.getByRole('button', { name: /^Orchestrator 열기/ }).click()
+  const input = page.getByLabel('Orchestrator에게 보낼 글')
+  await expect(input).toBeEnabled({ timeout: 20_000 })
+  const chip = page.getByRole('button', { name: /^허락:/ })
+  await expect(chip).toHaveAccessibleName('허락: 매번 묻기')
+  await input.fill('허락 시험')
+  await input.press('Enter')
+  await expect(page.locator('.chat-perm').getByRole('button', { name: '허락', exact: true })).toBeVisible({ timeout: 20_000 })
+  await page.locator('.chat-perm').getByRole('button', { name: '허락', exact: true }).click()
+  await expect(page.locator('.chat-perm--done')).toHaveCount(1)
+
+  // 답한 카드: 결과는 한 줄이고, 긴 경로도 잘리지 않고 끝까지 보인다
+  await input.fill('허락 시험 긴 경로')
+  await input.press('Enter')
+  await page.locator('.chat-perm').getByRole('button', { name: '이 대화에서는 계속 허락' }).click({ timeout: 20_000 })
+  const answered = page.locator('.chat-perm--done').last()
+  await expect(answered).toContainText('settings-notes.txt')
+  const lines = await answered.evaluate((card) => {
+    const result = card.querySelector('.chat-perm__result')!
+    const what = card.querySelector('.chat-perm__what')!
+    return { resultLines: result.getClientRects()[0].height / parseFloat(getComputedStyle(result).lineHeight), isCut: what.scrollWidth > what.clientWidth + 1 || card.scrollWidth > card.clientWidth }
+  })
+  expect(lines.resultLines).toBeLessThan(1.5)
+  expect(lines.isCut).toBe(false)
+  const toolLine = page.locator('.chat-tool__summary').last()
+  await expect(toolLine).toContainText('settings-notes.txt')
+  expect(await toolLine.evaluate((line) => line.scrollWidth <= line.clientWidth + 1 && line.getBoundingClientRect().right <= line.closest('.orch')!.getBoundingClientRect().right)).toBe(true)
+  await shot('perm-long')
+
+  await chip.click()
+  await shot('accept-menu')
+  // 창이 넓든 좁든 목록이 창 안에 있고, 단추끼리 겹치지 않는다
+  for (const width of [1650, 1200]) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size, 850), width)
+    await expect.poll(async () => Math.abs((await page.evaluate(() => window.outerWidth)) - width)).toBeLessThan(20)
+    const menu = await page.getByRole('menu', { name: '허락 방식 고르기' }).boundingBox()
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth))
+    const edges = await page.locator('.composer__bar').evaluate((bar) =>
+      ['.modelpick__change', '.acceptpick__button', '.saved__opener', '.composer__send'].map((selector) => {
+        const { left, right } = bar.querySelector(selector)!.getBoundingClientRect()
+        return [left, right]
+      })
+    )
+    for (let index = 1; index < edges.length; index++) expect(edges[index][0]).toBeGreaterThanOrEqual(edges[index - 1][1])
+  }
+  await page.getByRole('menuitemradio', { name: /^자동 수락/ }).click()
+  await expect(chip).toHaveAccessibleName('허락: 자동 수락')
+  await input.fill('허락 시험')
+  await input.press('Enter')
+  await expect(page.locator('.chat-tool__accepted')).toHaveCount(1, { timeout: 20_000 })
+  await expect(page.locator('.chat-perm')).toHaveCount(2) // 새 카드는 뜨지 않는다
+  await shot('accept-auto')
+  // 저장은 조금 모아서 한다
+  const savedMode = (): string | undefined => {
+    const saved = JSON.parse(readFileSync(join(userDataDir, 'workspace.json'), 'utf8')) as { tabs: { role?: string; autoAccept?: string }[] }
+    return saved.tabs.find((tab) => tab.role === 'orchestrator')?.autoAccept
+  }
+  await expect.poll(savedMode).toBe('auto')
+})

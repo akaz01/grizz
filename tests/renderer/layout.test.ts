@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TerminalTab, WorkspaceState } from '../../src/shared/workspace'
 import { centerTabOf, chatTabOf, navigableStripTabs, orchestratorEntryOf, sidebarOnProjectCount, stripTabs } from '../../src/renderer/src/state/layout'
 import { gridTabs } from '../../src/renderer/src/state/gridLayout'
-import { permissionText } from '../../src/renderer/src/state/permissionText'
+import { inProject, permissionText } from '../../src/renderer/src/state/permissionText'
 
 const tab = (id: string, extra: Partial<TerminalTab> = {}): TerminalTab => ({ id, projectId: 'p1', title: id, kind: 'shell', ...extra })
 const orch = tab('orch', { kind: 'claude', role: 'orchestrator', runId: 'r-1' })
@@ -64,6 +64,9 @@ describe('화면 배치 규칙', () => {
 
 describe('허락 요청을 쉬운 말로', () => {
   it('무엇을 해도 되는지 한 문장과 위험 정도', () => {
+    expect(inProject('C:\\shop\\src\\a.ts', 'C:\\shop')).toBe('src/a.ts')
+    expect(inProject('C:\\shop2\\a.ts', 'C:\\shop')).toBe('C:\\shop2\\a.ts')
+    expect(inProject('npm test', 'C:\\shop')).toBe('npm test')
     expect(permissionText('Read', 'payment.ts')).toMatchObject({ question: 'payment.ts 파일을 읽어도 될까요?', risk: 'read', showsSummary: false })
     expect(permissionText('Edit', 'login.tsx')).toMatchObject({ question: 'login.tsx 파일을 고쳐도 될까요?', riskLabel: '파일을 바꿔요' })
     expect(permissionText('PowerShell', 'npm test')).toMatchObject({ question: '이 명령을 실행해도 될까요?', risk: 'run', showsSummary: true })

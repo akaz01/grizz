@@ -21,6 +21,18 @@ describe('채팅 말풍선 만들기', () => {
     expect(done.items.at(-1)).toMatchObject({ kind: 'assistant', text: '반가워요', isStreaming: false })
   })
 
+  it('자동으로 수락한 일은 그 일의 줄에 표시하고, 줄이 없으면 한 줄로 남긴다', () => {
+    const state = run([
+      { type: 'tool', id: 'a', name: 'PowerShell', summary: 'npm test' },
+      { type: 'auto-accepted', summary: 'npm test' },
+      { type: 'auto-accepted', summary: '일꾼 띄우기: T1 제목' }
+    ])
+    expect(state.items).toHaveLength(2)
+    expect(state.items[0]).toMatchObject({ kind: 'tool', isAccepted: true })
+    expect(state.items[1]).toMatchObject({ kind: 'notice', text: '✓ 자동으로 수락 · 일꾼 띄우기: T1 제목' })
+    expect(hasPendingPermission(state)).toBe(false)
+  })
+
   it('조각 없이 온 글은 새 말풍선이 된다', () => {
     expect(run([{ type: 'text', text: '바로 온 글' }]).items).toEqual([{ kind: 'assistant', id: 1, text: '바로 온 글', isStreaming: false }])
   })

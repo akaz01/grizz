@@ -9,6 +9,8 @@ import { appendRequest, focusAtEnd } from '../state/savedRequests'
 import { recallOnArrow, rememberSent } from '../state/sentHistory'
 import { useDictation } from '../speech/dictation'
 import { CHAT_TAB_ATTRIBUTE } from '../speech/dictationTarget'
+import { useWorkspace } from '../state/workspaceStore'
+import { AutoAcceptChip } from './AutoAcceptChip'
 import { SavedRequests } from './SavedRequests'
 import { AiMark, ChatIcon, CheckIcon, ChevronIcon, PowerIcon, TerminalIcon } from './icons'
 import { t, type TextKey } from '../../../shared/i18n'
@@ -49,6 +51,7 @@ export function OrchestratorComposer({ tabId, projectId, status, onSend, onStop,
   // 쓰던 글은 아래 입력칸처럼 탭마다 따로 둔다. (패널을 닫거나 다른 프로젝트로 갔다 와도 남게)
   const text = useDrafts((state) => state.drafts[tabId] ?? '')
   const setDraft = useDrafts((state) => state.setDraft)
+  const tab = useWorkspace((state) => state.workspace?.tabs.find((candidate) => candidate.id === tabId))
   const setText = (next: string | ((current: string) => string)): void => setDraft(tabId, next)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const isOff = status === 'off' || status === 'exited' || status === 'error'
@@ -145,6 +148,7 @@ export function OrchestratorComposer({ tabId, projectId, status, onSend, onStop,
         />
         <div className="composer__bar">
           <ModelPicker tabId={tabId} />
+          {tab && <AutoAcceptChip tab={tab} />}
           <span className="composer__spacer" />
           <SavedRequests
             draft={text}

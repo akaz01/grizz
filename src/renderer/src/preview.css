@@ -1,0 +1,82 @@
+/* 가운데 파일 보기: 종류마다의 모습. 문서(한글·pdf·워드·발표·엑셀)는 어두운 모드에서도 원래처럼 흰 종이로 */
+.fileview__body--preview { display: flex; overflow: hidden; }
+.fileview__body--preview > * { flex: 1; min-width: 0; }
+.fileview__note-inline { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.fileview__note-inline--problem { color: var(--danger); }
+.fileview__link { padding: 0 2px; border: 0; background: transparent; color: var(--accent-text); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.preview-note { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--text-dim); text-align: center; overflow-wrap: anywhere; }
+.preview-note b { color: var(--text); font-size: 16px; }
+
+/* 종이 쪽들 (한글·pdf) */
+.pages, .slides, .docx-host { overflow: auto; background: var(--code-bg); }
+.pages { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px 12px; }
+.page { position: relative; flex: none; max-width: 100%; background: #fff; box-shadow: 0 2px 12px var(--shadow); }
+.page__body, .page__body > :is(img, canvas) { display: block; width: 100%; height: 100%; }
+.page__note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #666; }
+.pages:focus-visible, .slides:focus-visible, .docx-host:focus-visible, .md-scroll:focus-visible, .sheet-view__scroll:focus-visible { outline: none; }
+
+/* 발표 자료 */
+.slides { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 12px; }
+.slide { position: relative; flex: none; width: min(100%, 1100px); overflow: hidden; container-type: size; box-shadow: 0 2px 12px var(--shadow); color: #1f1f1f; font-family: 'Malgun Gothic', sans-serif; }
+.slide__item { position: absolute; display: flex; flex-direction: column; }
+.slide__item > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.slide__item p { margin: 0; line-height: 1.2; white-space: pre-wrap; overflow-wrap: anywhere; }
+.slide__item table { width: 100%; border-collapse: collapse; font-size: 2.6cqh; }
+.slide__item td { padding: 0.6cqh 1cqh; border: 1px solid #bbb; white-space: pre-wrap; }
+
+/* 그림·영상·소리 */
+.image-view { display: grid; place-items: center; padding: 16px; overflow: auto; }
+.image-view > :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* 투명한 그림도 보이게 바둑판 바탕 */
+.image-view > img { background: repeating-conic-gradient(#8883 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.image-view > audio { width: min(520px, 100%); }
+.web-view { width: 100%; height: 100%; border: 0; background: #fff; }
+
+/* 엑셀 */
+.sheet-view { display: flex; flex-direction: column; min-height: 0; background: #fff; color: #1f1f1f; font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; color-scheme: light; }
+.sheet-view__bar { flex: none; display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 10px; border-bottom: 1px solid #d4d4d4; background: #f5f5f5; font-size: 12px; }
+.sheet-view__name { flex: none; min-width: 52px; border-right: 1px solid #d4d4d4; }
+.sheet-view__bar i { color: #888; }
+.sheet-view__value { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sheet-view__scroll { flex: 1; min-height: 0; overflow: auto; }
+.sheet-view__note { margin: 10px 12px; color: #666; font-size: 12px; }
+.sheet-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+.sheet-table :is(td, th) { height: 22px; padding: 0 5px; overflow: hidden; border: 0 solid #e1e1e1; border-width: 0 1px 1px 0; }
+.sheet-table td { vertical-align: middle; white-space: pre; cursor: cell; }
+.sheet-table th { position: sticky; z-index: 1; background: #f0f0f0; border-color: #cfcfcf; color: #555; font-weight: 400; text-align: center; }
+.sheet-table thead th { top: 0; z-index: 2; }
+.sheet-table th:first-child { left: 0; }
+.sheet-table thead th:first-child { z-index: 3; }
+.sheet-table .sheet-table__on { background: #d2e6da; color: #107c41; font-weight: 600; }
+.sheet-table .sheet-table__cell--on { outline: 2px solid #107c41; outline-offset: -2px; }
+.sheet-view__tabs { flex: none; display: flex; height: 30px; overflow-x: auto; border-top: 1px solid #d4d4d4; background: #f5f5f5; scrollbar-width: none; }
+.sheet-view__tabs button { flex: none; padding: 0 16px; border: 0; border-right: 1px solid #e1e1e1; background: transparent; color: #555; font-size: 12px; }
+.sheet-view__tabs button[aria-pressed='true'] { background: #fff; color: #107c41; font-weight: 600; box-shadow: inset 0 -2px #107c41; }
+
+/* 마크다운 */
+.md-scroll { overflow: auto; }
+.md { max-width: 860px; margin: 0 auto; padding: 22px 28px 60px; font-size: 14.5px; line-height: 1.7; overflow-wrap: anywhere; user-select: text; }
+.md > :first-child { margin-top: 0; }
+.md :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 0.5em; line-height: 1.35; }
+.md h1 { padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 24px; }
+.md h2 { padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 19px; }
+.md h3 { font-size: 16.5px; }
+.md :is(h4, h5, h6) { font-size: 14.5px; }
+.md :is(p, ul, ol, blockquote, table, pre, details) { margin: 0 0 12px; }
+.md :is(ul, ol) { padding-left: 24px; }
+.md li > :is(ul, ol) { margin-bottom: 0; }
+.md li:has(> input[type='checkbox']) { list-style: none; margin-left: -20px; }
+.md blockquote { padding: 2px 14px; border-left: 3px solid var(--border-2); color: var(--text-dim); }
+.md hr { height: 1px; margin: 22px 0; border: 0; background: var(--border-2); }
+.md a { color: var(--accent-text); }
+.md img { max-width: 100%; }
+.md code { padding: 1px 6px; border-radius: 4px; background: var(--code-bg); font: 0.88em 'Cascadia Mono', Consolas, monospace; }
+.md__code { padding: 12px 14px; overflow-x: auto; border-radius: 6px; background: var(--code-bg); font: 13px/1.55 'Cascadia Mono', Consolas, 'Malgun Gothic', monospace; }
+/* 글자로 그린 상자: 세로선이 이어지게 줄 간격을 붙이고, 두 칸 글자는 정확히 두 칸 폭으로 */
+.md__code--box { line-height: 1.22; font-variant-ligatures: none; }
+.md__code--box i { display: inline-block; width: 2ch; overflow: hidden; font-style: normal; text-align: center; vertical-align: bottom; }
+.md table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 13.5px; line-height: 1.55; }
+.md :is(th, td) { padding: 6px 13px; border: 1px solid var(--border-2); text-align: left; vertical-align: top; }
+.md :is(th, td)[align='center'] { text-align: center; }
+.md :is(th, td)[align='right'] { text-align: right; }
+.md th { background: var(--panel); font-weight: 600; word-break: keep-all; }

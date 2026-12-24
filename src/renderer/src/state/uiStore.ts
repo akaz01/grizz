@@ -3,9 +3,14 @@ import { create } from 'zustand'
 import type { GridScope } from './gridLayout'
 
 export type ViewMode = 'tabs' | 'grid'
+/** 왼쪽 목록이 보여 주는 것 */
+export type SidebarView = 'terminals' | 'files'
+/** 파일 보기의 모습: 종류에 맞는 보기 · 바뀐 부분만 · 파일 전체(글자 그대로) */
+export type FileViewMode = 'preview' | 'diff' | 'full'
 
 const VIEW_KEY = 'multiterm.viewMode'
 const SCOPE_KEY = 'multiterm.gridScope'
+const SIDEBAR_VIEW_KEY = 'multiterm.sidebarView'
 const ORCH_PANEL_KEY = 'multiterm.orchPanelOpen'
 
 interface UiState {
@@ -19,11 +24,13 @@ interface UiState {
   /** Ctrl만 잠깐 누르고 있는지 (왼쪽 패널에 Ctrl+숫자 번호를 보여 준다) */
   isCtrlHeld: boolean
   setCtrlHeld(isHeld: boolean): void
-  /** 전문가형: 가운데에 열어 둔 "바뀐 줄 보기" (없으면 null) */
-  fileView: { projectId: string; path: string } | null
-  openFileView(projectId: string, path: string): void
+  sidebarView: SidebarView
+  setSidebarView(view: SidebarView): void
+  /** 가운데에 열어 둔 파일 (없으면 null). opened: 연 차례 (같은 파일을 다시 누르면 새로 읽는다) */
+  fileView: { projectId: string; path: string; mode: FileViewMode; opened: number } | null
+  openFileView(projectId: string, path: string, mode?: FileViewMode): void
   closeFileView(): void
-  /** 전문가형: 파일 찾기 창이 열려 있는지 */
+  /** 파일 찾기 창이 열려 있는지 */
   isFinderOpen: boolean
   setFinderOpen(isOpen: boolean): void
   /** 글자 찾기 칸이 떠 있는 터미널 (없으면 null) */
@@ -51,8 +58,13 @@ export const useUi = create<UiState>((set, get) => ({
   setCtrlHeld(isCtrlHeld) {
     if (get().isCtrlHeld !== isCtrlHeld) set({ isCtrlHeld })
   },
+  sidebarView: localStorage.getItem(SIDEBAR_VIEW_KEY) === 'files' ? 'files' : 'terminals',
+  setSidebarView(sidebarView) {
+    localStorage.setItem(SIDEBAR_VIEW_KEY, sidebarView)
+    set({ sidebarView })
+  },
   fileView: null,
-  openFileView: (projectId, path) => set({ fileView: { projectId, path } }),
+  openFileView: (projectId, path, mode = 'diff') => set({ fileView: { projectId, path, mode, opened: (get().fileView?.opened ?? 0) + 1 } }),
   closeFileView() {
     if (get().fileView) set({ fileView: null })
   },

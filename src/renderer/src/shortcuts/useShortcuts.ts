@@ -16,6 +16,7 @@ import { matchShortcut, type ShortcutAction } from './shortcutMap'
 
 interface ShortcutHandlers {
   toggleSidebar: () => void
+  toggleFiles: () => void
   toggleHelp: () => void
   openSettings: () => void
 }
@@ -32,9 +33,9 @@ function shownSession(): TerminalSession | null {
   return (tab && existingSession(tab.id)) ?? null
 }
 
-/** 가운데 터미널이 덮여 있는지: 화면을 덮는 창이나 전문가형의 "바뀐 줄 보기" */
+/** 가운데 터미널이 덮여 있는지: 화면을 덮는 창이나 파일 보기 */
 const isCenterCovered = (): boolean =>
-  document.querySelector(COVERING_DIALOG_SELECTOR) !== null || (useUi.getState().fileView !== null && useSettings.getState().settings.expertMode)
+  document.querySelector(COVERING_DIALOG_SELECTOR) !== null || useUi.getState().fileView !== null
 
 /** Ctrl+Shift+F: 보고 있는 터미널에 찾기 칸을 띄운다. 이미 떠 있으면 바로 고쳐 쓸 수 있게 찾던 글을 고른다. */
 function findInTerminal(): void {
@@ -105,6 +106,8 @@ function runAction(action: ShortcutAction, handlers: ShortcutHandlers): void {
     }
     case 'toggleSidebar':
       return handlers.toggleSidebar()
+    case 'toggleFiles':
+      return handlers.toggleFiles()
     case 'toggleHelp':
       return handlers.toggleHelp()
     case 'openSettings':

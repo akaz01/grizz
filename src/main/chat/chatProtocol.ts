@@ -1,6 +1,6 @@
 // Claude Code 대화 방식(stream-json)의 한 줄을 읽고, 보낼 한 줄을 만든다. (실행·화면과 무관한 순수 함수)
 import { SESSION_ID_PATTERN, type ChatEvent, type ChatModel } from '../../shared/chat'
-import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS, isControlCommandLine } from '../../shared/controlCommandLine'
+import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS, isControlCommandLine } from '../../shared/controlCommandLine'
 import { t, type TextKey } from '../../shared/i18n'
 
 export { SESSION_ID_PATTERN }
@@ -32,8 +32,6 @@ export const ASK_SHELL_SETTINGS = JSON.stringify({ permissions: { ask: CLAUDE_CO
 export const ORCHESTRATOR_PERMISSION_MODE = 'manual'
 /** 지휘 채팅의 "이번 대화 동안 허락"으로 바꿀 수 있는 모드 (셸 확인을 끄는 모드로는 못 바꾸게) */
 export const ORCHESTRATOR_SESSION_MODES: readonly string[] = ['acceptEdits']
-/** 바로 허락할 때 셸 도구 입력에 있어도 되는 칸 (그 밖의 칸이 있으면 사용자에게 묻는다) */
-const AUTO_ALLOW_FIELDS = new Set(['command', 'description', 'timeout', 'run_in_background'])
 
 /**
  * 지휘자의 셸 도구 요청을 사용자에게 묻지 않고 바로 허락해도 되는지:
@@ -41,7 +39,7 @@ const AUTO_ALLOW_FIELDS = new Set(['command', 'description', 'timeout', 'run_in_
  */
 export function isAutoAllowedShellCall(toolName: string, input: unknown): boolean {
   if (!CLAUDE_SHELL_TOOLS.includes(toolName) || !isRecord(input)) return false
-  if (!Object.keys(input).every((key) => AUTO_ALLOW_FIELDS.has(key))) return false
+  if (!Object.keys(input).every((key) => CLAUDE_SHELL_FIELDS.includes(key))) return false
   return isControlCommandLine(input.command)
 }
 

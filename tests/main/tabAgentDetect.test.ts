@@ -11,8 +11,13 @@ import { codexFreedomIn } from '../../src/main/chat/codexSessions'
 import { consoleProcesses, parseTasklist, readAgyCommand, readCodexCommand } from '../../src/main/pty/consoleProcesses'
 import { adoptTab, parseWorkspace, releaseTab, setDetectedAgent } from '../../src/main/workspace/workspaceModel'
 
-const OLD = '01a29b41-d36b-7580-97bd-15c42257ab0a'
-const NEW = '01a29b42-320a-77f1-93d8-c1da06c42d9b'
+/** 대화 번호의 앞부분은 만든 때다. 앱은 그날과 앞뒤 하루의 폴더에서 찾으므로 늘 오늘 날짜로 만든다. (적어 두면 이틀 뒤부터 실패한다) */
+const madeToday = (rest: string): string => {
+  const time = Date.now().toString(16).padStart(12, '0')
+  return `${time.slice(0, 8)}-${time.slice(8)}-${rest}`
+}
+const OLD = madeToday('7580-97bd-15c42257ab0a')
+const NEW = madeToday('77f1-93d8-c1da06c42d9b')
 const CWD = 'C:\\work\\shop'
 const CHECK_DELAY_MS = 40
 const LATE_CHECK_MS = 650

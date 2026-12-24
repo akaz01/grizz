@@ -9,7 +9,8 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Result } from '../../shared/ipc'
 import { CLI_NAME } from '../../shared/control'
-import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
+import { KNOWN_COMMAND_BODY, MAX_AUTO_COMMAND_LENGTH, RISKY_ARGUMENT_BODY, type AutoAcceptMode } from '../../shared/autoAccept'
+import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
 import { writeIfChanged } from '../control/cliInstall'
 import { t, type TextKey } from '../../shared/i18n'
 
@@ -17,10 +18,18 @@ export type HookRole = 'orchestrator' | 'worker'
 
 export const HOOK_SETTINGS_NAME = 'orchestrator-settings.json'
 export const WORKER_HOOK_SETTINGS_NAME = 'worker-settings.json'
+/** 설정 파일 이름. 자동 수락마다 따로 둔다: 다르게 고른 두 지휘자가 서로의 설정을 덮어쓰지 않게 */
+const settingsName = (role: HookRole, mode: AutoAcceptMode): string => {
+  if (role === 'worker') return WORKER_HOOK_SETTINGS_NAME
+  return mode === 'ask' ? HOOK_SETTINGS_NAME : `orchestrator-${mode}-settings.json`
+}
 
 const BACKSLASH = String.fromCharCode(0x5c)
 const CRLF = String.fromCharCode(13, 10)
 const ALLOW_REASON = 'Grizz: mterm'
+const AUTO_REASON = 'Grizz: automatic acceptance chosen by the user'
+/** 모두 자동 수락: 허락 창이 뜨는 도구들. (질문 도구는 넣지 않는다: 사용자의 답이 있어야 한다) */
+const ALL_MODE_TOOLS: readonly string[] = [...CLAUDE_COMMAND_TOOLS, 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'mcp__.*']
 const ASK_REASON = 'Grizz: the user confirms every shell command of the orchestrator'
 /** 출력하지 못했을 때: 종료 코드 2 = Claude가 그 도구 호출을 막는다 (빈 출력 + 0 이면 원래 규칙으로 진행해 빈틈이 생긴다) */
 const BLOCK_EXIT_CODE = 2
@@ -41,10 +50,12 @@ const hookOutput = (decision: 'allow' | 'ask', reason: string): string =>
  * 일꾼은 다르다: allow가 아니거나 오류가 나면 아무것도 출력하지 않고 0으로 끝낸다. 통과만 시키는 장치라, 답이 없으면 전처럼 묻는다.
  * 전체가 ASCII라 PowerShell이 어떤 코드 페이지로 읽어도 같다. 출력도 ASCII(=BOM 없는 UTF-8)로 쓴다.
  */
-export function hookScript(role: HookRole = 'orchestrator'): string {
+export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): string {
   // .NET의 $ 는 끝 줄바꿈 앞에서도 맞으므로 \A ... \z 로 고정한다.
   const pattern = `${BACKSLASH}A(?:${CONTROL_LINE_BODY})${BACKSLASH}z`
   assertSafeForPowerShell(pattern)
+  assertSafeForPowerShell(KNOWN_COMMAND_BODY)
+  assertSafeForPowerShell(RISKY_ARGUMENT_BODY)
   const isShellTool = CLAUDE_SHELL_TOOLS.map((tool) => `$tool -ceq '${tool}'`).join(' -or ')
   const isWorker = role === 'worker'
   const failCode = isWorker ? 0 : BLOCK_EXIT_CODE
@@ -63,6 +74,7 @@ export function hookScript(role: HookRole = 'orchestrator'): string {
     `  if ((${isShellTool}) -and $command -is [string] -and $command.Length -le ${MAX_CONTROL_LINE_LENGTH} -and [regex]::IsMatch($command, $pattern)) {`,
     `    $json = ${hookOutput('allow', ALLOW_REASON)}`,
     '  }',
+    ...(role === 'orchestrator' ? autoAcceptLines(mode, isShellTool) : []),
     '} catch {',
     `  $json = ${otherwise}`,
     '}',
@@ -82,9 +94,30 @@ export function hookScript(role: HookRole = 'orchestrator'): string {
   ].join(CRLF)
 }
 
+/**
+ * 자동 수락일 때 hook에 더하는 줄. auto: 안전하다고 아는 명령만 통과(shared/autoAccept.ts의 isPlainCommand와 같은 판정), all: 모두 통과.
+ * (파일 고치기는 auto에서도 Claude가 묻는다: 링크·지키는 폴더까지 따지는 경로 검사는 앱 안에서만 한다)
+ * 여기서 오류가 나면 바깥의 catch가 ask로 되돌린다.
+ */
+function autoAcceptLines(mode: AutoAcceptMode, isShellTool: string): string[] {
+  const allow = `$json = ${hookOutput('allow', AUTO_REASON)}`
+  if (mode === 'ask') return []
+  if (mode === 'all') return [`  ${allow}`]
+  const fields = CLAUDE_SHELL_FIELDS.map((field) => `'${field}'`).join(', ')
+  return [
+    `  $extra = @($payload.tool_input.PSObject.Properties | Where-Object { @(${fields}) -cnotcontains $_.Name })`,
+    `  if ((${isShellTool}) -and $extra.Count -eq 0 -and $command -is [string] -and $command.Trim() -ne '' -and $command.Length -le ${MAX_AUTO_COMMAND_LENGTH}) {`,
+    `    $known = '${BACKSLASH}A(?:${KNOWN_COMMAND_BODY})${BACKSLASH}z'`,
+    `    $risky = '${RISKY_ARGUMENT_BODY}'`,
+    `    $options = 'IgnoreCase, CultureInvariant'`,
+    `    if ([regex]::IsMatch($command, $known, $options) -and -not [regex]::IsMatch($command, $risky, $options)) { ${allow} }`,
+    '  }'
+  ]
+}
+
 /** powershell.exe에 줄 인자. 스크립트는 UTF-16LE를 base64로 바꿔 -EncodedCommand 로 넣는다. */
-export function hookArgs(role: HookRole = 'orchestrator'): string[] {
-  const encoded = Buffer.from(hookScript(role), 'utf16le').toString('base64')
+export function hookArgs(role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): string[] {
+  const encoded = Buffer.from(hookScript(role, mode), 'utf16le').toString('base64')
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded]
 }
 
@@ -93,12 +126,13 @@ export function hookArgs(role: HookRole = 'orchestrator'): string[] {
  * powershell.exe는 PATH에서 찾지 않고 Windows 폴더의 전체 경로를 쓴다.
  * 일꾼은 mterm으로 시작하는 명령일 때만 돌린다(if): 다른 명령마다 PowerShell을 띄워 느려지지 않게.
  */
-export function hookSettings(powershellPath: string, role: HookRole = 'orchestrator'): string {
-  const run = { type: 'command', command: powershellPath, args: hookArgs(role) }
+export function hookSettings(powershellPath: string, role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): string {
+  const run = { type: 'command', command: powershellPath, args: hookArgs(role, mode) }
+  const askedTools = mode === 'all' ? ALL_MODE_TOOLS : CLAUDE_COMMAND_TOOLS
   const entry =
     role === 'worker'
       ? { matcher: CLAUDE_SHELL_TOOLS.join('|'), hooks: CLAUDE_SHELL_TOOLS.map((tool) => ({ ...run, if: `${tool}(${CLI_NAME} *)` })) }
-      : { matcher: CLAUDE_COMMAND_TOOLS.join('|'), hooks: [run] }
+      : { matcher: askedTools.join('|'), hooks: [run] }
   const settings = { hooks: { PreToolUse: [entry] } }
   return `${JSON.stringify(settings, null, 2)}${CRLF}`
 }
@@ -145,13 +179,18 @@ function decisionOf(output: string): string | null {
 const sampleInput = (command: string): string =>
   JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command } })
 
-/** 표본 두 개(mterm 명령 → allow, 일반 명령 → 지휘자는 ask·일꾼은 결정 없음)로 이 컴퓨터에서 hook이 제대로 도는지 확인한다. */
-export async function selfTestHook(powershellPath: string, args: readonly string[], role: HookRole = 'orchestrator'): Promise<boolean> {
+/** 표본 두 개(mterm 명령 → allow, 되돌리기 어려운 명령 → 지휘자는 ask·일꾼은 결정 없음. 모두 자동 수락이면 둘 다 allow)로 이 컴퓨터에서 hook이 제대로 도는지 확인한다. */
+export async function selfTestHook(
+  powershellPath: string,
+  args: readonly string[],
+  role: HookRole = 'orchestrator',
+  mode: AutoAcceptMode = 'ask'
+): Promise<boolean> {
   const [allowed, asked] = await Promise.all([
     runHookOnce(powershellPath, args, sampleInput('mterm status')),
-    runHookOnce(powershellPath, args, sampleInput('Get-ChildItem'))
+    runHookOnce(powershellPath, args, sampleInput('git push'))
   ])
-  return allowed === 'allow' && asked === (role === 'worker' ? null : 'ask')
+  return allowed === 'allow' && asked === (role === 'worker' ? null : mode === 'all' ? 'allow' : 'ask')
 }
 
 const HOOK_BROKEN: TextKey =
@@ -163,7 +202,7 @@ export interface OrchestratorHookOptions {
   dir: string
   powershellPath: string
   /** 시험용: 자체 확인을 바꿔 넣는다 */
-  selfTest?(powershellPath: string, args: readonly string[], role: HookRole): Promise<boolean>
+  selfTest?(powershellPath: string, args: readonly string[], role: HookRole, mode: AutoAcceptMode): Promise<boolean>
 }
 
 /**
@@ -176,21 +215,21 @@ export class OrchestratorHook {
 
   constructor(private readonly options: OrchestratorHookOptions) {}
 
-  async prepare(role: HookRole = 'orchestrator'): Promise<Result<string>> {
+  async prepare(role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): Promise<Result<string>> {
     const { dir, powershellPath } = this.options
-    const settingsPath = join(dir, role === 'worker' ? WORKER_HOOK_SETTINGS_NAME : HOOK_SETTINGS_NAME)
-    const args = hookArgs(role)
+    const settingsPath = join(dir, settingsName(role, mode))
+    const args = hookArgs(role, mode)
     try {
       await mkdir(dir, { recursive: true })
       // 지휘자가 설정 파일을 고쳤더라도 다음 실행에는 남지 않게, 띄울 때마다 앱이 다시 쓴다.
-      await writeIfChanged(settingsPath, hookSettings(powershellPath, role))
+      await writeIfChanged(settingsPath, hookSettings(powershellPath, role, mode))
     } catch {
       return { ok: false, error: t(SETTINGS_NOT_WRITTEN) }
     }
     const key = `${powershellPath}${CRLF}${args.join(' ')}`
     let check = this.verified.get(key)
     if (!check) {
-      check = (this.options.selfTest ?? selfTestHook)(powershellPath, args, role).catch(() => false)
+      check = (this.options.selfTest ?? selfTestHook)(powershellPath, args, role, mode).catch(() => false)
       this.verified.set(key, check)
     }
     if (await check) return { ok: true, data: settingsPath }

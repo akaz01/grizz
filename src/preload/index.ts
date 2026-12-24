@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type FilesTouchedEvent,
   type MultitermApi,
   type PtyDataEvent,
   type PtyExitEvent,
@@ -43,8 +44,14 @@ const api: MultitermApi = {
     pathForFile: (file) => webUtils.getPathForFile(file),
     list: (projectId) => ipcRenderer.invoke(IPC.filesList, projectId),
     view: (projectId, path) => ipcRenderer.invoke(IPC.filesView, projectId, path),
+    folder: (projectId, path) => ipcRenderer.invoke(IPC.filesFolder, projectId, path),
+    preview: (projectId, path, scope) => ipcRenderer.invoke(IPC.filesPreview, projectId, path, scope),
+    watch: (projectId) => ipcRenderer.send(IPC.filesWatch, projectId),
+    onTouched: (listener) => subscribe<FilesTouchedEvent>(IPC.filesTouched, listener),
+    changed: (projectId) => ipcRenderer.invoke(IPC.filesChanged, projectId),
     existing: (projectId, paths) => ipcRenderer.invoke(IPC.filesExisting, projectId, paths),
     reveal: (projectId, path) => ipcRenderer.send(IPC.filesReveal, projectId, path),
+    open: (projectId, path) => ipcRenderer.invoke(IPC.filesOpen, projectId, path),
     savePastedImage: (projectId, bytes) => ipcRenderer.invoke(IPC.filesSavePastedImage, projectId, bytes)
   },
   shell: {

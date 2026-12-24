@@ -223,12 +223,20 @@ test('격자 보기: 시작 안 한 탭은 자동으로 켜지 않고, 칸을 �
   await runInTerminal('echo "격자-$(5+5)"')
   await expect.poll(screenText, { timeout: 15_000 }).toContain('격자-10')
 
-  // 터미널이 3개면 빈 칸 없이: 위 2칸, 아래 1칸은 줄 전체 너비
+  // 터미널이 2개면 위아래로 나눈다
+  const [upper, lower] = [await cells.nth(0).boundingBox(), await cells.nth(1).boundingBox()]
+  expect(lower!.y).toBeGreaterThan(upper!.y + upper!.height - 4)
+  expect(upper!.width).toBe(lower!.width)
+
+  // 3개면 새 터미널이 위쪽을 좌우로 나누고, 아래(두 번째 터미널)는 줄 전체 너비 그대로
   await page.keyboard.press('Control+Shift+Digit1')
   await expect(cells).toHaveCount(3)
   const grid = await page.locator('.grid').boundingBox()
   const top = await cells.nth(0).boundingBox()
-  const bottom = await cells.nth(2).boundingBox()
+  const bottom = await cells.nth(1).boundingBox()
+  const added = await cells.nth(2).boundingBox()
+  expect(added!.y).toBe(top!.y)
+  expect(added!.x).toBeGreaterThan(top!.x + top!.width - 4)
   expect(bottom!.width).toBeGreaterThan(grid!.width - 4)
   expect(top!.width).toBeLessThan(grid!.width / 2 + 4)
   expect(bottom!.y).toBeGreaterThan(top!.y + top!.height - 4)

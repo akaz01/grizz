@@ -74,6 +74,8 @@ export function registerWorkspaceIpc({ store, killTab, orchestrator }: Workspace
         return store.update((state) => model.reorderTabs(state, command.projectId, command.tabIds))
       case 'setActive':
         return store.update((state) => model.setActive(state, command.projectId, command.tabId))
+      case 'setAutoAccept':
+        return store.update((state) => model.setAutoAccept(state, command.tabId, command.mode))
       case 'startOrchestrator':
         return orchestrator.startOrchestrator(command.projectId)
     }

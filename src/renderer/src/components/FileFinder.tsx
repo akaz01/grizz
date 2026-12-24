@@ -1,5 +1,6 @@
 // 전문가형 파일 찾기 (Ctrl+Shift+P): 이름 몇 글자로 프로젝트 파일을 찾아 보거나, 아래 입력칸에 @경로를 넣는다.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { previewKindOf } from '../../../shared/previewKind'
 import { filterFiles } from '../state/fileViewModel'
 import { insertIntoInputBar } from '../state/inputBridge'
 import { useUi } from '../state/uiStore'
@@ -37,7 +38,7 @@ export function FileFinder({ projectId }: { projectId: string }) {
   }, [selected])
 
   const view = (path: string): void => {
-    openFileView(projectId, path)
+    openFileView(projectId, path, previewKindOf(path) === 'text' ? 'diff' : 'preview')
     close()
   }
   const mention = (path: string): void => {

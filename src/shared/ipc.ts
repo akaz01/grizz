@@ -1,8 +1,10 @@
 // 화면(renderer)과 메인(main)이 주고받는 메시지의 이름과 모양을 한곳에서 정의한다.
+import type { AutoAcceptMode } from './autoAccept'
 import type { ChatApi } from './chat'
 import type { AgentKind, AvailableShells, Settings, SettingsPatch } from './settings'
 import type { ContextReport } from './context'
 import type { SpeechModelProgress, SpeechModelStatus } from './speech'
+import type { PreviewInfo } from './previewKind'
 import type { GitStatus, SystemStats } from './stats'
 import type { UpdateApi } from './update'
 import type { TabKind, WorkspaceState } from './workspace'
@@ -51,8 +53,16 @@ export const IPC = {
   aiContext: 'stats:ai-context',
   filesList: 'files:list',
   filesView: 'files:view',
+  filesFolder: 'files:folder',
+  filesChanged: 'files:changed',
+  filesPreview: 'files:preview',
   filesExisting: 'files:existing',
+  /** 화면 → 메인: 이 프로젝트의 파일이 바뀌는지 지켜봐 달라 (null이면 그만) */
+  filesWatch: 'files:watch',
+  /** 메인 → 화면: 파일이 바뀌었다 */
+  filesTouched: 'files:touched',
   filesReveal: 'files:reveal',
+  filesOpen: 'files:open',
   filesSavePastedImage: 'files:save-pasted-image',
   /** 지휘 채팅창 (메인이 Claude를 대화 방식으로 돌린다) */
   chatStart: 'chat:start',
@@ -86,6 +96,27 @@ export const IPC = {
 } as const
 
 export type ShellKind = 'powershell' | 'cmd' | 'gitbash'
+
+/** 왼쪽 [파일] 목록의 한 줄 */
+export interface FolderEntry {
+  name: string
+  isFolder: boolean
+}
+
+export interface FolderList {
+  entries: FolderEntry[]
+  /** 너무 많아 보내지 않은 수 */
+  hidden: number
+}
+
+/** 지켜보던 프로젝트에서 바뀐 파일들. paths가 null이면 많이 바뀌어 하나하나 알 수 없다 */
+export interface FilesTouchedEvent {
+  projectId: string
+  paths: string[] | null
+}
+
+/** 마지막 커밋 뒤로 바뀐 파일 (프로젝트 기준 경로. 통째로 새로 생긴 폴더는 "이름/") */
+export type ChangedFiles = Record<string, 'changed' | 'new'>
 
 /** 화면은 탭 번호만 보낸다. 실제 폴더와 명령은 메인이 저장된 정보에서 찾는다. */
 /** 프로젝트와 상관없이 늘 쓸 수 있는 PowerShell 창의 번호 (탭 번호와 겹치지 않음) */
@@ -127,6 +158,8 @@ export type WorkspaceCommand =
   | { type: 'setActive'; projectId: string; tabId: string | null }
   /** 이 프로젝트의 지휘자 탭을 연다 (이미 있으면 그 탭으로) */
   | { type: 'startOrchestrator'; projectId: string }
+  /** 이 지휘자 탭의 요청을 어디까지 묻지 않고 수락할지 */
+  | { type: 'setAutoAccept'; tabId: string; mode: AutoAcceptMode }
 
 /** 화면이 알려 주는 탭 상태 */
 export interface TabStateReport {
@@ -307,12 +340,23 @@ export interface MultitermApi {
     pathForFile(file: File): string
     /** 전문가형: 프로젝트 안의 파일 목록 (상대 경로) */
     list(projectId: string): Promise<string[]>
-    /** 전문가형: 한 파일의 바뀐 줄·내용 */
+    /** 폴더 하나의 내용 (빈 글은 프로젝트 폴더) */
+    folder(projectId: string, path: string): Promise<Result<FolderList>>
+    /** 가운데 화면이 파일을 읽어 갈 주소 (page: 옆 파일도 쓰는 웹 페이지·마크다운, live-page: 스크립트와 인터넷까지 켠 웹 페이지) */
+    preview(projectId: string, path: string, scope: 'file' | 'page' | 'live-page'): Promise<Result<PreviewInfo>>
+    /** 파일이 바뀌는지 지켜볼 프로젝트 (한 번에 하나, null이면 그만) */
+    watch(projectId: string | null): void
+    onTouched(listener: (event: FilesTouchedEvent) => void): () => void
+    /** 마지막 커밋 뒤로 바뀐 파일 */
+    changed(projectId: string): Promise<ChangedFiles>
+    /** 한 파일의 바뀐 줄·내용 */
     view(projectId: string, path: string): Promise<Result<FileView>>
     /** 이 중에서 프로젝트 안에 정말 있는 파일만 (터미널에 나온 파일 이름을 누를 수 있게) */
     existing(projectId: string, paths: string[]): Promise<string[]>
     /** 탐색기에서 그 파일을 골라 보여 준다 (실행하지 않는다) */
     reveal(projectId: string, path: string): void
+    /** 그 파일을 원래 프로그램으로 연다 (문서·그림·영상 등만: canOpenOutside) */
+    open(projectId: string, path: string): Promise<Result<null>>
     /** 붙여넣은 그림을 프로젝트 안에 저장하고 프로젝트 기준 경로를 돌려준다 */
     savePastedImage(projectId: string, bytes: Uint8Array): Promise<Result<string>>
   }

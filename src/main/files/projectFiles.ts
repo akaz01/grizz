@@ -4,6 +4,7 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, win32 } from 'node:path'
 import type { FileView, Result } from '../../shared/ipc'
+import { decodeText } from '../../shared/decodeText'
 import { hasUnsafeChar, isShortcutFile } from '../../shared/unsafeText'
 import { runSafeGit } from '../git/safeGit'
 import { unifiedDiff } from './lineDiff'
@@ -34,7 +35,7 @@ export function safeRelative(raw: unknown): string | null {
   return parts.join('/')
 }
 
-function isInside(parent: string, child: string): boolean {
+export function isInside(parent: string, child: string): boolean {
   const relativePath = win32.relative(parent, child)
   return Boolean(relativePath) && relativePath.split(/[\\/]/)[0] !== '..' && !win32.isAbsolute(relativePath)
 }
@@ -85,12 +86,14 @@ export async function readFileView(root: string, raw: unknown): Promise<Result<F
   if (info?.isFile()) {
     if (info.size > MAX_VIEW_BYTES) isTooLarge = true
     else {
-      const text = await readFile(realFile as string, 'utf8').catch(() => null)
+      const bytes = await readFile(realFile as string).catch(() => null)
+      const text = bytes && decodeText(bytes)
       if (text !== null && text.slice(0, 8000).includes('\0')) isBinary = true
       else content = text
     }
   }
-  const isHeadText = head.kind === 'blob' && !head.text.slice(0, 8000).includes('\0')
+  // 마지막 커밋의 글이 UTF-8이 아니면(cp949 등) 견주지 않는다: 모든 줄이 바뀐 것처럼 보인다
+  const isHeadText = head.kind === 'blob' && !head.text.slice(0, 8000).includes('\0') && !head.text.includes(String.fromCharCode(0xfffd))
   let diff: string | null = null
   if (isHeadText && !info) diff = unifiedDiff(head.text, '') || null
   else if (isHeadText && content !== null) diff = unifiedDiff(head.text, content) || null

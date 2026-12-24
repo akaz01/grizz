@@ -21,8 +21,9 @@ import { resolveTabLaunch, type Launch } from './tabLaunch'
 import type { CodexLaunch } from './orchestration/codexOrchestratorGuard'
 import type { AgyRole } from './orchestration/agySettings'
 import { AgentSessions, type AgentLaunch } from './chat/agentSessions'
-import { agyRoleOf, isClaudeOrchestrator, isClaudeWorker, isCodexOrchestrator } from './workspace/workspaceModel'
+import { agyRoleOf, autoAcceptOf, isClaudeOrchestrator, isClaudeWorker, isCodexOrchestrator } from './workspace/workspaceModel'
 import type { HookRole } from './orchestration/orchestratorHook'
+import type { AutoAcceptMode } from '../shared/autoAccept'
 import type { TermExit, TermExitReason } from './orchestration/runModel'
 import { t } from '../shared/i18n'
 
@@ -93,7 +94,7 @@ export function registerPtyIpc(
    * Claude 지휘자·일꾼 탭을 띄우기 직전에 부른다: 셸 명령 확인 hook 설정 파일을 다시 쓰고 자체 확인한 결과.
    * (없거나 실패면 지휘자 탭은 띄우지 않고, 일꾼 탭은 hook 없이 띄운다)
    */
-  prepareClaudeHook: (role: HookRole) => Promise<Result<string>> = async () => ({ ok: false, error: t('명령 확인 설정이 없어요.') }),
+  prepareClaudeHook: (role: HookRole, mode: AutoAcceptMode) => Promise<Result<string>> = async () => ({ ok: false, error: t('명령 확인 설정이 없어요.') }),
   /** 일꾼 탭: 그 탭이 맡은 작업의 모델 배정 (지휘 담당이 확인한 것. 없으면 사용자 기본 모델) */
   workerModelOf: (tab: TerminalTab) => WorkerModel | null = () => null,
   /**
@@ -106,7 +107,7 @@ export function registerPtyIpc(
   /** 터미널에서 직접 켠 AI를 알아보거나 대화 번호가 바뀌었을 때 (화면에 알린다) */
   onTabsChanged: (state: WorkspaceState) => void = () => {},
   /** agy 지휘자·일꾼 탭을 띄우기 직전에 부른다: 그 폴더를 확인하고 역할의 권한 설정 파일을 다시 쓴 결과 (없거나 실패면 띄우지 않는다) */
-  prepareAgy: (role: AgyRole, folder: string) => Promise<Result<string>> = async () => ({ ok: false, error: t('명령 확인 설정이 없어요.') })
+  prepareAgy: (role: AgyRole, folder: string, mode: AutoAcceptMode) => Promise<Result<string>> = async () => ({ ok: false, error: t('명령 확인 설정이 없어요.') })
 ): PtyIpc {
   // 탭 하나에는 셸 하나만 돈다.
   const ptyOfTab = new Map<string, string>()
@@ -247,11 +248,12 @@ export function registerPtyIpc(
   /** Claude 지휘자·일꾼의 hook 설정, agy 지휘자·일꾼의 권한 설정을 띄우기 직전에 다시 쓴다. (다른 탭은 null) */
   async function settingsFileFor(tabId: string): Promise<Result<string> | null> {
     const tab = store.get().tabs.find((candidate) => candidate.id === tabId)
-    if (tab && isClaudeOrchestrator(tab)) return prepareClaudeHook('orchestrator')
-    if (tab && isClaudeWorker(tab)) return prepareClaudeHook('worker')
+    const mode = autoAcceptOf(store.get(), tabId)
+    if (tab && isClaudeOrchestrator(tab)) return prepareClaudeHook('orchestrator', mode)
+    if (tab && isClaudeWorker(tab)) return prepareClaudeHook('worker', 'ask')
     const agyRole = tab ? agyRoleOf(tab) : null
     const folder = tab?.workdir ?? store.get().projects.find(({ id }) => id === tab?.projectId)?.path
-    return agyRole && folder ? prepareAgy(agyRole, folder) : null
+    return agyRole && folder ? prepareAgy(agyRole, folder, mode) : null
   }
 
   /** Codex 지휘자 탭이면 띄우기 직전에 hook을 준비하고 확인한다. (다른 탭은 null) */

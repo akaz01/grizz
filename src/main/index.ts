@@ -11,7 +11,12 @@ import { chatOrchestratorPrompt } from './orchestration/guideText'
 import { OrchestratorHook, windowsPowerShellPath } from './orchestration/orchestratorHook'
 import { checkAgyProject } from './orchestration/agyProject'
 import { createAgyModelReader } from './orchestration/agyModels'
+import { PreviewFiles, registerPreviewSchemes, servePreviews } from './files/previewProtocol'
+import { FILE_SCHEME } from '../shared/previewKind'
+import { acceptedSummary, acceptsPrompt } from './orchestration/acceptRules'
 import { prepareAgySettings } from './orchestration/agySettings'
+import type { ApprovalOutcome, ApprovalRequest } from './orchestration/approvalQueue'
+import { autoAcceptOf } from './workspace/workspaceModel'
 import { createCodexGuard, createHiddenRunner } from './orchestration/codexSetup'
 import { buildShellEnv } from './pty/ptyManager'
 import { ControlMailboxes } from './control/controlMailbox'
@@ -133,7 +138,12 @@ function createWindow(theme: Theme): BrowserWindow {
   })
   // 앱 화면이 다른 페이지로 넘어가지 않게 막는다.
   win.webContents.on('will-navigate', (event, url) => {
-    if (url !== win.webContents.getURL()) event.preventDefault()
+    // 같은 주소로 다시 가는 것도 막는다: 화면이 새로 불러와지면 돌던 터미널이 모두 꺼진다. (개발 중의 자동 새로 고침만 예외)
+    if (app.isPackaged || !process.env.ELECTRON_RENDERER_URL || url !== win.webContents.getURL()) event.preventDefault()
+  })
+  // 파일 보기 안의 웹 페이지는 자기 파일들 사이로만 옮겨 다닌다. (링크를 눌러 다른 사이트가 앱 안에 열리지 않게)
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && !event.url.startsWith(`${FILE_SCHEME}:`)) event.preventDefault()
   })
 
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -181,6 +191,16 @@ function createUpdateManager(): UpdateManager {
   return updates
 }
 
+/**
+ * 컴퓨터 이름이 든 file 주소(file://서버/...)는 모두 막는다. 문서에 숨긴 그림 주소 하나로 남의 서버(네트워크 폴더)에 접속하면
+ * Windows 로그인 정보가 함께 나갈 수 있다. (설치판의 화면은 file:// 이라 //서버/그림 이 이 주소가 된다)
+ */
+function blockNetworkFolders(): void {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: details.url.startsWith('file:') && new URL(details.url).hostname !== '' })
+  })
+}
+
 function restrictPermissions(): void {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
     // 음성 받아쓰기(F2): 앱 화면 본체가 마이크 소리만 달라고 할 때만 허락한다. (카메라는 늘 거절)
@@ -222,6 +242,8 @@ function showLoadWarning(win: BrowserWindow, warning: string | null): void {
   })
 }
 
+registerPreviewSchemes()
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -240,6 +262,7 @@ if (!app.requestSingleInstanceLock()) {
     // 설치판에서는 새로 고침·개발자 도구 단축키가 들어 있는 기본 메뉴를 없앤다.
     if (app.isPackaged) Menu.setApplicationMenu(null)
     restrictPermissions()
+    blockNetworkFolders()
     // 저장 파일을 읽다 생긴 안내도 알맞은 언어로 나오게, 언어를 정하는 설정부터 연다. (그 전에는 컴퓨터의 언어)
     const systemLanguage = findSystemLanguage()
     setLanguage(systemLanguage)
@@ -264,6 +287,15 @@ if (!app.requestSingleInstanceLock()) {
     const worktreesRoot = join(app.getPath('userData'), 'worktrees')
     // 확인 막대: 일꾼 허용과 보조 터미널 명령 실행 확인을 같은 막대로 묻는다.
     const askApproval = createApprovalPrompt()
+    // 그 지휘의 Orchestrator에 자동 수락을 켜 두었으면 막대에 띄우지 않고 수락한 뒤, 대화에 한 줄 남긴다. (채팅 담당은 아래에서 연결)
+    let noteAutoAccepted: ChatHub['noteAutoAccepted'] = () => {}
+    const askOrAccept = async (request: ApprovalRequest, runId?: string): Promise<ApprovalOutcome> => {
+      const tab = store.get().tabs.find((candidate) => candidate.role === 'orchestrator' && candidate.runId === runId)
+      const project = store.get().projects.find((candidate) => candidate.id === tab?.projectId)
+      if (!tab || !project || !acceptsPrompt(autoAcceptOf(store.get(), tab.id), request, project.path)) return askApproval.ask(request, runId)
+      noteAutoAccepted(tab.id, acceptedSummary(request))
+      return 'approved'
+    }
     const orchestrator = await Orchestrator.open({
       store,
       workerSettings: () => settings.get(),
@@ -276,10 +308,10 @@ if (!app.requestSingleInstanceLock()) {
       wakeOrchestrator: async (tabId, text) => (isChatRunning(tabId) ? wakeChat(tabId, text) : tabBridge.wake(tabId, text)),
       checkHandover: (tabId) => checkHandover(tabId),
       onTabReleased: (tabId) => void recheckAgent(tabId),
-      askWorkerApproval: async (request, runId) => (await askApproval.ask({ kind: 'worker', ...request }, runId)) === 'approved',
-      askCommandApproval: (request, runId) => askApproval.ask({ kind: 'command', ...request }, runId),
-      askLimitApproval: (request, runId) => askApproval.ask({ kind: 'limit', ...request }, runId),
-      askRelayApproval: (request, runId) => askApproval.ask({ kind: 'relay', ...request }, runId),
+      askWorkerApproval: async (request, runId) => (await askOrAccept({ kind: 'worker', ...request }, runId)) === 'approved',
+      askCommandApproval: (request, runId) => askOrAccept({ kind: 'command', ...request }, runId),
+      askLimitApproval: (request, runId) => askOrAccept({ kind: 'limit', ...request }, runId),
+      askRelayApproval: (request, runId) => askOrAccept({ kind: 'relay', ...request }, runId),
       // 앱 시험은 이 컴퓨터에 무엇이 설치되어 있는지와 상관없이 같아야 한다
       isAgentInstalled: IS_E2E ? undefined : (agent) => isAgentInstalled(agent),
       cancelApprovals: (runId) => askApproval.cancelGroup(runId),
@@ -330,14 +362,14 @@ if (!app.requestSingleInstanceLock()) {
       (tabId) => stopChatBeforePty(tabId),
       (tabId) => isChatRunning(tabId),
       (tabId) => orchestrator.takeHelperLaunch(tabId),
-      (role) => orchestratorHook.prepare(role),
+      (role, mode) => orchestratorHook.prepare(role, mode),
       (tab) => orchestrator.workerModelForLaunch(tab),
       (projectPath) => codexGuard.prepare(projectPath),
       (tabId) => watchChatReturn(tabId),
       (state) => broadcastWorkspace(state, []),
-      async (role, folder) => {
+      async (role, folder, mode) => {
         const project = await checkAgyProject(folder, homedir())
-        return project.ok ? prepareAgySettings(app.getPath('userData'), role) : project
+        return project.ok ? prepareAgySettings(app.getPath('userData'), role, mode) : project
       }
     )
     checkHandover = ptyIpc.checkHandover
@@ -361,6 +393,7 @@ if (!app.requestSingleInstanceLock()) {
     stopChatBeforePty = (tabId) => chatHub.stopAndWait(tabId)
     isChatRunning = (tabId) => chatHub.isRunning(tabId)
     wakeChat = (tabId, text) => chatHub.wake(tabId, text)
+    noteAutoAccepted = (tabId, summary) => chatHub.noteAutoAccepted(tabId, summary)
     watchChatReturn = (tabId) => chatHub.watchReturn(tabId)
     registerChatIpc(chatHub)
     // 탭이 사라지면 셸과 채팅을 모두 끈다.
@@ -384,7 +417,15 @@ if (!app.requestSingleInstanceLock()) {
       registerNotifyIpc()
     }
     const stats = registerStatsIpc(store, new ContextReader({ codexHome: codexHomeDir(), tabs: () => store.get().tabs }))
-    registerFilesIpc(store)
+    const previews = new PreviewFiles()
+    // 문서 보기 부품: 설치판이면 resources 아래, 개발판이면 저장소 안
+    servePreviews(
+      previews,
+      app.isPackaged
+        ? { hwp: join(process.resourcesPath, 'rhwp'), pdf: join(process.resourcesPath, 'pdf') }
+        : { hwp: join(__dirname, '../../engines/rhwp'), pdf: join(__dirname, '../../node_modules/pdfjs-dist') }
+    )
+    registerFilesIpc(store, previews)
     // 음성 받아쓰기: 내 컴퓨터에서 도는 엔진. F2를 처음 누를 때 켜고, 5분 안 쓰면 끈다.
     // 지난번에 앱이 갑자기 꺼져 남은 엔진이 있으면 먼저 끈다. (기다리지 않고 뒤에서)
     const speechFiles = speechPaths({

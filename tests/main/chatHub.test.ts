@@ -113,6 +113,40 @@ describe('ChatHub', async () => {
     expect(cards).toEqual(['p-other'])
   })
 
+  it('자동 수락을 고르면 되돌리기 어려운 일만 묻고, 수락한 것은 대화에 남긴다. 대화 중에 바꾸면 바로 적용된다', async () => {
+    let current = workspace({ autoAccept: 'auto' })
+    const { hub, children, messages } = setup(workspace(), {
+      store: {
+        get: () => current,
+        update: (change) => change(current)
+      }
+    })
+    await hub.start('t-orch', 'default')
+    const ask = (id: string, command: string): void =>
+      children[0].emitLine({
+        type: 'control_request',
+        request_id: id,
+        request: { subtype: 'can_use_tool', tool_name: 'PowerShell', input: { command }, permission_suggestions: [] }
+      })
+    ask('p-test', 'npm test')
+    ask('p-push', 'git push')
+    await settle()
+    current = workspace({ autoAccept: 'all' })
+    ask('p-push2', 'git push')
+    await settle()
+    current = workspace()
+    ask('p-test2', 'npm test')
+    await settle()
+    const allowed = children[0].received.flatMap((item) => (item.type === 'control_response' ? [(item.response as { request_id: string }).request_id] : []))
+    expect(allowed).toEqual(['p-test', 'p-push2'])
+    const events = eventsOf(messages)
+    expect(events.flatMap((event) => (event.type === 'permission' ? [event.permission.requestId] : []))).toEqual(['p-push', 'p-test2'])
+    expect(events.flatMap((event) => (event.type === 'auto-accepted' ? [event.summary] : []))).toEqual(['npm test', 'git push'])
+    hub.noteAutoAccepted('t-orch', '일꾼 띄우기')
+    hub.noteAutoAccepted('t-plain', '없는 대화')
+    expect(eventsOf(messages).at(-1)).toEqual({ type: 'auto-accepted', summary: '일꾼 띄우기' })
+  })
+
   it('지휘 채팅의 "이번 대화 동안 허락"은 acceptEdits 외의 모드로 바꾸는 제안을 버린다', async () => {
     const { hub, children, messages } = setup()
     await hub.start('t-orch', 'default')

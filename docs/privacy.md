@@ -9,6 +9,7 @@ Grizz에는 계정, 사용 통계, 광고, 오류 자동 보고가 없습니다.
 | When | Where | What is sent |
 |---|---|---|
 | About 10 seconds after start, then at most once every 12 hours while you use it. A newer version is downloaded in the background and installed only when you click.<br>켠 뒤 약 10초, 그 뒤로는 쓰는 동안 12시간에 한 번까지. 새 버전은 뒤에서 받아 두고, 누를 때만 설치합니다. | GitHub ([privacy](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)) | A normal download request, which includes your IP address<br>보통의 내려받기 요청 (IP 주소 포함) |
+| When you open a web page file (html) in the file viewer and turn on scripts and internet for it. Off by default; no other file type goes online.<br>파일 보기에서 웹 페이지 파일(html)을 열고 "스크립트·인터넷"을 켰을 때. 처음에는 꺼져 있고, 다른 종류의 파일은 인터넷을 쓰지 않습니다. | Whatever sites that page uses<br>그 페이지가 쓰는 사이트 | Whatever that page sends<br>그 페이지가 보내는 내용 |
 | When you click download for the speech model<br>받아쓰기 모델 내려받기를 누를 때 | Hugging Face ([privacy](https://huggingface.co/privacy)) | A normal download request, which includes your IP address<br>보통의 내려받기 요청 (IP 주소 포함) |
 
 ## Speech · 음성

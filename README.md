@@ -25,6 +25,7 @@ Tell the Orchestrator what you want and it hands each part to an AI that suits i
 | | |
 |---|---|
 | **See everything** | Working, waiting for you, or done: it's all in the list. View terminals as tabs or a grid. |
+| **Open files in place** | Pick a file on the left and see it in the middle: Markdown, Hangul (hwp/hwpx), Excel, Word, PDF, web pages, pictures and video. Lines the AI changed are colored. |
 | **Get past usage limits** | When one AI hits its limit, another can pick up the task, with your permission. |
 | **Stay focused** | You're notified only when work finishes or needs a decision while you're looking elsewhere. |
 | **Talk to it** | Hold F2 and speak. Audio is transcribed on your own computer. |
@@ -61,6 +62,7 @@ Get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is read
 | `Ctrl`+`1`–`8` | Go to that terminal |
 | `Ctrl`+`.` | Next thing to check (needs your OK, or done) |
 | `Ctrl`+`Shift`+`G` | Switch between tabs and grid |
+| `Ctrl`+`Shift`+`E` | Left list: terminals ↔ files |
 | `Ctrl`+`Shift`+`O` | Show or hide the Orchestrator |
 | `Ctrl`+`Shift`+`F` | Find in terminal |
 | Hold `F2` | Dictate |

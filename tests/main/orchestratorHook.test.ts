@@ -60,7 +60,7 @@ describe('OrchestratorHook.prepare (띄우기 직전)', () => {
     expect(await hook.prepare()).toEqual({ ok: true, data: settingsPath })
     expect(readFileSync(settingsPath, 'utf8')).toBe(hookSettings(POWERSHELL))
     expect(selfTest).toHaveBeenCalledTimes(1)
-    expect(selfTest).toHaveBeenCalledWith(POWERSHELL, hookArgs(), 'orchestrator')
+    expect(selfTest).toHaveBeenCalledWith(POWERSHELL, hookArgs(), 'orchestrator', 'ask')
   })
 
   it('자체 확인이 실패하면 쉬운 말 오류 (채팅으로 쓰라는 안내). 결과는 기억한다', async () => {

@@ -57,6 +57,8 @@ export type ChatEvent =
   | { type: 'tool'; id: string; name: string; summary: string }
   | { type: 'tool-result'; toolUseId: string; isError: boolean; preview: string }
   | { type: 'permission'; permission: ChatPermission }
+  /** 자동 수락이 켜져 있어 묻지 않고 허락했다 (무엇을 허락했는지 한 줄로 남긴다) */
+  | { type: 'auto-accepted'; summary: string }
   | { type: 'permission-done'; requestId: string; decision: ChatDecision | 'cancelled' }
   | { type: 'model'; model: string }
   | { type: 'turn-end'; isError: boolean; errorText?: string; needsLogin?: boolean }

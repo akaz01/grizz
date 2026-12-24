@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { GLOBAL_SHELL_ID } from '../../shared/ipc'
 import { InputBar, type InputTarget } from './components/InputBar'
 import { OrchestratorPanel } from './components/ChatView'
+import { AutoAcceptChip } from './components/AutoAcceptChip'
 import { ModelChip } from './components/ModelChip'
 import { installAlerts } from './state/alerts'
 import { installChatListener, useChat } from './state/chatStore'
@@ -78,7 +79,13 @@ export function App() {
     setHelpOpen(false)
     setSettingsOpen(true)
   }
-  useShortcuts({ toggleSidebar, toggleHelp: () => setHelpOpen((open) => !open), openSettings })
+  // [파일] 목록 열고 닫기: 왼쪽 목록을 접어 두었으면 펴서 보여 준다.
+  const toggleFiles = (): void => {
+    const { sidebarView, setSidebarView } = useUi.getState()
+    setSidebarView(sidebarView === 'files' && isSidebarOpen ? 'terminals' : 'files')
+    if (!isSidebarOpen) toggleSidebar()
+  }
+  useShortcuts({ toggleSidebar, toggleFiles, toggleHelp: () => setHelpOpen((open) => !open), openSettings })
   useCtrlHold()
   // F2를 누른 채로 말하면 받아써서 아래 입력칸에 넣는다.
   usePushToTalk()
@@ -104,8 +111,8 @@ export function App() {
   const chatViews = useChat((store) => store.views)
   // 가운데에 보이는 탭 (지휘 채팅은 오른쪽 지휘석에 따로 있다)
   const activeTab = centerTabOf(workspace, chatViews)
-  // 다른 탭(또는 PowerShell)을 고르면 열어 둔 "바뀐 줄 보기"는 닫는다. (보려던 터미널이 가려지지 않게)
-  const viewKey = isGlobalShellActive ? 'powershell' : (activeTab?.id ?? '')
+  // 다른 탭·프로젝트(또는 PowerShell)를 고르면 열어 둔 파일은 닫는다. (보려던 터미널이 가려지지 않게)
+  const viewKey = isGlobalShellActive ? 'powershell' : `${workspace?.activeProjectId ?? ''}:${activeTab?.id ?? ''}`
   const lastViewKey = useRef(viewKey)
   useEffect(() => {
     if (lastViewKey.current === viewKey) return
@@ -114,7 +121,6 @@ export function App() {
   }, [viewKey])
   const chatTab = chatTabOf(workspace, workspace?.activeProjectId ?? null, chatViews)
   const isOrchPanelOpen = useUi((state) => state.isOrchPanelOpen)
-  const isExpert = useSettings((state) => state.settings.expertMode)
   const fileView = useUi((state) => state.fileView)
   const isFinderOpen = useUi((state) => state.isFinderOpen)
   const activeProjectName = workspace?.projects.find((project) => project.id === activeTab?.projectId)?.name
@@ -171,8 +177,8 @@ export function App() {
         <div className="sheet">
           <main className="workspace__body">
             <TerminalArea />
-            {/* 전문가형 "바뀐 줄 보기": 가운데 터미널 위에 겹쳐 열고, 닫거나 다른 탭을 고르면 사라진다 */}
-            {isExpert && fileView && <FileViewPanel key={`${fileView.projectId}:${fileView.path}`} projectId={fileView.projectId} path={fileView.path} />}
+            {/* 파일 보기: 가운데 터미널 위에 겹쳐 열고, 닫거나 다른 탭을 고르면 사라진다 */}
+            {fileView && <FileViewPanel key={fileView.opened} projectId={fileView.projectId} path={fileView.path} initialMode={fileView.mode} />}
           </main>
           {notice && (
             // 알려만 주는 글(info)은 오류 빛깔이 아니라 지휘 빛깔로, 읽던 것을 끊지 않고 알린다
@@ -197,7 +203,10 @@ export function App() {
             accessory={
               // 지휘자를 터미널로 볼 때도 모델 칩 (Claude 앱·VS Code처럼 대화하는 그 자리에서 모델을 고른다)
               !isGlobalShellActive && activeTab?.role === 'orchestrator' && activeTab.kind !== 'shell' && activeSession ? (
-                <ModelChip key={activeTab.id} tabId={activeTab.id} kind={activeTab.kind} session={activeSession} />
+                <>
+                  <AutoAcceptChip key={`accept-${activeTab.id}`} tab={activeTab} fixedAtStart={activeTab.kind === 'codex' ? undefined : activeSession} />
+                  <ModelChip key={activeTab.id} tabId={activeTab.id} kind={activeTab.kind} session={activeSession} />
+                </>
               ) : undefined
             }
           />
@@ -208,7 +217,7 @@ export function App() {
       {isDropTarget && <div className="drop-overlay">{t('여기에 놓으면 프로젝트로 추가돼요')}</div>}
       {isSettingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {isHelpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
-      {isExpert && isFinderOpen && workspace?.activeProjectId && <FileFinder key={workspace.activeProjectId} projectId={workspace.activeProjectId} />}
+      {isFinderOpen && workspace?.activeProjectId && <FileFinder key={workspace.activeProjectId} projectId={workspace.activeProjectId} />}
     </div>
   )
 }

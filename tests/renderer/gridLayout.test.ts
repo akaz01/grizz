@@ -64,7 +64,7 @@ describe('쪽 나누기', () => {
 describe('gridPlan (빈 칸 없이 나누기)', () => {
   it.each([
     [1, [1]],
-    [2, [2]],
+    [2, [1, 1]],
     [3, [2, 1]],
     [4, [2, 2]],
     [5, [3, 2]],
@@ -78,25 +78,43 @@ describe('gridPlan (빈 칸 없이 나누기)', () => {
     expect(gridPlan(count).rows).toEqual(rows)
   })
 
-  it('줄마다 칸 너비의 합이 격자 폭과 같아서 빈 칸이 없다', () => {
+  it('칸들이 격자를 빈틈없이, 겹치지 않게 채운다', () => {
     for (let count = 1; count <= GRID_PAGE_SIZE; count += 1) {
       const plan = gridPlan(count)
-      expect(plan.spans).toHaveLength(count)
-      let index = 0
-      for (const size of plan.rows) {
-        const widths = plan.spans.slice(index, index + size)
-        expect(widths.reduce((sum, width) => sum + width, 0)).toBe(plan.units)
-        expect(widths.every((width) => Number.isInteger(width))).toBe(true)
-        index += size
-      }
+      expect(plan.spots).toHaveLength(count)
+      const taken = plan.spots.flatMap(({ row, column, span }) => Array.from({ length: span }, (_, index) => `${row}:${column + index}`))
+      const all = plan.rows.flatMap((_, row) => Array.from({ length: plan.units }, (_unit, column) => `${row + 1}:${column + 1}`))
+      expect([...taken].sort()).toEqual([...all].sort())
     }
   })
 
-  it('3개면 위 2칸, 아래 1칸은 두 칸 너비', () => {
-    expect(gridPlan(3)).toEqual({ units: 2, rows: [2, 1], spans: [1, 1, 2] })
+  it('2개는 위아래, 3개는 위쪽을 좌우로, 4개는 아래쪽도 좌우로 나누고, 먼저 연 터미널은 자기 줄을 지킨다', () => {
+    expect(gridPlan(2).spots).toEqual([
+      { row: 1, column: 1, span: 1 },
+      { row: 2, column: 1, span: 1 }
+    ])
+    expect(gridPlan(3)).toEqual({
+      units: 2,
+      rows: [2, 1],
+      spots: [
+        { row: 1, column: 1, span: 1 },
+        { row: 2, column: 1, span: 2 },
+        { row: 1, column: 2, span: 1 }
+      ]
+    })
+    expect(gridPlan(4).spots.map(({ row, column }) => [row, column])).toEqual([
+      [1, 1],
+      [2, 1],
+      [1, 2],
+      [2, 2]
+    ])
+  })
+
+  it('5개부터는 탭 순서대로 윗줄부터 채운다', () => {
+    expect(gridPlan(5).spots.map(({ row }) => row)).toEqual([1, 1, 1, 2, 2])
   })
 
   it('터미널이 없으면 빈 격자', () => {
-    expect(gridPlan(0)).toEqual({ units: 1, rows: [], spans: [] })
+    expect(gridPlan(0)).toEqual({ units: 1, rows: [], spots: [] })
   })
 })

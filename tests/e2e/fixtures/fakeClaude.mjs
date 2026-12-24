@@ -61,7 +61,9 @@ function mtermRole() {
 function handleUser(text) {
   send({ type: 'system', subtype: 'init', session_id: sessionId, model: `fake-${model}` })
   if (text.includes('허락 시험')) {
-    const input = { file_path: 'hello.txt', content: 'hi' }
+    // "긴 경로": 프로젝트 밖의 긴 전체 경로 (허락 카드의 글이 잘리지 않는지 본다)
+    const isLong = text.includes('긴 경로')
+    const input = { file_path: isLong ? 'C:\\Users\\someone\\AppData\\Local\\Temp\\a-very-long-folder-name\\another-long-folder\\settings-notes.txt' : 'hello.txt', content: 'hi' }
     send({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'toolu_fake', name: 'Write', input }] } })
     pendingPermission = `perm-${randomUUID()}`
     send({

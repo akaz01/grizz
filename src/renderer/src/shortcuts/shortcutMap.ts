@@ -21,6 +21,7 @@ export type ShortcutAction =
   | { type: 'newTab' }
   | { type: 'closeTab' }
   | { type: 'toggleSidebar' }
+  | { type: 'toggleFiles' }
   | { type: 'toggleGrid' }
   | { type: 'toggleOrchPanel' }
   | { type: 'toggleGlobalShell' }
@@ -46,6 +47,7 @@ export const SHORTCUT_HELP: { keys: string; /** 말로 적는 키 ({0}은 설정
   { keys: 'Ctrl+Shift+W', action: '지금 탭 닫기' },
   { keys: 'Ctrl+Shift+G', action: '탭 보기 ↔ 격자(전체) 보기' },
   { keys: 'Ctrl+Shift+B', action: '프로젝트 목록 접기·펴기' },
+  { keys: 'Ctrl+Shift+E', action: '왼쪽 목록: 터미널 ↔ 파일' },
   { keys: 'Ctrl+Shift+O', action: 'Orchestrator 패널 열기·닫기' },
   { keys: 'Ctrl+`', action: 'PowerShell 탭 ↔ 보던 탭 (숫자 1 왼쪽 키)' },
   { keys: 'F6', action: '아래 입력창 ↔ 터미널 오가기' },
@@ -93,6 +95,8 @@ export function matchShortcut(input: KeyInput): ShortcutAction | null {
       return { type: 'closeTab' }
     case 'KeyB':
       return { type: 'toggleSidebar' }
+    case 'KeyE':
+      return { type: 'toggleFiles' }
     case 'KeyG':
       return { type: 'toggleGrid' }
     case 'KeyO':

@@ -1,6 +1,6 @@
 import { memo, useEffect } from 'react'
 import type { TerminalTab } from '../../../shared/workspace'
-import { gridPlan, gridTabs, pageCount, pageOfTab, pageSlice } from '../state/gridLayout'
+import { gridPlan, gridTabs, pageCount, pageOfTab, pageSlice, type GridSpot } from '../state/gridLayout'
 import { isPushedChange } from '../state/pushedChange'
 import { useUi } from '../state/uiStore'
 import { useWorkspace } from '../state/workspaceStore'
@@ -56,7 +56,7 @@ export function GridView() {
         <GridCell
           key={tab.id}
           tab={tab}
-          span={plan.spans[index] ?? 1}
+          {...plan.spots[index]}
           isActive={tab.id === activeTabId}
           projectName={projectNames.get(tab.projectId)}
         />
@@ -65,15 +65,14 @@ export function GridView() {
   )
 }
 
-interface GridCellProps {
+/** 자리(row·column·span)는 gridPlan이 정한다 */
+interface GridCellProps extends GridSpot {
   tab: TerminalTab
-  /** 이 칸이 차지하는 단위 칸 수 (gridPlan) */
-  span: number
   isActive: boolean
   projectName?: string
 }
 
-const GridCell = memo(function GridCell({ tab, span, isActive, projectName }: GridCellProps) {
+const GridCell = memo(function GridCell({ tab, row, column, span, isActive, projectName }: GridCellProps) {
   useLanguage()
   const run = useWorkspace((state) => state.run)
   const setViewMode = useUi((state) => state.setViewMode)
@@ -100,7 +99,7 @@ const GridCell = memo(function GridCell({ tab, span, isActive, projectName }: Gr
     <section
       className={`cell cell--${tab.kind}${isActive ? ' cell--active' : ''}${state === 'ask' ? ' cell--ask' : ''}`}
       aria-label={`${projectName ? `${projectName} · ` : ''}${title}`}
-      style={{ gridColumn: `span ${span}` }}
+      style={{ gridRow: row, gridColumn: `${column} / span ${span}` }}
       onMouseDown={select}
     >
       <header

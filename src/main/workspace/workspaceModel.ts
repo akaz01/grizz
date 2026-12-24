@@ -1,6 +1,7 @@
 // 프로젝트·탭 목록을 바꾸는 규칙. 원래 상태는 건드리지 않고 항상 새 상태를 돌려준다.
 import { randomUUID } from 'node:crypto'
 import { win32 } from 'node:path'
+import { isAutoAcceptMode, type AutoAcceptMode } from '../../shared/autoAccept'
 import { SESSION_ID_PATTERN } from '../../shared/chat'
 import type { Result } from '../../shared/ipc'
 import type { ShellKind } from '../../shared/ipc'
@@ -317,6 +318,21 @@ export function setActive(state: WorkspaceState, projectId: string, tabId: strin
   return ok({ ...state, activeProjectId: projectId, activeTabIds: { ...state.activeTabIds, [projectId]: tabId } })
 }
 
+/** 지휘자 탭의 자동 수락을 바꾼다. (일꾼·보통 탭에는 없다) */
+export function setAutoAccept(state: WorkspaceState, tabId: string, mode: AutoAcceptMode): Result<WorkspaceState> {
+  const tab = state.tabs.find((candidate) => candidate.id === tabId)
+  if (tab?.role !== 'orchestrator') return fail(t('지휘 탭을 찾을 수 없어요.'))
+  const { autoAccept: _previous, ...plain } = tab
+  const updated: TerminalTab = mode === 'ask' ? plain : { ...plain, autoAccept: mode }
+  return ok({ ...state, tabs: state.tabs.map((candidate) => (candidate.id === tabId ? updated : candidate)) })
+}
+
+/** 그 탭의 자동 수락 (지휘자가 아니면 늘 매번 묻기) */
+export function autoAcceptOf(state: WorkspaceState, tabId: string | null | undefined): AutoAcceptMode {
+  const tab = state.tabs.find((candidate) => candidate.id === tabId)
+  return (tab?.role === 'orchestrator' && tab.autoAccept) || 'ask'
+}
+
 /**
  * 일꾼은 사용자의 평소 설정(자동 승인 등)이 아니라 항상 "허락을 묻는" 안전한 설정으로 띄운다.
  * 지휘자가 쓴 지시문만으로 일꾼이 허락 없이 일하지 못하게 하기 위해서다.
@@ -401,6 +417,7 @@ export function tabCommand(
     // 채팅에서 준 지휘자 사용법은 대화 기록에 남지 않으므로, 첫 질문으로 다시 읽게 한다.
     const resume = tab.chatSessionId && SESSION_ID_PATTERN.test(tab.chatSessionId) ? ` --resume ${tab.chatSessionId}` : ''
     // 사용자의 기본 권한 모드(자동·건너뛰기 등)와 상관없이 묻는 모드로 띄운다. (일꾼과 같은 모드)
+    // 자동 수락을 골랐어도 같다: 통과는 hook이 하나씩 시키고, hook이 답하지 못하면 Claude가 묻는다.
     return `${base} ${WORKER_SAFE_FLAGS.claude}${settings}${resume} ${quoted}`
   }
   // 일꾼 모델은 그 탭의 에이전트에 맞는 배정일 때만 붙인다.
@@ -499,10 +516,10 @@ function savedAgentTab(tab: TerminalTab, item: Record<string, unknown>): Termina
 /** 저장 파일의 지휘 역할 칸: 모양이 맞을 때만 살린다. (잠시 맡겼던 탭은 다시 켤 때 보통 탭으로 돌아온다) */
 function roleFields(
   item: Record<string, unknown>
-): Pick<TerminalTab, 'role' | 'runId' | 'taskId' | 'workdir' | 'chatSessionId'> {
+): Pick<TerminalTab, 'role' | 'runId' | 'taskId' | 'workdir' | 'chatSessionId' | 'autoAccept'> {
   if (item.isAdopted === true) return {}
   if (!SAVED_ROLES.includes(item.role as TabRole) || typeof item.runId !== 'string' || !ID_PATTERN.test(item.runId)) return {}
-  const fields: Pick<TerminalTab, 'role' | 'runId' | 'taskId' | 'workdir' | 'chatSessionId'> = {
+  const fields: Pick<TerminalTab, 'role' | 'runId' | 'taskId' | 'workdir' | 'chatSessionId' | 'autoAccept'> = {
     role: item.role as TabRole,
     runId: item.runId
   }
@@ -510,6 +527,7 @@ function roleFields(
   if (item.role === 'orchestrator' && typeof item.chatSessionId === 'string' && SESSION_ID_PATTERN.test(item.chatSessionId)) {
     fields.chatSessionId = item.chatSessionId
   }
+  if (item.role === 'orchestrator' && isAutoAcceptMode(item.autoAccept) && item.autoAccept !== 'ask') fields.autoAccept = item.autoAccept
   // 시작 폴더는 일꾼 탭만, 절대 경로만 (실제로 쓸 수 있는 폴더인지는 셸을 띄울 때 다시 확인한다)
   if (item.role === 'worker' && typeof item.workdir === 'string' && win32.isAbsolute(item.workdir)) fields.workdir = item.workdir
   return fields

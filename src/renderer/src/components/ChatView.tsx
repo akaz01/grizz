@@ -5,10 +5,10 @@ import type { TerminalTab } from '../../../shared/workspace'
 import { groupTools } from '../state/chatEntries'
 import type { ChatItem } from '../state/chatItems'
 import { useChat } from '../state/chatStore'
-import { permissionText } from '../state/permissionText'
+import { inProject, permissionText } from '../state/permissionText'
 import { runOfProject, useRuns } from '../state/runStore'
 import { useUi } from '../state/uiStore'
-import { useWorkspace } from '../state/workspaceStore'
+import { activeProjectOf, useWorkspace } from '../state/workspaceStore'
 import { existingSession } from '../terminal/sessionRegistry'
 import { ChatText } from './ChatText'
 import { ToolGroupLine, ToolLine, toolLabel } from './ChatTools'
@@ -51,15 +51,20 @@ interface PermissionCardProps {
 function PermissionCard({ item, onDecide }: PermissionCardProps) {
   useLanguage()
   const { permission, decision } = item
-  const text = permissionText(permission.toolName, permission.summary)
+  const projectPath = useWorkspace((state) => activeProjectOf(state.workspace)?.path)
+  const text = permissionText(permission.toolName, projectPath ? inProject(permission.summary, projectPath) : permission.summary)
   if (decision) {
     return (
       <div className={`chat-perm chat-perm--done chat-perm--${decision}`} role="group" aria-label={t('허락 요청')}>
         <span className="chat-perm__mark" aria-hidden="true">
           {decision === 'deny' ? '✕' : decision === 'cancelled' ? '–' : '✓'}
         </span>
-        <span className="chat-perm__result">{t(DECISION_LABEL[decision])}</span>
-        <span className="chat-perm__what">· {text.question}</span>
+        <span className="chat-perm__body">
+          <span className="chat-perm__result">{t(DECISION_LABEL[decision])}</span>
+          <span className="chat-perm__what" title={permission.summary}>
+            {text.question}
+          </span>
+        </span>
       </div>
     )
   }

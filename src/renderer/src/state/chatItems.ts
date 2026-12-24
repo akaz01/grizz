@@ -5,7 +5,7 @@ import { t, type TextKey } from '../../../shared/i18n'
 export type ChatItem =
   | { kind: 'user'; id: number; text: string }
   | { kind: 'assistant'; id: number; text: string; isStreaming: boolean }
-  | { kind: 'tool'; id: number; toolUseId: string; name: string; summary: string; result?: { isError: boolean; preview: string } }
+  | { kind: 'tool'; id: number; toolUseId: string; name: string; summary: string; result?: { isError: boolean; preview: string }; isAccepted?: boolean }
   | { kind: 'permission'; id: number; permission: ChatPermission; decision?: ChatDecision | 'cancelled' }
   | { kind: 'notice'; id: number; text: string; tone: 'info' | 'error'; needsLogin?: boolean }
 
@@ -57,6 +57,13 @@ function mapItems(state: ChatTabState, change: (item: ChatItem) => ChatItem): Ch
   return { ...state, items: state.items.map(change) }
 }
 
+/** 묻지 않고 수락한 일: 그 일의 줄에 표시하고, 줄이 없으면(확인 막대의 질문) 한 줄로 남긴다. */
+function markAccepted(state: ChatTabState, summary: string): ChatTabState {
+  const tool = state.items.findLast((item) => item.kind === 'tool' && !item.result && !item.isAccepted && item.summary === summary)
+  if (!tool) return push(state, { kind: 'notice', tone: 'info', text: t('✓ 자동으로 수락 · {0}', summary) })
+  return mapItems(state, (item) => (item === tool ? { ...tool, isAccepted: true } : item))
+}
+
 function errorNotice(state: ChatTabState, text: string, needsLogin?: boolean): ChatTabState {
   return push(state, { kind: 'notice', tone: 'error', text: needsLogin ? `${text}\n${t(LOGIN_HELP)}` : text, needsLogin })
 }
@@ -97,6 +104,8 @@ export function applyChatEvent(state: ChatTabState, event: ChatEvent): ChatTabSt
       )
     case 'permission':
       return push(settleStreaming(state), { kind: 'permission', permission: event.permission })
+    case 'auto-accepted':
+      return markAccepted(state, event.summary)
     case 'permission-done':
       return mapItems(state, (item) =>
         item.kind === 'permission' && item.permission.requestId === event.requestId && !item.decision

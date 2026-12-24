@@ -9,6 +9,8 @@ import { CLI_NAME, CONTROL_COMMANDS } from './control'
  * 이 도구의 입력 command 가 아래 규칙에 맞을 때만 통과한다.
  */
 export const CLAUDE_SHELL_TOOLS: readonly string[] = ['PowerShell', 'Bash']
+/** 묻지 않고 통과시킬 때 셸 도구 입력에 있어도 되는 칸 (모르는 칸이 있으면 뜻을 알 수 없으니 묻는다) */
+export const CLAUDE_SHELL_FIELDS: readonly string[] = ['command', 'description', 'timeout', 'run_in_background']
 /**
  * 지휘자가 쓰면 늘 사용자에게 묻게 할 도구: 셸 도구와, 명령·코드를 실행할 수 있는 다른 도구.
  * Monitor: 입력 command 를 셸에서 돌린다 (Claude Code 2.1.334에서 확인). REPL: 코드를 실행하는 도구 이름 (입력 모양은 확인 못 함)

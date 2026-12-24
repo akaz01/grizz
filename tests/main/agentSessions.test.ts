@@ -22,8 +22,13 @@ const bornAt = (time: number): void => {
   born.at = time
 }
 
-const OLD = '01a29b41-d36b-7580-97bd-15c42257ab0a'
-const NEW = '01a29b42-320a-77f1-93d8-c1da06c42d9b'
+/** 대화 번호의 앞부분은 만든 때다. 앱은 그날과 앞뒤 하루의 폴더에서 찾으므로 늘 오늘 날짜로 만든다. (적어 두면 이틀 뒤부터 실패한다) */
+const madeToday = (rest: string): string => {
+  const time = Date.now().toString(16).padStart(12, '0')
+  return `${time.slice(0, 8)}-${time.slice(8)}-${rest}`
+}
+const OLD = madeToday('7580-97bd-15c42257ab0a')
+const NEW = madeToday('77f1-93d8-c1da06c42d9b')
 const CWD = 'C:\\work\\shop'
 const CHECK_DELAY_MS = 60
 const LATE_CHECK_MS = 400
@@ -188,11 +193,11 @@ describe('Codex 탭', () => {
     const { sessions, idOf } = setup([tab('a', 'codex')])
     await sessions.launchFor('a')
     sessions.onInput('a', '\r')
-    codexRollout('01a29b41-0000-7580-97bd-000000000001', {}, ROLE_KICKOFF.worker)
-    codexRollout('01a29b41-0000-7580-97bd-000000000002', {}, ROLE_KICKOFF.orchestrator)
-    codexRollout('01a29b41-0000-7580-97bd-000000000003', { cwd: 'C:\\work\\blog' })
-    codexRollout('01a29b41-0000-7580-97bd-000000000004', { originator: 'codex_exec' })
-    codexRollout('01a29b41-0000-7580-97bd-000000000005', { thread_source: 'subagent' })
+    codexRollout(madeToday('7580-97bd-000000000001'), {}, ROLE_KICKOFF.worker)
+    codexRollout(madeToday('7580-97bd-000000000002'), {}, ROLE_KICKOFF.orchestrator)
+    codexRollout(madeToday('7580-97bd-000000000003'), { cwd: 'C:\\work\\blog' })
+    codexRollout(madeToday('7580-97bd-000000000004'), { originator: 'codex_exec' })
+    codexRollout(madeToday('7580-97bd-000000000005'), { thread_source: 'subagent' })
     await settle()
     expect(idOf('a')).toBeUndefined()
   })

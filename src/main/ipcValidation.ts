@@ -1,6 +1,7 @@
 // 화면에서 들어온 값은 믿지 않고, 메인에서 한 번 더 모양을 확인한다.
 import type { PtyCreateRequest, Result, WorkspaceCommand } from '../shared/ipc'
 import { TAB_KINDS, type TabKind } from '../shared/workspace'
+import { isAutoAcceptMode } from '../shared/autoAccept'
 import { t } from '../shared/i18n'
 
 const MAX_DIMENSION = 1000
@@ -83,6 +84,8 @@ function pickCommand(input: Fields): WorkspaceCommand | null {
         : null
     case 'startOrchestrator':
       return isId(input.projectId) ? { type: 'startOrchestrator', projectId: input.projectId } : null
+    case 'setAutoAccept':
+      return isId(input.tabId) && isAutoAcceptMode(input.mode) ? { type: 'setAutoAccept', tabId: input.tabId, mode: input.mode } : null
     case 'setActive':
       return isId(input.projectId) && (input.tabId === null || isId(input.tabId))
         ? { type: 'setActive', projectId: input.projectId, tabId: input.tabId }

@@ -801,8 +801,6 @@ textarea:focus-visible,
   gap: 8px;
   cursor: pointer;
   list-style: none;
-  white-space: nowrap;
-  overflow: hidden;
 }
 
 .chat-tool summary::-webkit-details-marker {
@@ -811,6 +809,7 @@ textarea:focus-visible,
 
 .chat-tool__name {
   flex: none;
+  white-space: nowrap;
   color: var(--text-dim);
 }
 
@@ -822,9 +821,10 @@ textarea:focus-visible,
   content: '▾ ';
 }
 
+/* 긴 경로·명령도 자르지 않고 다음 줄로 (요약은 200자까지라 몇 줄을 넘지 않는다) */
 .chat-tool__summary {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: 'Cascadia Mono', Consolas, monospace;
 }
 
@@ -1075,10 +1075,12 @@ textarea:focus-visible,
 
 /* 답한 허락 카드는 한 줄로 접는다 */
 .chat-perm--done { flex-direction: row; align-items: baseline; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-left-width: 1px; background: transparent; color: var(--text-dim); font-size: 12px; opacity: 1; }
-.chat-perm__mark { color: var(--ok); }
+.chat-perm__mark { flex: none; color: var(--ok); }
 .chat-perm--deny .chat-perm__mark { color: var(--danger); }
-.chat-perm__what { overflow: hidden; color: var(--text-faint); white-space: nowrap; text-overflow: ellipsis; }
-.chat-perm--done .chat-perm__result { margin: 0; color: var(--text-dim); }
+/* 무엇을 허락했는지: 짧으면 결과 옆에, 길면 다음 줄로 내려가 끝까지 보인다 (자르지 않는다) */
+.chat-perm__what { min-width: 0; color: var(--text-faint); overflow-wrap: anywhere; }
+.chat-perm__body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 6px; line-height: 1.55; }
+.chat-perm--done .chat-perm__result { flex: none; max-width: 100%; margin: 0; color: var(--text-dim); word-break: keep-all; }
 
 /* 작은 화면: Orchestrator와 목록을 조금 줄인다 */
 @media (max-width: 1400px) {
@@ -1165,6 +1167,31 @@ textarea:focus-visible,
 .modelpick__item-main { color: var(--text-dim); font-size: 12px; }
 .modelpick__item-sub { display: flex; align-items: center; gap: 4px; color: var(--text-faint); font-size: 12px; }
 .modelpick__check { color: var(--accent); }
+.acceptpick { position: relative; flex: none; font-size: 12px; white-space: nowrap; }
+.acceptpick__button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 1px solid var(--border-2); border-radius: var(--radius); background: transparent; color: var(--text-dim); font-size: 12px; }
+.acceptpick__button:hover, .acceptpick__button[aria-expanded='true'] { border-color: var(--accent-line); color: var(--accent); }
+.acceptpick__button--auto { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent-text); }
+/* 아무것도 묻지 않는 상태는 늘 눈에 띄게 */
+.acceptpick__button--all, .acceptpick__button--all:hover { border-color: var(--danger); color: var(--danger); }
+.acceptpick__menu { position: absolute; z-index: 50; bottom: calc(100% + 10px); left: 0; width: 300px; padding: 6px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--panel-raised); box-shadow: 0 10px 30px var(--shadow); white-space: normal; }
+.input-bar .acceptpick__menu { right: 0; left: auto; }
+/* 모델·허락·보내기가 한 줄에 들어가게: AI 이름은 앞의 그림으로, 단추의 글자는 기호로 (읽어 주는 이름은 그대로) */
+.composer__bar :is(.modelpick__name, .modelpick__word) { display: none; }
+.composer__bar .modelpick__change { padding: 0 4px; font-size: 0; }
+.composer__bar .composer__send { gap: 0; font-size: 0; }
+.composer__bar .composer__send span { font-size: 13px; }
+/* 대화 입력칸에서는 단추가 아니라 입력칸 폭에 맞춰 편다 (좁은 패널에서 창 밖으로 나가지 않게) */
+.composer__bar .acceptpick { position: static; }
+.composer__bar .acceptpick__menu { right: 0; width: auto; }
+.acceptpick__item { position: relative; display: block; width: 100%; padding: 7px 28px 7px 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); text-align: left; }
+.acceptpick__item:hover, .acceptpick__item:focus-visible { background: var(--hover); }
+.acceptpick__item--on { background: var(--accent-bg); }
+.acceptpick__item-name { display: block; font-size: 13px; font-weight: 600; }
+.acceptpick__item-name em { margin-left: 6px; color: var(--accent-text); font-size: 11px; font-style: normal; }
+.acceptpick__item-hint { display: block; margin-top: 1px; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+.acceptpick__check { position: absolute; top: 9px; right: 8px; color: var(--accent); }
+.acceptpick__foot { margin-top: 4px; padding: 6px 8px 2px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 12px; }
+.chat-tool__accepted { flex: none; color: var(--text-faint); white-space: nowrap; }
 .modelpick__menu-foot { margin-top: 4px; padding: 6px 8px 2px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 12px; }
 .level { display: inline-flex; gap: 2px; margin-right: 6px; }
 .level i { width: 6px; height: 6px; border-radius: 1px; background: var(--border-2); }
@@ -1179,7 +1206,6 @@ textarea:focus-visible,
 /* 좁은 창(패널 340px): 키 안내는 숨기고 나머지는 그대로 */
 @media (max-width: 1400px) {
   .composer__keys { display: none; }
-  .modelpick__word { display: none; }
 }
 
 /* ---------- 끝난 일 카드 (기본형: 코드 대신 쉬운 말 · 직접 확인 · 다시 묻기) ---------- */
@@ -1217,6 +1243,7 @@ textarea:focus-visible,
 .fileview__spacer { flex: 1; }
 .fileview__btn { flex: none; height: 28px; padding: 0 11px; border: 1px solid var(--border-2); border-radius: 6px; background: transparent; color: var(--text); font-size: 12px; white-space: nowrap; }
 .fileview__btn:hover { border-color: var(--accent); }
+.fileview__btn--icon { display: grid; place-items: center; width: 32px; padding: 0; color: var(--text-dim); }
 .fileview__btn--main { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
 .fileview__body { flex: 1; min-height: 0; overflow: auto; }
 .fileview__note { margin: 10px 16px; color: var(--text-dim); font-size: 12.5px; }

@@ -49,6 +49,28 @@ export const SettingsIcon = (props: IconProps) => (
   </Svg>
 )
 
+/** 찾기 (돋보기) */
+export const SearchIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <circle cx="7" cy="7" r="4" />
+    <path d="m10 10 3.5 3.5" />
+  </Svg>
+)
+
+/** 폴더 */
+export const FolderIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M2 4.5h4l1.5 1.7H14v6.3H2z" />
+  </Svg>
+)
+
+/** 허락 방식 (방패) */
+export const ShieldIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M8 2.5l5 1.8v3.6c0 2.9-2.1 4.8-5 5.8-2.9-1-5-2.9-5-5.8V4.3z" />
+  </Svg>
+)
+
 /** 자주 쓰는 부탁 */
 export const BookmarkIcon = (props: IconProps) => (
   <Svg {...props}>

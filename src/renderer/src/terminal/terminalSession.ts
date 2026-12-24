@@ -623,9 +623,13 @@ export class TerminalSession implements WebglHolder {
   }
 
   /** 아직 시작하지 않은 셸을 시작한다. (이미 시작했으면 아무것도 하지 않는다) */
+  /** 셸을 켠 횟수 (켤 때 정해지는 설정이 지금 도는 셸에 적용됐는지 견주는 데 쓴다) */
+  startCount = 0
+
   async start(): Promise<void> {
     if (this.disposed || this.snapshot.status !== 'idle') return
     const attempt = ++this.startAttempt
+    this.startCount++
     this.setSnapshot('starting')
     try {
       const result = await window.multiterm.pty.create({

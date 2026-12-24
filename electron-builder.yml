@@ -23,6 +23,16 @@ extraResources:
     filter:
       - "*.exe"
       - "*.dll"
+  # 가운데 파일 보기: 한글 문서 엔진과, 글꼴이 들어 있지 않은 pdf를 그릴 때 쓰는 글자표
+  - from: engines/rhwp
+    to: rhwp
+  - from: node_modules/pdfjs-dist
+    to: pdf
+    filter:
+      - cmaps/**
+      - standard_fonts/**
+      - wasm/**
+      - iccs/**
   # 함께 넣은 프로그램의 사용 허가 문서 (whisper.cpp: MIT, OpenBLAS: BSD 3조항)
   - from: licenses
     to: licenses

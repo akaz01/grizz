@@ -43,7 +43,8 @@ export function parseDiff(diff: string, maxRows = MAX_ROWS): ParsedDiff {
   let newNo = 0
   let inHunk = false
   let isTruncated = false
-  for (const line of diff.split(/\r?\n/)) {
+  // 끝의 줄바꿈 뒤는 줄이 아니다. (그대로 두면 없는 빈 줄이 하나 더 보인다)
+  for (const line of diff.replace(/\r?\n$/, '').split(/\r?\n/)) {
     const hunk = HUNK.exec(line)
     if (hunk) {
       inHunk = true
@@ -85,6 +86,28 @@ export function contentRows(content: string, isNew: boolean, maxRows = MAX_ROWS)
     text: displayLine(text)
   }))
   return { rows, added: isNew ? lines.length : 0, removed: 0, isTruncated: lines.length > maxRows }
+}
+
+/** 파일 전체를 바뀐 줄 표시와 함께: 바뀐 부분(diff) 사이를 그대로인 줄로 채운다. */
+export function fullRows(content: string, diff: string, maxRows = MAX_ROWS): ParsedDiff {
+  const lines = content.replace(/\r?\n$/, '').split(/\r?\n/)
+  const { rows: changes, added, removed } = parseDiff(diff, Number.POSITIVE_INFINITY)
+  const rows: DiffRow[] = []
+  let oldNo = 1
+  let newNo = 1
+  const fillWhile = (isBefore: () => boolean): void => {
+    while (newNo <= lines.length && isBefore()) rows.push({ kind: 'ctx', oldNo: oldNo++, newNo, text: displayLine(lines[newNo++ - 1]) })
+  }
+  for (const row of changes) {
+    if (row.kind === 'hunk') continue
+    const { oldNo: oldAt, newNo: newAt } = row
+    fillWhile(() => (oldAt !== null ? oldNo < oldAt : newNo < (newAt ?? 0)))
+    rows.push(row)
+    if (oldAt !== null) oldNo = oldAt + 1
+    if (newAt !== null) newNo = newAt + 1
+  }
+  fillWhile(() => true)
+  return { rows: rows.slice(0, maxRows), added, removed, isTruncated: rows.length > maxRows }
 }
 
 /** 셸 탭에 그대로 넣어도 명령으로 읽히지 않는 이름: 글자·숫자·. _ - / 만 */

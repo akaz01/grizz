@@ -1,6 +1,8 @@
 // 대화 사이에 AI가 한 일(파일 읽기·명령 실행 …): 하나면 한 줄, 잇달아 여럿이면 "한 일 N개" 한 줄로 접는다.
 import { memo } from 'react'
 import type { ToolGroup, ToolItem } from '../state/chatEntries'
+import { inProject } from '../state/permissionText'
+import { activeProjectOf, useWorkspace } from '../state/workspaceStore'
 import { t, type TextKey } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
 
@@ -26,11 +28,13 @@ export const toolLabel = (name: string): string => (Object.hasOwn(TOOL_LABEL, na
 
 export const ToolLine = memo(function ToolLine({ item }: { item: ToolItem }) {
   useLanguage()
+  const projectPath = useWorkspace((state) => activeProjectOf(state.workspace)?.path)
   return (
     <details className={`chat-tool${item.result?.isError ? ' chat-tool--error' : ''}`}>
       <summary>
         <span className="chat-tool__name">{toolLabel(item.name)}</span>
-        <span className="chat-tool__summary">{item.summary}</span>
+        <span className="chat-tool__summary">{projectPath ? inProject(item.summary, projectPath) : item.summary}</span>
+        {item.isAccepted && <span className="chat-tool__accepted">✓ {t('자동으로 수락')}</span>}
         {!item.result && <span className="chat-tool__wait">…</span>}
       </summary>
       {item.result?.preview && <pre className="chat-tool__result">{item.result.preview}</pre>}

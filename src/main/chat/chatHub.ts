@@ -3,9 +3,10 @@ import { spawn as spawnProcess, execFile } from 'node:child_process'
 import type { ChatDecision, ChatEvent, ChatEventMessage, ChatHistory, ChatModel, ChatResult } from '../../shared/chat'
 import type { Result } from '../../shared/ipc'
 import type { Project, TerminalTab, WorkspaceState } from '../../shared/workspace'
-import { setChatSession } from '../workspace/workspaceModel'
+import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
 import { ClaudeChat, looksLikeMissingSession, type ChatChild } from './claudeChat'
+import { acceptsTool } from '../orchestration/acceptRules'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
 import { t } from '../../shared/i18n'
 
@@ -190,6 +191,8 @@ export class ChatHub {
       spawn: () => spawnChild(claude.file, args, { cwd, env }),
       onEvent: (event) => this.handle(tabId, chat, event),
       autoAllow: isAutoAllowedShellCall,
+      // 물을 때마다 지금 고른 값을 본다. (대화 중에 바꾸면 다음 요청부터 바로 적용된다)
+      autoAccept: (toolName, input) => acceptsTool(autoAcceptOf(this.deps.store.get(), tabId), toolName, input, cwd),
       allowedSessionModes: ORCHESTRATOR_SESSION_MODES
     })
     entry.chat = chat
@@ -244,6 +247,11 @@ export class ChatHub {
     if (!chat?.isRunning) return { ok: false, error: t('지휘자가 꺼져 있어요. 다시 켜 주세요.') }
     this.deps.onHeld?.(tabId, false)
     return chat.send(text)
+  }
+
+  /** 확인 막대의 질문을 자동으로 수락했다고 대화에 한 줄 남긴다. (터미널로 보고 있으면 남길 대화가 없다) */
+  noteAutoAccepted(tabId: string, summary: string): void {
+    if (this.isRunning(tabId)) this.record(tabId, { type: 'auto-accepted', summary })
   }
 
   /** 일꾼 소식이 있다고 쉬고 있는 지휘자를 깨운다. (꺼져 있으면 켜지 않는다) */

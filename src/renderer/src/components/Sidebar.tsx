@@ -10,12 +10,13 @@ import { forgetClosed, noteState } from '../state/sessionClock'
 import { pickRun, type SessionEntry } from '../state/sidebarModel'
 import { useAiContext } from '../state/statusHooks'
 import { tabStateOf } from '../state/tabState'
-import { useUi } from '../state/uiStore'
+import { useUi, type SidebarView } from '../state/uiStore'
 import { useTabStates } from '../state/useTabStates'
-import { useWorkspace } from '../state/workspaceStore'
+import { activeProjectOf, useWorkspace } from '../state/workspaceStore'
 import { existingGlobalShell, reopenGlobalShell } from '../terminal/sessionRegistry'
 import { useSessionSnapshot } from '../terminal/useSessionSnapshot'
-import { PanelIcon, PlusIcon, SettingsIcon } from './icons'
+import { FileTree } from './FileTree'
+import { FolderIcon, PanelIcon, PlusIcon, SettingsIcon, TerminalIcon } from './icons'
 import { PcStatus } from './PcStatus'
 import { ProjectItem } from './ProjectItem'
 import { ProjectRail } from './SidebarParts'
@@ -64,12 +65,17 @@ interface ProjectListProps {
   onOpenSettings: () => void
 }
 
-/** 펼친 모습: 이름 · 프로젝트마다 터미널 줄 · PowerShell과 폴더 추가 · 곰돌이와 설정 */
+/** 펼친 모습: 이름 · [터미널 | 파일] · 프로젝트마다 터미널 줄(또는 보는 프로젝트의 파일) · PowerShell과 폴더 추가 · 곰돌이와 설정 */
 function ProjectList({ entries, onToggle, onOpenSettings }: ProjectListProps) {
   useLanguage()
   const pickFolder = useWorkspace((state) => state.pickFolder)
   const hasProjects = useWorkspace((state) => (state.workspace?.projects.length ?? 0) > 0)
-  const context = useAiContext(entries.filter(({ tab, state }) => tab.agentSessionId && state !== 'off' && state !== 'stopped').length)
+  const project = useWorkspace((state) => activeProjectOf(state.workspace))
+  const sidebarView = useUi((state) => state.sidebarView)
+  const isFiles = sidebarView === 'files' && project !== null && project !== undefined
+  const aiTabs = entries.filter(({ tab, state }) => tab.agentSessionId && state !== 'off' && state !== 'stopped').length
+  // [파일]을 보는 동안에는 보이지 않는 고리의 양을 묻지 않는다.
+  const context = useAiContext(isFiles ? 0 : aiTabs)
 
   return (
     <aside className="sidebar" aria-label={t('프로젝트 목록')}>
@@ -79,11 +85,20 @@ function ProjectList({ entries, onToggle, onOpenSettings }: ProjectListProps) {
           <PanelIcon side="left" />
         </button>
       </div>
-      <Projects entries={entries} context={context} />
+      {hasProjects && <ViewTabs view={isFiles ? 'files' : 'terminals'} asks={entries.filter((entry) => entry.state === 'ask').length} />}
+      {isFiles ? (
+        <FileTree
+          key={project.id}
+          project={project}
+          refreshKey={entries.filter((entry) => entry.tab.projectId === project.id).map((entry) => entry.state).join()}
+        />
+      ) : (
+        <Projects entries={entries} context={context} />
+      )}
       <div className="sidebar__tools">
-        <GlobalShellRow />
+        {!isFiles && <GlobalShellRow />}
         {/* 처음 켰을 때(프로젝트 없음) 폴더 추가는 가운데 환영 화면 한 곳에만 */}
-        {hasProjects && (
+        {hasProjects && !isFiles && (
           <button type="button" className="session__open" title={t('폴더를 창에 끌어다 놓아도 돼요')} onClick={() => void pickFolder()}>
             <PlusIcon size={12} />
             <span className="session__name">{t('폴더 추가')}</span>
@@ -98,6 +113,29 @@ function ProjectList({ entries, onToggle, onOpenSettings }: ProjectListProps) {
         </button>
       </div>
     </aside>
+  )
+}
+
+/** [터미널 | 파일]. 파일을 보는 동안에도 허락을 기다리는 터미널이 있으면 그 수를 보인다. */
+function ViewTabs({ view, asks }: { view: SidebarView; asks: number }) {
+  useLanguage()
+  const setView = useUi((state) => state.setSidebarView)
+  return (
+    <div className="sideview" role="group" aria-label={t('왼쪽 목록에서 볼 것')}>
+      <button type="button" className="sideview__btn" aria-pressed={view === 'terminals'} onClick={() => setView('terminals')}>
+        <TerminalIcon size={14} />
+        {t('터미널')}
+        {view === 'files' && asks > 0 && (
+          <span className="badge badge--approval" aria-label={t('허락 필요 {0}개', asks)}>
+            {asks}
+          </span>
+        )}
+      </button>
+      <button type="button" className="sideview__btn" aria-pressed={view === 'files'} title={t('이 프로젝트의 파일 보기 (Ctrl+Shift+E)')} onClick={() => setView('files')}>
+        <FolderIcon size={14} />
+        {t('파일')}
+      </button>
+    </div>
   )
 }
 

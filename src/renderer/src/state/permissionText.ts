@@ -1,5 +1,6 @@
 // 허락 요청을 쉬운 말로: "무엇을 해도 될까요?" 한 문장과 위험 정도. (화면과 무관한 계산)
 import { t, type TextKey } from '../../../shared/i18n'
+import { toProjectRelative } from './fileViewModel'
 
 export type PermissionRisk = 'read' | 'change' | 'run' | 'other'
 
@@ -28,6 +29,11 @@ const DELEGATE = new Set(['Task', 'Agent'])
 
 function make(question: string, risk: PermissionRisk, showsSummary: boolean): PermissionText {
   return { question, risk, riskLabel: t(RISK_LABEL[risk]), showsSummary }
+}
+
+/** 프로젝트 안의 파일이면 앞의 긴 폴더 경로를 뺀다. (밖의 파일은 어디인지 알 수 있게 전체 경로 그대로) */
+export function inProject(summary: string, projectPath: string): string {
+  return /^[A-Za-z]:[\\/]/.test(summary) ? (toProjectRelative(projectPath, summary) ?? summary) : summary
 }
 
 export function permissionText(toolName: string, summary: string): PermissionText {

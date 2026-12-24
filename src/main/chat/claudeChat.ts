@@ -38,6 +38,8 @@ export interface ClaudeChatOptions {
    * 바로 허락할 때도 입력은 바꾸지 않고, "이번 대화 동안 허락" 같은 규칙도 남기지 않는다. 없으면 늘 사용자에게 묻는다.
    */
   autoAllow?(toolName: string, input: unknown): boolean
+  /** 사용자가 고른 자동 수락에 드는 요청인지. autoAllow와 달리 대화에 한 줄 남긴다. 없으면 자동으로 수락하지 않는다. */
+  autoAccept?(toolName: string, input: unknown): boolean
   /** "이번 대화 동안 허락"으로 바꿀 수 있는 권한 모드. 없으면 Claude가 제안한 모드를 그대로 둔다. */
   allowedSessionModes?: readonly string[]
 }
@@ -203,6 +205,11 @@ export class ClaudeChat {
       case 'permission': {
         if (this.options.autoAllow?.(parsed.toolName, parsed.input)) {
           this.write(allowLine(parsed.requestId, parsed.input))
+          return
+        }
+        if (this.options.autoAccept?.(parsed.toolName, parsed.input)) {
+          this.write(allowLine(parsed.requestId, parsed.input))
+          this.options.onEvent({ type: 'auto-accepted', summary: describeTool(parsed.toolName, parsed.input).summary })
           return
         }
         // "이번 대화 동안 허락"은 이 대화에만 적용한다. (사용자 설정 파일에 영구히 저장되지 않게)

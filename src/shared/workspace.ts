@@ -1,4 +1,5 @@
 // 프로젝트(폴더)와 터미널 탭의 구조. 메인이 저장·관리하고 화면은 보여 주기만 한다.
+import type { AutoAcceptMode } from './autoAccept'
 import { AGENT_KINDS, type AgentKind } from './settings'
 
 /** 탭 종류: 일반 셸, 또는 AI (Claude Code · Codex · agy(Gemini)) */
@@ -33,6 +34,8 @@ export interface TerminalTab {
   workdir?: string
   /** 지휘 채팅의 Claude 대화 번호 (다시 켜거나 터미널 보기로 바꿔도 같은 대화를 이어 간다) */
   chatSessionId?: string
+  /** 지휘자 탭만: 사용자가 고른 자동 수락 (없으면 매번 묻는다) */
+  autoAccept?: Exclude<AutoAcceptMode, 'ask'>
   /** 보통 AI 탭의 대화 번호 (앱을 다시 켜거나 탭을 다시 시작해도 하던 대화를 이어 간다) */
   agentSessionId?: string
   /** 터미널에서 사용자가 직접 켠 AI를 앱이 알아본 탭 (AI가 끝나면 다시 보통 터미널이 된다) */
