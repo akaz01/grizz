@@ -24,6 +24,9 @@ describe('isPlainCommand', () => {
     expect(answers('npm test 2>/dev/null')).toEqual([false, true, false])
     expect(answers('echo hi > \\dev\\null')).toEqual([false, false, false])
     expect(answers('echo hi > /DEV/NULL')).toEqual([false, true, false])
+    // PowerShell에서만 다르게 읽히는 것
+    expect(answers(`grep 'a"b' src/a.ts`)).toEqual([false, true, false])
+    expect(answers('git diff | cat')).toEqual([false, true, false])
     expect(answers('git branch ; ls main')).toEqual([true, true, false])
   })
 
@@ -31,6 +34,15 @@ describe('isPlainCommand', () => {
     for (const safe of SAFE_COMMANDS) {
       for (const joint of [' ; ', ' && ', ' || ', ' | ', '\n', ' & ']) expect(isPlainCommand(`${safe}${joint}rm -rf src`), `${safe}${joint}`).toBe(false)
     }
+  })
+
+  it('Git Bash가 적는 /c/ 모양의 프로젝트 경로도 알아본다', () => {
+    const project = 'C:\\work\\shop'
+    expect(isPlainCommand('cd /c/work/shop && npm test', project)).toBe(true)
+    expect(isPlainCommand('cat /c/work/shop/src/a.ts', project)).toBe(true)
+    expect(isPlainCommand('cat /c/work/shop2/a.ts', project)).toBe(false)
+    expect(isPlainCommand('cat /c/work/shop/../a.ts', project)).toBe(false)
+    expect(isPlainCommand('cat /c/work/shop/src/a.ts', project, 'powershell')).toBe(false)
   })
 
   it('대소문자를 바꿔 써도 묻는다', () => {
@@ -73,8 +85,14 @@ describe('정규식 원문', () => {
     for (const command of SAFE_COMMANDS) {
       const start = performance.now()
       for (const joint of ['; ', ' | ', '\n']) isPlainCommand(`${`${command}${joint}`.repeat(Math.floor((MAX_AUTO_COMMAND_LENGTH - 2) / (command.length + joint.length)))}!<`)
+      // 마지막 인자 하나를 되풀이한 것도 (echo "=" "=" "=" …)
+      const last = / \S+$/.exec(command)?.[0] ?? ''
+      if (last) isPlainCommand(`${command}${last.repeat(Math.floor((MAX_AUTO_COMMAND_LENGTH - command.length - 2) / last.length))}!<`)
       expect(performance.now() - start, command).toBeLessThan(100)
     }
+    const start = performance.now()
+    for (const word of ['"="', '"==="', '"---"', '"-"', 'a', '"a"', "'a'"]) isPlainCommand(`echo ${`${word} `.repeat(100)}!<`)
+    expect(performance.now() - start).toBeLessThan(100)
   })
 
   it('긴 명령도 바로 판단한다 (되짚느라 멈추지 않는다)', () => {

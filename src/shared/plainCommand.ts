@@ -65,20 +65,31 @@ function piecesOf(knowsShell: boolean): Pieces {
   const wrap = (body: string): string => `(?:"${body}"${knowsShell ? String.raw`|\x27${body}\x27` : ''})`
   // 셸이 바꾸는 글자($ ` %), 따옴표, cmd로 넘어가면 명령을 잇는 글자(& < >)는 없다. 역슬래시는 뒤에 보통 글자가 올 때만.
   const plain = String.raw` !#()*+,./0-9:;=?@A-Z\[\]_a-z{}~${HANGUL}`
-  const search = String.raw`${plain}|^`
+  // 찾을 글은 grep·git·rg 같은 exe에만 가므로 cmd가 특별하게 보는 글자(& < > |)도 글일 뿐이다. 화살표·체크 같은 기호도 받는다
+  const search = String.raw`${plain}|^&<>\u00B7\u00D7\u2026\u2190-\u2193\u2713-\u2718`
+  const LINES = '[0-9]+(?:,[0-9]+)?p'
+  const quotedSearch = (other: string): string => String.raw`(?:[${search}${other}]|\x5C[${search}-])(?:[${search}${other}-]|\x5C[${search}-])*`
   return [
     [GIT, String.raw`git(?:\.exe)?(?:${SP}--no-pager)?(?:${SP}-C${SP}(?:${FILE}|${HERE}))?${SP}`],
     [SCRIPT, `${SCRIPT_PART}(?:[:_-]${SCRIPT_PART})*`],
     [REPORTER, '--reporter=(?:dot|line|list|verbose|default|basic|spec|min|tap)'],
+    // 줄 번호로 고르기: sed -n 1,20p
+    ['%X%', `(?:${LINES}|${wrap(`${LINES}(?:;${LINES})*`)})`],
+    // git에서 뺄 파일: ":!package-lock.json"
+    ['%Z%', wrap(`:!(?:${WORD}/)*${WORD}`)],
+    // 앞의 글을 그대로 넘기기. PowerShell의 cat은 다른 명령이라 셸을 알 때만 받는다 (PowerShell은 쓰는 쪽에서 막는다)
+    ['%Y%', knowsShell ? `|cat(?:${SP}-[nA])?` : ''],
     [GREP_FLAGS, `(?:${SP}(?:-[hilnowvx]{1,5}|${CONTEXT}))*`],
     [SEARCH, `(?:${SP}-[hilnowvx]{0,4}e)?${SP}${PATTERN}`],
     [HERE, `(?:\\./?|${wrap(String.raw`\./?`)})`],
     [NPX, `(?:(?:npx|bunx)${EXE}${SP}|pnpm${EXE}${SP}exec${SP})?`],
+    // 커밋 글: git은 exe라 큰따옴표 안의 작은따옴표도 글일 뿐이다
+    ['%M%', `(?:"[${plain}\\x27][${plain}\\x27-]*"${knowsShell ? String.raw`|\x27[${plain}][${plain}-]*\x27` : ''})`],
     [TEXT, wrap(`[${plain}][${plain}-]*`)],
-    [PATTERN, `(?:${wrap(String.raw`(?:[${search}]|\x5C[${search}-])(?:[${search}-]|\x5C[${search}-])*`)}|${WORD})`],
+    [PATTERN, `(?:"${quotedSearch(String.raw`\x27`)}"${knowsShell ? String.raw`|\x27${quotedSearch(String.raw`"$%\x60`)}\x27` : ''}|${WORD})`],
     [GLOB, `(?:%B%|${wrap('%B%')})`],
     ['%B%', String.raw`(?:\./)?(?:(?:${WORD}|\*\*?)/)*(?:${WORD})?\*\.(?:${TEXT_EXTENSION})`],
-    [FILE, String.raw`(?:(?:\./)?(?:%H%|${WORD})(?:/${WORD})*/?|${wrap(String.raw`(?:\./)?(?:%H%|%S%)(?:/%S%)*/?`)})`],
+    [FILE, String.raw`(?:(?:\./)?(?:%H%|${WORD})(?:/@?${WORD})*/?|${wrap(String.raw`(?:\./)?(?:%H%|%S%)(?:/%S%)*/?`)})`],
     [EXE, String.raw`(?:\.(?:exe|cmd))?`],
     // 점으로 시작하지만 봐도 되는 것
     ['%H%', String.raw`\.(?:gitignore|gitattributes|editorconfig|github|multiterm/runs)`],
@@ -96,6 +107,11 @@ const expand = (template: string, pieces: Pieces): string => pieces.reduce((text
 const COUNT_FLAG = `--(?:workers|retries|bail|maxfail|max-warnings|testTimeout|test-timeout)(?:=| +)${NUMBER}`
 const NAMED_TEST = (flag: string): string => `${flag}${SP}(?:${TEXT}|${WORD})`
 
+/** 프로젝트 안의 스크립트 파일 하나 */
+const scriptFile = (extension: string): string => String.raw`(?:\./)?(?:${WORD}/)*${WORD}\.(?:${extension})`
+/** 스크립트 스스로가 받는 인자 */
+const OWN_ARGS = args(FILE, `--[a-z][a-z-]*(?:=${WORD})?`)
+
 /** JavaScript 시험·검사 도구와 각각의 옵션 */
 const JS_TOOLS: readonly string[] = [
   `vitest${args(FILE, REPORTER, COUNT_FLAG, '--(?:run|coverage|silent|passWithNoTests|changed|no-color|watch=false)', NAMED_TEST('-t'))}`,
@@ -107,6 +123,7 @@ const JS_TOOLS: readonly string[] = [
   `(?:eslint|oxlint|stylelint)${args(FILE, GLOB, HERE, COUNT_FLAG, '--(?:fix|quiet|cache|deny-warnings|no-color)')}`,
   `prettier${args(FILE, GLOB, HERE, '--(?:check|write|no-color)', '-[cw]')}`,
   `biome${SP}(?:check|lint|format)${args(FILE, HERE, '--(?:write|fix)')}`,
+  `(?:tsx|ts-node)${SP}${scriptFile('js|mjs|cjs|tsx?|mts')}${OWN_ARGS}`,
   `turbo${SP}run${some(SCRIPT)}`,
   `nx${SP}(?:test|build|lint|typecheck)${SP}${WORD}`
 ]
@@ -116,11 +133,13 @@ const PYTHON_TOOLS: readonly string[] = [
   `(?:mypy|flake8|black|isort|ruff${SP}(?:check|format))${args(FILE, HERE, '--(?:check|diff|fix|strict|quiet)')}`
 ]
 
+const RUN_FLAGS = args('--silent', '-s', '--if-present')
 const JVM_GOAL = '(?:test|build|check|compile|verify|package|assemble|classes|testClasses)'
 const JVM_FLAG = '-q|--(?:quiet|info|stacktrace|offline|no-daemon|version)|-DskipTests'
 
 const TOOLS: readonly string[] = [
-  `(?:npm|pnpm|yarn|bun)${EXE}${SP}(?:test|t|start|build|lint|typecheck|(?:run|run-script)(?:${SP}(?:--silent|-s|--if-present))*${SP}${SCRIPT})(?:${SP}--)?${args(FILE, REPORTER, COUNT_FLAG, '--(?:silent|if-present|run|coverage|verbose|fix|runInBand|ci|headed|watch=false|no-color|workspaces)')}`,
+  // npm run은 package.json에 적힌 이름만 실행한다. 다른 도구의 run은 없는 이름이면 컴퓨터의 아무 프로그램이나 실행하므로(bun run rm) 아는 이름만
+  `(?:(?:npm|pnpm|yarn|bun)${EXE}${SP}(?:test|t|start|build|lint|typecheck)|npm${EXE}${SP}(?:run|run-script)${RUN_FLAGS}${SP}[A-Za-z0-9][A-Za-z0-9_:.-]*|(?:pnpm|yarn|bun)${EXE}${SP}run${RUN_FLAGS}${SP}${SCRIPT})(?:${SP}--)?${args(FILE, REPORTER, COUNT_FLAG, '--(?:silent|if-present|run|coverage|verbose|fix|runInBand|ci|headed|watch=false|no-color|workspaces)')}`,
   `(?:npm|pnpm|yarn)${EXE}${SP}(?:ls|list|outdated)${args(WORD, `--(?:all|json|depth=${NUMBER})`)}`,
   ...JS_TOOLS.map((tool) => `${NPX}(?:${tool})`),
   `cargo${EXE}${SP}(?:build|test|check|clippy|fmt|bench|doc)${args(FILE, '--(?:release|all|workspace|all-targets|all-features|quiet|verbose|lib|bins|tests|no-run|check)', `-p${SP}${WORD}`)}(?:${SP}--${args(WORD, `--(?:nocapture|test-threads=${NUMBER}|check)`)})?`,
@@ -131,7 +150,9 @@ const TOOLS: readonly string[] = [
   String.raw`(?:\./)?gradlew?(?:\.bat)?${some(`:?(?:[A-Za-z0-9_-]+:)*${JVM_GOAL}`, JVM_FLAG)}`,
   `make${EXE}${some('all|build|test|check|lint|format', '-j[0-9]*')}`,
   ...PYTHON_TOOLS.map((tool) => `(?:(?:python3?|py)${EXE}${SP}-m${SP})?(?:${tool})`),
-  `node${EXE}${SP}--check${SP}${FILE}`,
+  `node${EXE}(?:${SP}--check)?${SP}${scriptFile('js|mjs|cjs|ts|mts')}${OWN_ARGS}`,
+  `(?:python3?|py)${EXE}${SP}${scriptFile('py')}${OWN_ARGS}`,
+  `cargo${EXE}${SP}run(?:${SP}--release)?|dotnet${EXE}${SP}run`,
   `(?:node|npm|npx|pnpm|yarn|bun|git|python3?|py|cargo|dotnet|java)${EXE}${SP}--version`
 ]
 
@@ -141,16 +162,16 @@ const TOOLS: readonly string[] = [
 const GIT_REF = String.raw`${WORD}(?:~[0-9]*|\^+)(?:\.\.\.?${WORD})?`
 /** HEAD:src/a.ts */
 const GIT_OLD_FILE = String.raw`HEAD(?:~[0-9]*|\^+)?:${FILE}`
-const GIT_FLAG = `(?:--|-(?:${NUMBER}|[abnpsuwz]|sb|uno)|--(?:${[
+const GIT_FLAG = `(?:--|-(?:${NUMBER}|[abnpsuwz]|sb|uno|U${NUMBER})|--(?:${[
   ...['stat', 'shortstat', 'numstat', 'oneline', 'short', 'branch', 'porcelain', 'name-only', 'name-status', 'cached', 'staged', 'graph', 'all', 'decorate', 'no-color', 'merges', 'no-merges'],
   ...['abbrev-ref', 'show-toplevel', 'verify', 'tags', 'others', 'modified', 'exclude-standard', 'follow', 'reverse', 'first-parent', 'patch', 'no-patch', 'word-diff', 'since', 'until', 'author'],
-  ...['max-count', 'untracked-files']
-].join('|')})(?:=${WORD})?)`
+  ...['max-count', 'untracked-files', 'ignore-all-space', 'ignore-space-change', 'ignore-cr-at-eol', 'ignore-blank-lines', 'no-renames', 'summary', 'date', 'left-right']
+].join('|')})(?:=${WORD})?|--(?:format|pretty)=(?:%[A-Za-z0-9%:,._|-]+|"%[A-Za-z0-9% :,._|()<>/-]+"))`
 
 const GIT_FORMS: readonly string[] = [
-  `${GIT}(?:status|diff|log|show|rev-parse|ls-files|blame|shortlog|describe)${args(GIT_FLAG, GIT_REF, GIT_OLD_FILE, HERE, FILE, GLOB)}`,
+  `${GIT}(?:status|diff|log|show|rev-parse|ls-files|blame|shortlog|describe)${args(GIT_FLAG, GIT_REF, GIT_OLD_FILE, HERE, FILE, GLOB, '%Z%')}`,
   `${GIT}add${some('-A', '-u', '--all', HERE, FILE, GLOB)}`,
-  `${GIT}commit${args('-a', '--all', '-q', '--quiet')}(?:${SP}-a?m${SP}${TEXT})+`,
+  `${GIT}commit${args('-a', '--all', '-q', '--quiet')}(?:${SP}-a?m${SP}%M%)+`,
   `${GIT}branch${args('--show-current', '--list', '--all', '-a', '-r', '-vv?')}`,
   `${GIT}(?:remote${SP}-v|(?:stash|worktree)${SP}list|tag)`,
   // o는 받지 않는다: git grep -O<이름>은 그 이름의 프로그램을 실행한다
@@ -161,20 +182,26 @@ const GIT_FORMS: readonly string[] = [
 // ---------- 읽기 ----------
 
 /** 폴더째 찾기: r이 꼭 들어 있다 (다른 옵션과 겹치지 않는다) */
-const GREP_DEEP = `[ef]?grep${SP}-[hilnowvx]*r[hilnorwvx]*`
-const INCLUDES = `(?:${SP}--include=${GLOB})+`
+const GREP_DEEP = `[ef]?grep${GREP_FLAGS}${SP}-[hilnowvx]*r[hilnorwvx]*`
+const INCLUDE = `--include=${GLOB}`
+const INCLUDES = some(INCLUDE)
+/** 찾을 글 뒤에 오는 옵션. 여기서는 값이 밀려도 프로젝트 안의 파일 이름이 될 뿐이다 */
+const LATE_FLAG = `-(?:[hilnowvxr]{1,5}|[ABC] ?${NUMBER})`
 
-/** 파일은 이름을 적은 것만 읽는다. 폴더째 찾기는 확장자를 적었거나, 숨김·무시 파일을 스스로 빼는 도구(rg, git grep)일 때만 */
+/** 폴더째 찾기는 폴더를 적었거나 확장자를 적었을 때만 (프로젝트 전체를 찾으면 .env 같은 비밀도 나온다) */
 const TEXT_READS: readonly string[] = [
   `(?:cat|type|gc|Get-Content)${some(FILE, GLOB, '-n', '-Raw', `-(?:Tail|TotalCount)${SP}${NUMBER}`, `-Encoding${SP}utf-?8`)}`,
-  `(?:head|tail)${args(FILE, `-n ?${NUMBER}`, `-${NUMBER}`)}`,
+  `(?:head|tail)${args(FILE, `-[nc] ?[+]?${NUMBER}`, `-${NUMBER}`)}`,
+  // sed는 줄을 골라 보여 주는 모양만 (w·e 명령은 파일에 쓰거나 실행한다)
+  `sed${SP}-n${SP}%X%${some(FILE)}`,
   `wc${args('-[lwc]', FILE, GLOB)}`,
-  `[ef]?grep${GREP_FLAGS}${SEARCH}${some(FILE, GLOB)}`,
-  `${GREP_DEEP}(?:${GREP_FLAGS}(?:${INCLUDES}${SEARCH}${some(FILE, HERE)}|${SEARCH}${some(FILE, HERE)}${INCLUDES})|e${SP}${PATTERN}${some(FILE, HERE)}${INCLUDES})`,
+  // 파일이나 폴더가 꼭 하나는 있어야 한다: 없이 -r 만 있으면 프로젝트 전체를 찾는다
+  `[ef]?grep${GREP_FLAGS}${SEARCH}${args(LATE_FLAG)}${SP}(?:${FILE}|${GLOB})${args(FILE, GLOB, LATE_FLAG)}`,
+  `${GREP_DEEP}(?:${GREP_FLAGS}(?:${INCLUDES}${SEARCH}${some(FILE, HERE)}|${SEARCH}(?:${some(FILE, GLOB)}${args(INCLUDE, LATE_FLAG)}|(?:${SP}${HERE})${some(INCLUDE)}))|e${SP}${PATTERN}(?:${some(FILE, GLOB)}${args(INCLUDE, LATE_FLAG)}|(?:${SP}${HERE})${some(INCLUDE)}))`,
   `rg${args('-[hilnowvx]{1,5}', CONTEXT, `-g${SP}${GLOB}`, `-t${SP}${WORD}`)}${SEARCH}${args(FILE, HERE, `-g${SP}${GLOB}`)}`,
   `(?:sls|Select-String)${SP}(?:-Pattern${SP})?${PATTERN}(?:${SP}-SimpleMatch)?${SP}(?:-Path${SP})?(?:${FILE}|${GLOB})`,
   `(?:sls|Select-String)${SP}-Path${SP}(?:${FILE}|${GLOB})${SP}-Pattern${SP}${PATTERN}(?:${SP}-SimpleMatch)?`,
-  `(?:echo|Write-Output|Write-Host)${args(TEXT, WORD)}`
+  `(?:echo|Write-Output|Write-Host)${args(TEXT, WORD, '"-[=-]*"')}`
 ]
 /** 이름만 늘어놓는 것 */
 const LISTINGS: readonly string[] = [
@@ -194,7 +221,8 @@ const SINGLES: readonly string[] = [
 // ---------- `|` 뒤에 올 수 있는 것: 받은 글을 추리기만 한다 (파일 이름을 받지 않는다) ----------
 
 const COMMON_FILTERS: readonly string[] = [
-  `(?:head|tail)(?:${SP}-n ?${NUMBER}|${SP}-${NUMBER})?`,
+  `(?:head|tail)(?:${SP}-[nc] ?[+]?${NUMBER}|${SP}-${NUMBER})?`,
+  `cut${SP}-c[0-9,-]+|sed${SP}-n${SP}%X%`,
   `wc(?:${SP}-[lwc])?`,
   `sort(?:${SP}-[nru]{1,3})?`,
   `uniq(?:${SP}-c)?`,
@@ -203,13 +231,13 @@ const COMMON_FILTERS: readonly string[] = [
   `Measure-Object(?:${SP}-Line)?`
 ]
 /** 파일 목록 뒤의 Select-String은 그 파일들의 속을 읽으므로, 글 뒤에서만 받는다 */
-const TEXT_FILTERS: readonly string[] = [...COMMON_FILTERS, `(?:sls|Select-String)${SP}(?:-Pattern${SP})?${PATTERN}(?:${SP}-SimpleMatch)?`, 'Out-String']
+const TEXT_FILTERS: readonly string[] = [...COMMON_FILTERS, `(?:sls|Select-String)${SP}(?:-Pattern${SP})?${PATTERN}(?:${SP}-SimpleMatch)?`, 'Out-String%Y%']
 
 const piped = (commands: readonly string[], filters: readonly string[]): string => String.raw`${oneOf(commands)}%D%(?: *\| *${oneOf(filters)})*`
 const ONE = oneOf([piped([...TOOLS, ...GIT_FORMS, ...TEXT_READS], TEXT_FILTERS), piped(LISTINGS, COMMON_FILTERS), `${oneOf(SINGLES)}%D%`])
 
 /** 받을 수 있는 명령들로만 된 줄의 원문, 펼치기 전 (전체가 맞아야 한다. 앞뒤 고정은 쓰는 쪽에서 붙인다) */
-export const KNOWN_COMMAND_TEMPLATE = String.raw` *%C%(?:%J%%C%)*[ \r\n]*`
+export const KNOWN_COMMAND_TEMPLATE = String.raw` *%C%(?:%J%%C%)*(?: *;)?[ \r\n]*`
 export const KNOWN_COMMAND_PIECES: Pieces = [['%C%', ONE], ...piecesOf(true)]
 export const KNOWN_COMMAND_BODY = expand(KNOWN_COMMAND_TEMPLATE, KNOWN_COMMAND_PIECES)
 /** 어느 셸이 읽을지 모를 때 (agy) */
@@ -226,5 +254,10 @@ const DATA_EXTENSION = 'json|ya?ml|toml|ini|txt|conf|cfg|properties|xml|csv'
 const SECRET_KEY_NAME = 'id_(?:rsa|dsa|ecdsa|ed25519)'
 /** 이름에 비밀이 드러나는 파일 (이름 전체) */
 export const SECRET_NAME_BODY = String.raw`\.env.*|.*\.(?:${SECRET_EXTENSION})|.*${SECRET_WORD}.*\.(?:${DATA_EXTENSION})|${SECRET_KEY_NAME}|(?:secret|credential)s?`
-/** 모양은 맞지만 묻는 명령: 그런 파일을 가리키는 것, 시험 도구의 init(새 파일을 만들며 덮어쓴다) */
-export const SECRET_READ_BODY = String.raw`(?:\.(?:${SECRET_EXTENSION})(?:$|[^A-Za-z0-9])|${SECRET_WORD}[^"\x27/;|&\r\n]*\.(?:${DATA_EXTENSION})(?:$|[^A-Za-z0-9])|${SECRET_KEY_NAME}|(?:^|[ "\x27/:])(?:secret|credential)s?(?:$|[ "\x27/;|&\r\n])|(?:vitest|mocha)[^;|&\r\n]*[ "\x27]init(?:$|[ "\x27;|&\r\n]))`
+/** 이름만으로도 되돌리기 어렵거나 밖에 닿는 스크립트 파일 */
+const RISKY_FILE =
+  'deploy|publish|release|upload|migrat|seed|drop|destroy|reset|purge|wipe|delete|remove|install|rollback|teardown|nuke|truncate|flush|production|vercel|netlify|firebase|wrangler|node_modules|prod(?:$|[^u])|[ _-](?:rm|develop)(?:$|[^A-Za-z0-9])'
+/** npm run 의 이름은 짧고 뜻이 넓어 더 많이 묻는다. env는 스크립트가 없어도 환경 변수(토큰)를 모두 보여 준다 */
+const RISKY_NAME = `${RISKY_FILE}|push|submit|clean|send|sync|ship|eject|rimraf|[ :_-]rm(?:$|[^A-Za-z0-9])| env(?:$|[ ;|&\\r\\n])`
+/** 모양은 맞지만 묻는 명령: 비밀 파일을 가리키는 것, 위험한 이름의 스크립트, 시험 도구의 init(새 파일을 만들며 덮어쓴다) */
+export const SECRET_READ_BODY = String.raw`(?:\.(?:${SECRET_EXTENSION})(?:$|[^A-Za-z0-9])|${SECRET_WORD}[^"\x27/;|&\r\n]*\.(?:${DATA_EXTENSION})(?:$|[^A-Za-z0-9])|${SECRET_KEY_NAME}|(?:^|[ "\x27/:])(?:secret|credential)s?(?:$|[ "\x27/;|&\r\n])|(?:^|[ ;&|\r\n])(?:run|run-script) [^;|&\r\n]*(?:${RISKY_NAME})|(?:^|[ ;&|\r\n])(?:run|run-script)${' +'}(?:rm|env)(?:$|[^A-Za-z0-9:_-])|(?:^|[ ;&|\r\n])(?:node|python3?|py|tsx|ts-node)(?:\.exe)? [^;|&\r\n]*(?:${RISKY_FILE})|(?:vitest|mocha)[^;|&\r\n]*[ "\x27]init(?:$|[ "\x27;|&\r\n]))`

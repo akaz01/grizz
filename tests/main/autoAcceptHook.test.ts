@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { agySettings, agySettingsName } from '../../src/main/orchestration/agySettings'
 import { HOOK_SETTINGS_NAME, hookArgs, hookScript, hookSettings, OrchestratorHook, runHookOnce, windowsPowerShellPath } from '../../src/main/orchestration/orchestratorHook'
 import { isPlainCommand } from '../../src/shared/autoAccept'
-import { KNOWN_COMMAND_PIECES, KNOWN_COMMAND_TEMPLATE, SECRET_READ_BODY } from '../../src/shared/plainCommand'
+import { KNOWN_COMMAND_BODY, SECRET_READ_BODY } from '../../src/shared/plainCommand'
 import { RISKY_COMMANDS, SAFE_COMMANDS } from './autoAcceptSamples'
 
 const POWERSHELL = windowsPowerShellPath(process.env.SystemRoot)
@@ -48,12 +48,14 @@ describe('hook 내용', () => {
 describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
   it('같은 정규식이 앱과 같은 답을 낸다 (모든 표본)', () => {
     const samples = join(dir, 'samples.json')
+    const rule = join(dir, 'rule.txt')
+    writeFileSync(rule, `\\A(?:${KNOWN_COMMAND_BODY})\\z`)
     // 끝까지 맞을 것 같다가 마지막에 어긋나는 긴 줄: .NET에서도 끝없이 되짚지 않아야 한다 (hook이 시간 안에 답하지 못하면 확인이 빠질 수 있다)
     const tricky = ['ls | ', 'ls ; ', 'ls "a" ', 'git add a ', 'npm run a && ', '\n'].map((part) => `ls ${part.repeat(Math.floor(900 / part.length))}!<`)
     writeFileSync(samples, JSON.stringify([...SAFE_COMMANDS, ...RISKY_COMMANDS, ...tricky]))
     const script = [
       `$samples = [System.IO.File]::ReadAllText('${samples}') | ConvertFrom-Json`,
-      `$known = '\\A(?:${KNOWN_COMMAND_TEMPLATE})\\z'${KNOWN_COMMAND_PIECES.map(([name, body]) => `.Replace('${name}','${body}')`).join('')}`,
+      `$known = [System.IO.File]::ReadAllText('${rule}')`,
       `$secret = '${SECRET_READ_BODY}'`,
       `$options = 'IgnoreCase, CultureInvariant'`,
       "($samples | ForEach-Object { if ([regex]::IsMatch($_, $known, $options) -and -not [regex]::IsMatch($_, $secret, $options)) { '0' } else { '1' } }) -join ''"

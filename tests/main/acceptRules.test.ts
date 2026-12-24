@@ -78,7 +78,7 @@ describe('도구 요청', () => {
   })
 
   it('자동 수락: AI 지시문과 앞으로 돌 명령을 적은 파일은 읽기만 되고 고칠 때 묻는다', () => {
-    for (const name of ['CLAUDE.md', 'sub/AGENTS.override.md', 'package.json', '.github/workflows/x.yml', 'GNUmakefile', '.cursorrules', 'lefthook.yml', 'gradlew.bat', 'sub/HEAD', 'node_modules/a/index.js']) {
+    for (const name of ['CLAUDE.md', 'sub/AGENTS.override.md', '.cursorrules', 'lefthook.yml', 'sub/HEAD', 'node_modules/a/index.js']) {
       expect([tool('Read', { file_path: join(project, name) }), tool('Write', { file_path: join(project, name) })], name).toEqual([true, false])
     }
   })

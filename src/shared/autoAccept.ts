@@ -123,11 +123,14 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
  * 프로젝트 폴더의 전체 경로를 "."으로 바꾼다. (AI는 프로젝트 안의 파일도 전체 경로로 자주 적는다)
  * 경로에 빈칸이나 & 같은 글자가 있으면 따옴표 안에 적힌 것만: 따옴표가 없으면 셸은 그 글자에서 끊어 읽는다.
  */
-function withoutProjectPath(command: string, projectPath: string): string {
+function withoutProjectPath(command: string, projectPath: string, shell: ShellKind): string {
   const parts = projectPath.replace(/[\\/]+$/, '').split(/[\\/]+/)
   // 드라이브만 있는 경로(C:\)는 떼지 않는다: 컴퓨터 전체가 프로젝트가 된다
   if (parts.length < 2) return command
-  const pattern = parts.map(escapeRegExp).join(String.raw`[\\/]+`)
+  const folders = parts.slice(1).map(escapeRegExp).join(String.raw`[\\/]+`)
+  // Git Bash는 C:/work 를 /c/work 로도 적는다
+  const drive = shell === 'gitbash' && /^[a-z]:$/i.test(parts[0]) ? `(?:${parts[0]}|/${parts[0][0]})` : escapeRegExp(parts[0])
+  const pattern = String.raw`${drive}[\\/]+${folders}`
   const before = /^[\w.:\\/가-힣-]+$/.test(projectPath) ? String.raw`^|[\s"']` : `["']`
   return command.replace(new RegExp(String.raw`(${before})${pattern}(?=$|[\s"';&|]|[\\/])`, 'gi'), '$1.')
 }
@@ -138,6 +141,13 @@ const SECRET_READ = new RegExp(SECRET_READ_BODY, 'i')
 const ESCAPED_QUOTE = /\\["']/
 
 /**
+ * PowerShell에서만 다르게 읽히는 것: 작은따옴표 안의 큰따옴표(프로그램에 넘길 때 인자가 쪼개진다),
+ * `|` 뒤의 cat(Get-Content라 앞의 글을 파일 이름으로 받을 수 있다)
+ */
+export const UNSAFE_IN_POWERSHELL_BODY = String.raw`\x27[^\x27"]*"[^\x27]*\x27|\| *cat(?:$|[^A-Za-z0-9_-])`
+const UNSAFE_IN_POWERSHELL = new RegExp(UNSAFE_IN_POWERSHELL_BODY, 'i')
+
+/**
  * 묻지 않고 실행해도 되는 명령인지. 셸마다 다르게 읽는 것:
  * cmd는 따옴표·이음 글자를 읽는 법이 달라 늘 묻는다.
  * 역슬래시는 PowerShell에서는 경로 구분이라 /로 보고 견주고, Bash에서는 뒤 글자를 숨길 수 있어 그대로 둔다(따옴표 밖이면 묻게 된다).
@@ -146,8 +156,8 @@ const ESCAPED_QUOTE = /\\["']/
  */
 export function isPlainCommand(command: unknown, projectPath?: string, shell: ShellKind = 'gitbash'): boolean {
   if (typeof command !== 'string' || !command.trim() || command.length > MAX_AUTO_COMMAND_LENGTH) return false
-  if (shell === 'cmd' || ESCAPED_QUOTE.test(command)) return false
-  const local = projectPath ? withoutProjectPath(command, projectPath) : command
+  if (shell === 'cmd' || ESCAPED_QUOTE.test(command) || (shell === 'powershell' && UNSAFE_IN_POWERSHELL.test(command))) return false
+  const local = projectPath ? withoutProjectPath(command, projectPath, shell) : command
   const text = shell === 'gitbash' ? local : local.replaceAll('\\', '/')
   if (text.toLowerCase().includes(shell === 'powershell' ? '/dev/null' : '$null')) return false
   return KNOWN_COMMAND.test(text) && !SECRET_READ.test(text)
@@ -166,8 +176,8 @@ export const GUARDED_NAME = new RegExp(
 )
 
 /**
- * 고치면 AI의 지시나 앞으로 돌 명령이 바뀌는 파일: 읽기는 되지만 고칠 때는 자동 수락에서도 묻는다.
+ * 고치면 AI의 지시나 저절로 도는 명령이 바뀌는 파일: 읽기는 되지만 고칠 때는 자동 수락에서도 묻는다.
  * HEAD: 보통 폴더를 git 저장소로 보이게 만들어, git status만 해도 설정에 적힌 명령이 돌게 할 수 있다
  */
 export const GUARDED_EDIT_NAME =
-  /^(\.github|(claude|agents|gemini)(\..+)?\.md|\.cursorrules|\.windsurfrules|package\.json|(gnu)?makefile|lefthook\.ya?ml|\.pre-commit-config\.yaml|(gradlew|mvnw)(\.bat|\.cmd)?|node_modules|head)$/i
+  /^((claude|agents|gemini)(\..+)?\.md|\.cursorrules|\.windsurfrules|lefthook\.ya?ml|\.pre-commit-config\.yaml|node_modules|head)$/i
