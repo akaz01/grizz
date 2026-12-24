@@ -103,6 +103,10 @@ export const EN_MAIN = {
     'The .multiterm folder is a link to another place, so Gemini (agy) can’t be started safely. Please check that folder yourself.',
   'Gemini(agy)의 명령 확인 설정을 준비하지 못해 띄우지 않았어요. 앱을 다시 켜 주세요.': 'Couldn’t prepare the command check for Gemini (agy), so it wasn’t started. Please restart the app.',
   'Gemini(agy)의 명령 확인 설정 파일을 만들지 못해 띄우지 않았어요. 앱을 다시 켜 주세요.': 'Couldn’t create the command check file for Gemini (agy), so it wasn’t started. Please restart the app.',
+  '전에 쓰던 자료 가운데 일부를 가져오지 못했어요. 원래 자료는 그대로 있어요. 프로젝트 목록이 비어 있으면 앱을 껐다가 다시 켜 주세요.':
+    'Some of your earlier data couldn’t be brought over. The originals are untouched. If your project list is empty, close and reopen the app.',
+  '따로 설치한 Grizz가 켜져 있어요. 둘이 같은 프로젝트를 열면 서로 부딪힐 수 있으니 하나만 켜 두세요.':
+    'Another installed copy of Grizz is running. The two can get in each other’s way in the same project, so keep only one open.',
   '이 일꾼 탭의 작업 폴더가 올바르지 않아요. 탭을 닫아 주세요.': 'This worker tab’s folder isn’t valid. Please close the tab.',
   '폴더의 전체 경로가 필요해요. (예: C:\\projects\\shop)': 'The folder’s full path is needed. (example: C:\\projects\\shop)',
   '네트워크 폴더는 아직 지원하지 않아요. 내 컴퓨터의 폴더를 골라 주세요.': 'Network folders aren’t supported yet. Choose a folder on this PC.',

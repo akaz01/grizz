@@ -43,7 +43,7 @@ import { Orchestrator } from './orchestration/orchestrator'
 import { createApprovalPrompt, createTabBridge, registerTabStateIpc } from './orchestration/tabBridge'
 import { isAgentInstalled } from './orchestration/agentInstalled'
 import { broadcastWorkspace, registerWorkspaceIpc } from './workspace/workspaceIpc'
-import { legacyUserDataDir } from './userDataFolder'
+import { carryOverUserData, isInUse, legacyUserDataDir, storeUserDataDir, type CarryOver } from './userDataFolder'
 import { createGithubUpdater } from './update/githubUpdater'
 import { broadcastUpdate, registerUpdateIpc } from './update/updateIpc'
 import { UpdateManager, type Updater } from './update/updateManager'
@@ -53,6 +53,25 @@ import { getLanguage, languageOf, setLanguage, t, type Language } from '../share
 /** 위 막대 높이 (화면의 --bar-height 와 같아야 창 버튼이 막대에 자연스럽게 붙는다) */
 const TITLEBAR_HEIGHT = 40
 const IS_E2E = !app.isPackaged && process.env.MULTITERM_E2E === '1'
+/** Microsoft Store에서 받은 판인지: 저장 폴더가 다르고, 업데이트는 Store가 한다 */
+const IS_STORE = app.isPackaged && process.windowsStore === true
+
+/** Store판의 저장 폴더. 처음이면 설치판에서 쓰던 것을 가져온다. */
+function keepStoreUserData(): { carried: CarryOver; isInstalledRunning: boolean } {
+  const dir = storeUserDataDir(app.getPath('home'))
+  const installed = legacyUserDataDir(app.getPath('appData'), app.getName(), existsSync) ?? join(app.getPath('appData'), app.getName())
+  const carried = carryOverUserData(installed, dir)
+  app.setPath('userData', dir)
+  return { carried, isInstalledRunning: isInUse(installed) }
+}
+
+/** Store판을 켤 때 알릴 것: 못 가져온 목록, 함께 켜진 설치판 */
+function storeWarnings(start: ReturnType<typeof keepStoreUserData> | null): string[] {
+  return [
+    ...(start?.carried === 'failed' ? [t('전에 쓰던 자료 가운데 일부를 가져오지 못했어요. 원래 자료는 그대로 있어요. 프로젝트 목록이 비어 있으면 앱을 껐다가 다시 켜 주세요.')] : []),
+    ...(start?.isInstalledRunning ? [t('따로 설치한 Grizz가 켜져 있어요. 둘이 같은 프로젝트를 열면 서로 부딪힐 수 있으니 하나만 켜 두세요.')] : [])
+  ]
+}
 
 /** 이름을 바꾸기 전의 저장 폴더가 있으면 그대로 쓴다. (프로젝트 목록·설정·격리 작업 폴더를 잃지 않게) */
 function keepLegacyUserData(): void {
@@ -61,8 +80,9 @@ function keepLegacyUserData(): void {
 }
 
 // 자동 테스트는 실제 사용자의 프로젝트 목록을 건드리지 않도록 따로 정한 폴더에 저장한다.
+const storeStart = IS_STORE ? keepStoreUserData() : null
 if (IS_E2E && process.env.MULTITERM_USER_DATA) app.setPath('userData', process.env.MULTITERM_USER_DATA)
-else keepLegacyUserData()
+else if (!IS_STORE) keepLegacyUserData()
 // 자동 테스트에서만: 실제 Claude 대신 이 스크립트(가짜 Claude)로 지휘 채팅을 돌린다. (구독 사용량을 쓰지 않게)
 const FAKE_CLAUDE_SCRIPT = IS_E2E ? process.env.MULTITERM_E2E_FAKE_CLAUDE : undefined
 // 자동 테스트에서만: 진짜 마이크 대신 이 WAV 파일을 마이크 소리로 쓰고, 받아쓰기 모델 위치를 따로 정한다.
@@ -191,12 +211,12 @@ function createUpdateManager(): UpdateManager {
     : null
   const updates = new UpdateManager({
     version: app.getVersion(),
-    updater: app.isPackaged ? createGithubUpdater() : testUpdater,
+    updater: IS_STORE ? null : app.isPackaged ? createGithubUpdater() : testUpdater,
     onChange: broadcastUpdate,
     quit: () => app.quit()
   })
   registerUpdateIpc(updates)
-  if (app.isPackaged) {
+  if (app.isPackaged && !IS_STORE) {
     setTimeout(() => {
       updates.checkIfDue()
       app.on('browser-window-focus', () => updates.checkIfDue())
@@ -271,7 +291,8 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   // Windows 알림에 앱 이름이 제대로 나오도록 앱 식별자를 정한다.
-  app.setAppUserModelId('com.grizz.app')
+  // Store판의 이름표는 Windows가 정한다 (바꾸면 알림과 작업 표시줄이 다른 앱으로 본다)
+  if (!IS_STORE) app.setAppUserModelId('com.grizz.app')
 
   void app.whenReady().then(async () => {
     // 설치판에서는 새로 고침·개발자 도구 단축키가 들어 있는 기본 메뉴를 없앤다.
@@ -491,7 +512,7 @@ if (!app.requestSingleInstanceLock()) {
         __multitermGlobalShellRunning: isGlobalShellRunning
       })
     }
-    const loadWarning = [store.loadWarning, settings.loadWarning].filter(Boolean).join('\n\n') || null
+    const loadWarning = [...storeWarnings(storeStart), store.loadWarning, settings.loadWarning].filter(Boolean).join('\n\n') || null
     if (IS_E2E) Object.assign(globalThis, { __multitermLoadWarning: loadWarning })
     showLoadWarning(createWindow(settings.get().theme), loadWarning)
   })

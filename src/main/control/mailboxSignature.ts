@@ -75,6 +75,20 @@ export class MailboxVerifier {
     private readonly now: () => number = Date.now
   ) {}
 
+  /** 모양은 맞지만 이 앱의 탭이 서명한 것이 아님: 같은 프로젝트를 연 다른 Grizz에 보낸 요청일 수 있다. */
+  isForeign(line: string): boolean {
+    const envelope = parseEnvelope(line)
+    return envelope !== null && this.tokenOf(envelope) === undefined
+  }
+
+  private tokenOf(envelope: MailboxEnvelope): string | undefined {
+    const expected = Buffer.from(envelope.mac, 'hex')
+    return this.tokens.tokensOfTab(envelope.tabId).find((candidate) => {
+      const actual = Buffer.from(signEnvelope(candidate, envelope), 'hex')
+      return actual.length === expected.length && timingSafeEqual(actual, expected)
+    })
+  }
+
   /** 확인되면 { line: 통로와 같은 요청 한 줄, token, nonce } — 응답에 서명할 때 token·nonce를 쓴다. */
   verify(line: string): Result<{ line: string; token: string; nonce: string }> {
     const envelope = parseEnvelope(line)
@@ -83,11 +97,7 @@ export class MailboxVerifier {
     this.forgetOld(now)
     if (Math.abs(now - envelope.ts) > MAX_CLOCK_SKEW_MS) return { ok: false, error: 'mailbox request is too old' }
     if (this.seen.has(envelope.nonce)) return { ok: false, error: 'mailbox request was already used' }
-    const expected = Buffer.from(envelope.mac, 'hex')
-    const token = this.tokens.tokensOfTab(envelope.tabId).find((candidate) => {
-      const actual = Buffer.from(signEnvelope(candidate, envelope), 'hex')
-      return actual.length === expected.length && timingSafeEqual(actual, expected)
-    })
+    const token = this.tokenOf(envelope)
     if (!token) return { ok: false, error: 'unknown or expired token (is this tab still open?)' }
     this.seen.set(envelope.nonce, now)
     let body: unknown

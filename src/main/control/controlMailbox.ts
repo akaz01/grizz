@@ -20,6 +20,8 @@ const CHECK_INTERVAL_MS = 1000
 // 가져가지 않은 응답·쓰다 만 파일은 이만큼 지나면 지운다.
 const STALE_MS = 60_000
 const MAX_FILES_PER_SCAN = 50
+// 설치판과 Store판이 같은 프로젝트를 함께 열었을 때: 모르는 탭의 요청은 주인이 가져가게 이만큼 두었다가, 그대로면 거절한다.
+const FOREIGN_GRACE_MS = 3000
 const REQUEST_FILE = /^([0-9a-f]{32})\.req$/
 // 우편함 안에서 지워도 되는 파일은 이 모양뿐이다. (다른 파일은 절대 건드리지 않는다)
 // (res.taken: mterm이 가져가 읽던 응답. 읽다가 멈췄으면 남는다)
@@ -129,6 +131,7 @@ export class ControlMailboxes {
     try {
       const info = await stat(requestPath)
       line = info.size > MAX_CONTROL_REQUEST_BYTES ? null : (await readFile(requestPath, 'utf8')).trim()
+      if (line !== null && Date.now() - info.mtimeMs < FOREIGN_GRACE_MS && this.verifier.isForeign(line)) return
       await rm(requestPath, { force: true })
     } catch {
       return // 이미 처리했거나 지워졌다.

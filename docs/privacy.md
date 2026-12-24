@@ -26,6 +26,6 @@ Claude Code, Codex, agy는 직접 설치하고 로그인하는 별도 프로그�
 
 ## On your computer · 내 컴퓨터에 남는 것
 
-Settings, the project list, orchestration records and the speech model stay in `%APPDATA%\Grizz`. Orchestration files for a project are kept in its `.multiterm` folder. Uninstall Grizz from Windows Settings → Apps; delete these folders if you also want to remove your data.
+Settings, the project list, orchestration records and the speech model stay in `%APPDATA%\Grizz`. Orchestration files for a project are kept in its `.multiterm` folder. The Microsoft Store version keeps them in `%USERPROFILE%\.grizz`, is updated by the Store and never checks GitHub for updates. On first start it copies your project list, settings and orchestration records from an existing installation, and shares its speech model. Uninstall Grizz from Windows Settings → Apps; delete these folders if you also want to remove your data.
 
-설정, 프로젝트 목록, 지휘 기록, 받아쓰기 모델은 `%APPDATA%\Grizz`에, 프로젝트별 지휘 파일은 그 프로젝트의 `.multiterm` 폴더에 남습니다. 프로그램은 Windows 설정 → 앱에서 제거하고, 자료까지 지우려면 이 폴더들을 지우세요.
+설정, 프로젝트 목록, 지휘 기록, 받아쓰기 모델은 `%APPDATA%\Grizz`에, 프로젝트별 지휘 파일은 그 프로젝트의 `.multiterm` 폴더에 남습니다. Microsoft Store판은 `%USERPROFILE%\.grizz`에 두고, 업데이트는 Store가 하므로 GitHub에 새 버전을 묻지 않습니다. 처음 켤 때 설치판에서 쓰던 프로젝트 목록, 설정, 지휘 기록을 복사해 오고 받아쓰기 모델은 함께 씁니다. 프로그램은 Windows 설정 → 앱에서 제거하고, 자료까지 지우려면 이 폴더들을 지우세요.

@@ -129,6 +129,26 @@ describe('우편함', () => {
     expect(reply).toMatchObject({ ok: true, data: { app: 'grizz' } })
   })
 
+  it('같은 프로젝트를 연 다른 Grizz의 요청은 건드리지 않아 주인이 답하고, 주인이 없으면 거절한다', async () => {
+    const mine = setup()
+    const other = new ControlTokens()
+    const token = other.issue({ tabId: 't1', role: 'tab' })
+    const answer = createControlAnswerer(other, () => ({
+      workspace: { version: 1, projects: [{ id: 'p1', name: 'other', path: mine.project }], tabs: [{ id: 't1', projectId: 'p1', title: 'Codex 1', kind: 'codex' }], activeProjectId: 'p1', activeTabIds: {} },
+      runningTabIds: new Set(['t1']),
+      appVersion: '0.1.0',
+      orchestration: null
+    }))
+    const mailboxes = new ControlMailboxes(answer, new MailboxVerifier(other))
+    mailboxes.watchProject(mine.project)
+    cleanups.unshift(() => mailboxes.close())
+    for (let count = 0; count < 5; count++) {
+      expect(await sendViaMailbox(mine.mailbox, signedLine(token, 'status'), 5000)).toMatchObject({ ok: true, data: { project: { name: 'other' } } })
+      expect(await sendViaMailbox(mine.mailbox, signedLine(mine.token, 'status'), 5000)).toMatchObject({ ok: true, data: { project: { name: 'shop' } } })
+    }
+    expect(await sendViaMailbox(mine.mailbox, signedLine('f'.repeat(64), 'status'), 10_000)).toMatchObject({ ok: false, error: expect.stringContaining('unknown or expired token') })
+  }, 30_000)
+
   it('이름 바꾸기가 잠깐 막히면(EBUSY·EPERM) 다시 해 보고, 다른 오류는 바로 알린다', async () => {
     const busy = (code: string) => Object.assign(new Error(code), { code })
     let calls = 0
