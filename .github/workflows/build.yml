@@ -66,3 +66,22 @@ jobs:
             release/Grizz-Setup-*.exe
             release/Grizz-Setup-*.exe.blockmap
             release/latest.yml
+
+  # v* 태그로 만든 파일에 "이 저장소의 이 코드로 GitHub가 만들었다"는 증명을 붙인다. (확인: docs/release.md)
+  # 쓰기 권한은 여기에만 준다. 이 작업은 저장소의 코드나 npm 꾸러미를 실행하지 않고, 만든 파일을 받아 증명만 한다.
+  attest:
+    needs: installer
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: grizz-installer-unsigned
+          path: release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*

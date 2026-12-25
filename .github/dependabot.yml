@@ -1,0 +1,25 @@
+# 새 버전을 일주일에 한 번, 한 묶음으로 알린다. 저절로 합치지 않는다.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Seoul
+    groups:
+      npm:
+        patterns: ['*']
+    commit-message:
+      prefix: chore
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Seoul
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci

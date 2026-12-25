@@ -3,16 +3,56 @@
 앱은 켜고 10초 뒤와, 그 뒤로 창을 다시 볼 때(12시간에 한 번까지) 이 저장소(`akaz01/grizz`) Releases의 최신 배포를 확인한다.
 새 버전은 뒤에서 받아 두기만 하고, 사용자가 왼쪽 아래 "새 버전으로 다시 켜기"를 눌러야 바뀐다.
 
-1. `package.json`의 `version`을 올리고(`npm install --package-lock-only`로 잠금 파일도) 커밋한다.
-2. `npm run dist` → `release/`에 `Grizz-Setup-<버전>.exe`, `.exe.blockmap`, `latest.yml`이 생긴다.
-3. 세 파일을 함께 올린다. (`latest.yml`이 빠지면 앱이 새 버전을 찾지 못한다)
+설치 파일은 **GitHub가 만든 것을 그대로** 올린다. 내 컴퓨터에서 만든 파일은 올리지 않는다: 공개된 코드로 만들었다는 증명이 붙지 않는다.
+
+1. `package.json`의 `version`을 올리고(`npm install --package-lock-only`로 잠금 파일도) 커밋해 `main`에 올린다. 검사가 통과하는지 본다.
+2. 같은 번호의 태그를 올린다. 번호가 다르면 만들기가 멈춘다.
 
    ```powershell
-   gh release create v<버전> release/Grizz-Setup-<버전>.exe release/Grizz-Setup-<버전>.exe.blockmap release/latest.yml --repo akaz01/grizz --title "Grizz <버전>" --notes "바뀐 점"
+   git tag v<버전>; git push origin v<버전>
    ```
 
+3. GitHub의 [Build](https://github.com/akaz01/grizz/actions/workflows/build.yml)가 검사(`check`), 만들기(`installer`), 증명 붙이기(`attest`)를 차례로 끝낼 때까지 기다린다.
+4. 만든 파일을 새 폴더에 받는다. (`<번호>`는 그 실행의 주소 끝에 있는 숫자)
+
+   ```powershell
+   gh run download <번호> --repo akaz01/grizz --name grizz-installer-unsigned --dir release-github
+   ```
+
+5. 세 파일 모두 증명을 확인한다. 하나라도 실패하면 올리지 않는다.
+
+   ```powershell
+   Get-ChildItem release-github | ForEach-Object { gh attestation verify $_.FullName --repo akaz01/grizz --signer-workflow akaz01/grizz/.github/workflows/build.yml --source-ref refs/tags/v<버전> }
+   ```
+
+6. 받은 설치 파일로 실제로 설치와 업데이트를 한 번 해 본 뒤, 세 파일을 함께 올린다. (`latest.yml`이 빠지면 앱이 새 버전을 찾지 못한다)
+
+   ```powershell
+   gh release create v<버전> (Get-ChildItem release-github).FullName --repo akaz01/grizz --verify-tag --title "Grizz <버전>" --notes "바뀐 점"
+   ```
+
+## 받은 파일 확인하기 · Verify a download
+누구나 [GitHub CLI](https://cli.github.com)로, 받은 설치 파일이 이 저장소의 코드로 GitHub에서 만든 것인지 확인할 수 있다. 증명은 0.1.0 다음 버전부터 붙는다.
+Anyone can check that an installer was built by GitHub from this repository. Releases after 0.1.0 have this proof.
+
+```powershell
+gh attestation verify Grizz-Setup-<version>.exe --repo akaz01/grizz
+```
+
+이 증명은 어디서 어떤 코드로 만들었는지를 알려 줄 뿐, 코드 서명은 아니다. Windows의 “PC 보호” 창은 그대로 뜰 수 있다.
+This shows where the file came from. It is not a code signature, so Windows may still show its warning.
+
+## 직접 만들어 쓰기 · Build it yourself
+내려받은 파일 대신 코드에서 직접 만들어 써도 된다. Node.js 24가 필요하다.
+
+```powershell
+npm ci
+npm run fetch:whisper   # 받아쓰기 엔진 (처음 한 번)
+npm run dist            # release/Grizz-Setup-<버전>.exe
+```
+
 ## 알아 둘 것
-- 코드 서명이 없다. 앱은 파일의 지문(sha512)만 확인하므로, 저장소에 올릴 수 있는 사람은 모든 사용자의 컴퓨터에 설치할 수 있는 셈이다. 계정의 2단계 인증을 꼭 켜 둔다.
+- 코드 서명이 없다. 앱은 파일의 지문(sha512)만 확인하고 위의 증명은 보지 않으므로, 저장소에 올릴 수 있는 사람은 모든 사용자의 컴퓨터에 설치할 수 있는 셈이다. 계정의 2단계 인증을 꼭 켜 둔다.
 - 업데이트 기능 자체가 고장 난 버전을 내보내면 그 버전을 쓰는 사람에게는 고친 버전도 닿지 않는다. 내보내기 전에 실제 업데이트를 한 번 해 본다.
 
 ## Microsoft Store판
