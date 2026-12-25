@@ -53,7 +53,8 @@ export function parseSettings(raw: unknown, systemLanguage: Language = DEFAULT_S
       ? [...new Set(source.savedRequests.filter(isSavedRequest))].slice(0, MAX_SAVED_REQUESTS)
       : DEFAULT_SETTINGS.savedRequests,
     language: isLanguage(source.language) ? source.language : systemLanguage,
-    theme: isTheme(source.theme) ? source.theme : DEFAULT_SETTINGS.theme
+    theme: isTheme(source.theme) ? source.theme : DEFAULT_SETTINGS.theme,
+    hasSeenAcceptAll: source.hasSeenAcceptAll === true
   }
 }
 
@@ -107,6 +108,10 @@ export function mergeSettings(current: Settings, patch: unknown): Result<Setting
   if ('theme' in patch) {
     if (!isTheme(patch.theme)) return invalid
     next.theme = patch.theme
+  }
+  if ('hasSeenAcceptAll' in patch) {
+    if (typeof patch.hasSeenAcceptAll !== 'boolean') return invalid
+    next.hasSeenAcceptAll = patch.hasSeenAcceptAll
   }
   if ('fontSize' in patch) {
     if (typeof patch.fontSize !== 'number' || !Number.isFinite(patch.fontSize)) return invalid

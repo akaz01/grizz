@@ -41,6 +41,8 @@ export interface Settings {
   language: Language
   /** 화면 색 (터미널까지 모두) */
   theme: Theme
+  /** 모두 자동 수락을 처음 켤 때의 안내를 봤다 (한 번만 보여 준다) */
+  hasSeenAcceptAll: boolean
 }
 
 export const AGENT_KINDS: readonly AgentKind[] = ['claude', 'codex', 'agy']
@@ -67,7 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   speechAutoSend: false,
   savedRequests: [],
   language: 'ko',
-  theme: DEFAULT_THEME
+  theme: DEFAULT_THEME,
+  hasSeenAcceptAll: false
 }
 
 /** 화면이 한 번에 바꿀 수 있는 항목. 자주 쓰는 부탁은 하나씩 따로 저장한다. */

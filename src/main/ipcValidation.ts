@@ -85,7 +85,8 @@ function pickCommand(input: Fields): WorkspaceCommand | null {
     case 'startOrchestrator':
       return isId(input.projectId) ? { type: 'startOrchestrator', projectId: input.projectId } : null
     case 'setAutoAccept':
-      return isId(input.tabId) && isAutoAcceptMode(input.mode) ? { type: 'setAutoAccept', tabId: input.tabId, mode: input.mode } : null
+      if (!isId(input.tabId) || !isAutoAcceptMode(input.mode) || !['undefined', 'boolean'].includes(typeof input.isKept)) return null
+      return { type: 'setAutoAccept', tabId: input.tabId, mode: input.mode, ...(typeof input.isKept === 'boolean' ? { isKept: input.isKept } : {}) }
     case 'setActive':
       return isId(input.projectId) && (input.tabId === null || isId(input.tabId))
         ? { type: 'setActive', projectId: input.projectId, tabId: input.tabId }

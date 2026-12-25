@@ -484,6 +484,12 @@ export const EN_UI = {
   '왼쪽 목록: 터미널 ↔ 파일': 'Left list: terminals ↔ files',
   '자동 수락': 'Auto-accept',
   '모두 자동 수락': 'Accept everything',
+  '모두 자동 수락을 켤까요?': 'Turn on Accept everything?',
+  '지우기, 올리기, 외부로 보내기도 묻지 않고 바로 해요. 언제든 같은 단추에서 다시 바꿀 수 있어요.':
+    'Deleting, uploading and sending things out also happen without asking. You can change this any time from the same button.',
+  '앱을 다시 켜도 유지': 'Keep after restarting the app',
+  '고르지 않으면 다시 켤 때 이전 방식({0})으로 돌아가요.': 'Otherwise it goes back to the previous setting ({0}) when the app restarts.',
+  '모두 자동 수락이 켜져 있어요': 'Accept everything is on',
   '추천': 'Recommended',
   '하나하나 물어봐요': 'Asks about each request',
   '시험·빌드·읽기·파일 고치기는 바로 하고, 나머지는 물어봐요. 시험과 빌드를 돌리면 AI가 고친 코드도 함께 실행돼요':

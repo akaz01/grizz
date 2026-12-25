@@ -170,7 +170,8 @@ export type WorkspaceCommand =
   /** 이 프로젝트의 지휘자 탭을 연다 (이미 있으면 그 탭으로) */
   | { type: 'startOrchestrator'; projectId: string }
   /** 이 지휘자 탭의 요청을 어디까지 묻지 않고 수락할지 */
-  | { type: 'setAutoAccept'; tabId: string; mode: AutoAcceptMode }
+  /** isKept: 모두 자동 수락을 앱을 다시 켜도 유지 */
+  | { type: 'setAutoAccept'; tabId: string; mode: AutoAcceptMode; isKept?: boolean }
 
 /** 화면이 알려 주는 탭 상태 */
 export interface TabStateReport {

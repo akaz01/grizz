@@ -1,7 +1,7 @@
 // 프로젝트·탭 목록을 바꾸는 규칙. 원래 상태는 건드리지 않고 항상 새 상태를 돌려준다.
 import { randomUUID } from 'node:crypto'
 import { win32 } from 'node:path'
-import { isAutoAcceptMode, type AutoAcceptMode } from '../../shared/autoAccept'
+import type { AutoAcceptMode } from '../../shared/autoAccept'
 import { SESSION_ID_PATTERN } from '../../shared/chat'
 import type { Result } from '../../shared/ipc'
 import type { ShellKind } from '../../shared/ipc'
@@ -318,12 +318,14 @@ export function setActive(state: WorkspaceState, projectId: string, tabId: strin
   return ok({ ...state, activeProjectId: projectId, activeTabIds: { ...state.activeTabIds, [projectId]: tabId } })
 }
 
-/** 지휘자 탭의 자동 수락을 바꾼다. (일꾼·보통 탭에는 없다) */
-export function setAutoAccept(state: WorkspaceState, tabId: string, mode: AutoAcceptMode): Result<WorkspaceState> {
+/** 지휘자 탭의 자동 수락을 바꾼다. (일꾼·보통 탭에는 없다) isKept: 모두 자동 수락을 앱을 다시 켜도 유지 */
+export function setAutoAccept(state: WorkspaceState, tabId: string, mode: AutoAcceptMode, isKept = false): Result<WorkspaceState> {
   const tab = state.tabs.find((candidate) => candidate.id === tabId)
   if (tab?.role !== 'orchestrator') return fail(t('지휘 탭을 찾을 수 없어요.'))
-  const { autoAccept: _previous, ...plain } = tab
-  const updated: TerminalTab = mode === 'ask' ? plain : { ...plain, autoAccept: mode }
+  const { autoAccept: previous = 'ask', acceptBefore, isAcceptKept: _kept, ...plain } = tab
+  const before = previous === 'all' ? (acceptBefore ?? 'ask') : previous
+  const updated: TerminalTab =
+    mode === 'all' ? { ...plain, autoAccept: mode, acceptBefore: before, ...(isKept ? { isAcceptKept: true } : {}) } : mode === 'ask' ? plain : { ...plain, autoAccept: mode }
   return ok({ ...state, tabs: state.tabs.map((candidate) => (candidate.id === tabId ? updated : candidate)) })
 }
 
@@ -513,6 +515,17 @@ function savedAgentTab(tab: TerminalTab, item: Record<string, unknown>): Termina
   return session.agentSessionId && item.isElsewhere !== true ? { ...tab, ...session, isDetected: true } : { ...tab, kind: 'shell' }
 }
 
+/** 저장 파일의 자동 수락: 모두 자동 수락은 "유지"를 골랐을 때만 이어 가고, 아니면 켜기 전의 방식으로 돌아간다. */
+function acceptFields(item: Record<string, unknown>): Pick<TerminalTab, 'autoAccept' | 'acceptBefore' | 'isAcceptKept'> {
+  if (item.autoAccept === 'auto') return { autoAccept: 'auto' }
+  if (item.autoAccept !== 'all') return {}
+  // 이 칸이 생기기 전에 고른 것은 그대로 둔다
+  if (item.acceptBefore === undefined) return { autoAccept: 'all' }
+  const before = item.acceptBefore === 'auto' ? 'auto' : 'ask'
+  if (item.isAcceptKept === true) return { autoAccept: 'all', acceptBefore: before, isAcceptKept: true }
+  return before === 'auto' ? { autoAccept: 'auto' } : {}
+}
+
 /** 저장 파일의 지휘 역할 칸: 모양이 맞을 때만 살린다. (잠시 맡겼던 탭은 다시 켤 때 보통 탭으로 돌아온다) */
 function roleFields(
   item: Record<string, unknown>
@@ -527,7 +540,7 @@ function roleFields(
   if (item.role === 'orchestrator' && typeof item.chatSessionId === 'string' && SESSION_ID_PATTERN.test(item.chatSessionId)) {
     fields.chatSessionId = item.chatSessionId
   }
-  if (item.role === 'orchestrator' && isAutoAcceptMode(item.autoAccept) && item.autoAccept !== 'ask') fields.autoAccept = item.autoAccept
+  if (item.role === 'orchestrator') Object.assign(fields, acceptFields(item))
   // 시작 폴더는 일꾼 탭만, 절대 경로만 (실제로 쓸 수 있는 폴더인지는 셸을 띄울 때 다시 확인한다)
   if (item.role === 'worker' && typeof item.workdir === 'string' && win32.isAbsolute(item.workdir)) fields.workdir = item.workdir
   return fields

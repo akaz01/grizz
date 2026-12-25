@@ -34,7 +34,30 @@ describe('자동 수락 고르기', () => {
     expect(parseWorkspace(JSON.parse(JSON.stringify(saved))).tabs.map((tab) => tab.autoAccept)).toEqual(['all', undefined, undefined])
   })
 
+  it('모두 자동 수락은 "유지"를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아간다', () => {
+    const reopen = (from: WorkspaceState): string | undefined => parseWorkspace(JSON.parse(JSON.stringify(from))).tabs[0].autoAccept
+    const pick = (from: WorkspaceState, mode: 'ask' | 'auto' | 'all', isKept?: boolean): WorkspaceState => {
+      const result = setAutoAccept(from, 't-orch', mode, isKept)
+      if (!result.ok) throw new Error(result.error)
+      return result.data
+    }
+    const auto = pick(state, 'auto')
+    expect(autoAcceptOf(pick(auto, 'all'), 't-orch')).toBe('all')
+    expect([reopen(pick(auto, 'all')), reopen(pick(state, 'all')), reopen(pick(auto, 'all', true))]).toEqual(['auto', undefined, 'all'])
+    // 켠 채로 "유지"를 켰다 꺼도 처음의 이전 방식을 잊지 않는다
+    expect(reopen(pick(pick(auto, 'all'), 'all', false))).toBe('auto')
+    expect(reopen(pick(pick(pick(auto, 'all'), 'all', true), 'all', false))).toBe('auto')
+    // 다른 방식으로 바꾸면 남는 것이 없다
+    expect(pick(pick(auto, 'all'), 'ask')).toEqual(state)
+    expect(pick(pick(state, 'all'), 'auto')).toEqual(auto)
+    // 이 칸이 생기기 전에 저장한 것은 그대로 유지한다. 저장 파일의 틀린 값은 버린다
+    const saved = (extra: object): WorkspaceState => ({ ...state, tabs: [{ ...boss, autoAccept: 'all', ...extra } as TerminalTab, worker] })
+    expect([reopen(saved({})), reopen(saved({ acceptBefore: 'all' })), reopen(saved({ acceptBefore: 'ask' }))]).toEqual(['all', undefined, undefined])
+  })
+
   it('화면이 보낸 요청은 모양을 확인한다', () => {
+    expect(parseWorkspaceCommand({ type: 'setAutoAccept', tabId: 't-orch', mode: 'all', isKept: true })).toEqual({ ok: true, data: { type: 'setAutoAccept', tabId: 't-orch', mode: 'all', isKept: true } })
+    expect(parseWorkspaceCommand({ type: 'setAutoAccept', tabId: 't-orch', mode: 'all', isKept: 'yes' }).ok).toBe(false)
     expect(parseWorkspaceCommand({ type: 'setAutoAccept', tabId: 't-orch', mode: 'auto', extra: 1 })).toEqual({ ok: true, data: { type: 'setAutoAccept', tabId: 't-orch', mode: 'auto' } })
     expect(parseWorkspaceCommand({ type: 'setAutoAccept', tabId: 't-orch', mode: 'bypass' }).ok).toBe(false)
   })

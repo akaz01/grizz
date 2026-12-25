@@ -36,6 +36,10 @@ export interface TerminalTab {
   chatSessionId?: string
   /** 지휘자 탭만: 사용자가 고른 자동 수락 (없으면 매번 묻는다) */
   autoAccept?: Exclude<AutoAcceptMode, 'ask'>
+  /** 모두 자동 수락을 켜기 전의 방식. isKept가 아니면 앱을 다시 켤 때 이것으로 돌아간다 */
+  acceptBefore?: Exclude<AutoAcceptMode, 'all'>
+  /** 모두 자동 수락을 앱을 다시 켜도 유지한다 (acceptBefore가 없으면 이 칸이 생기기 전에 고른 것이라 유지한다) */
+  isAcceptKept?: boolean
   /** 보통 AI 탭의 대화 번호 (앱을 다시 켜거나 탭을 다시 시작해도 하던 대화를 이어 간다) */
   agentSessionId?: string
   /** 터미널에서 사용자가 직접 켠 AI를 앱이 알아본 탭 (AI가 끝나면 다시 보통 터미널이 된다) */

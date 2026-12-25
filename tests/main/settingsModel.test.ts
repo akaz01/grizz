@@ -19,7 +19,8 @@ describe('parseSettings (저장 파일 읽기)', () => {
       speechAutoSend: true,
       savedRequests: ['테스트하고 커밋해 줘', '첫 줄\n둘째 줄'],
       language: 'en',
-      theme: 'light'
+      theme: 'light',
+      hasSeenAcceptAll: true
     }
     expect(parseSettings(saved)).toEqual(saved)
   })

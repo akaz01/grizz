@@ -8,7 +8,7 @@ import { useUi } from '../state/uiStore'
 import { activeProjectOf, useWorkspace } from '../state/workspaceStore'
 import { useTabTitle } from '../terminal/useTabTitle'
 import { GitSummary } from './GitSummary'
-import { GridIcon, PlusIcon } from './icons'
+import { GridIcon, PlusIcon, ShieldIcon } from './icons'
 import { RunChip } from './RunChip'
 import { TabStrip } from './TabStrip'
 import { t } from '../../../shared/i18n'
@@ -107,16 +107,22 @@ function OrchestratorButton({ projectId, chatTabId }: { projectId: string; chatT
   )
   const workerAsks = useRuns((state) => runOfProject(state.runs, projectId)?.tasks.filter((task) => task.isAwaitingUser).length ?? 0)
   const asks = chatAsks + workerAsks
+  const isAcceptingAll = useWorkspace((state) => state.workspace?.tabs.some((tab) => tab.projectId === projectId && tab.role === 'orchestrator' && tab.autoAccept === 'all') ?? false)
   const hint = chatTabId ? t('Orchestrator 패널 열기') : t('Orchestrator 열기 (없으면 새로 시작)')
   return (
     <button
       type="button"
       className={`orchopen${asks > 0 ? ' orchopen--ask' : ''}`}
       aria-label={asks > 0 ? t('{0} (허락 {1})', hint, asks) : hint}
-      title={`${hint} (Ctrl+Shift+O)`}
+      title={`${hint} (Ctrl+Shift+O)${isAcceptingAll ? `\n${t('모두 자동 수락이 켜져 있어요')}` : ''}`}
       onClick={() => showOrchestrator(projectId)}
     >
       <span>Orchestrator</span>
+      {isAcceptingAll && (
+        <span className="orchopen__all" role="img" aria-label={t('모두 자동 수락이 켜져 있어요')}>
+          <ShieldIcon size={13} />
+        </span>
+      )}
       {asks > 0 && <span className="badge badge--approval">{asks}</span>}
     </button>
   )

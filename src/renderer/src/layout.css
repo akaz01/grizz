@@ -216,6 +216,8 @@
 /* Orchestrator 단추: 처음 보는 사람도 찾게 글자로 */
 .orchopen { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--panel-raised); color: var(--accent-text); font-weight: 600; white-space: nowrap; }
 .orchopen:hover { background: var(--border-2); }
+/* 모두 자동 수락이 켜져 있다는 작은 표시 (대화창을 닫아도 보인다) */
+.orchopen__all { display: inline-flex; color: var(--danger); }
 
 /* ---------- 한 장의 판: 터미널과 입력칸 ---------- */
 .workspace { background: var(--panel); }

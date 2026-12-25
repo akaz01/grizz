@@ -75,7 +75,7 @@ export function registerWorkspaceIpc({ store, killTab, orchestrator }: Workspace
       case 'setActive':
         return store.update((state) => model.setActive(state, command.projectId, command.tabId))
       case 'setAutoAccept':
-        return store.update((state) => model.setAutoAccept(state, command.tabId, command.mode))
+        return store.update((state) => model.setAutoAccept(state, command.tabId, command.mode, command.isKept))
       case 'startOrchestrator':
         return orchestrator.startOrchestrator(command.projectId)
     }
