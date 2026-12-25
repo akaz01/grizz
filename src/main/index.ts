@@ -329,10 +329,11 @@ if (!app.requestSingleInstanceLock()) {
     let noteAutoAccepted: ChatHub['noteAutoAccepted'] = () => {}
     // 자동 수락에서, 대화를 시작한 뒤 바뀐 스크립트를 실행할 때만 묻는다.
     const scripts = new ScriptGuard({ dir: join(app.getPath('userData'), 'script-baselines') })
-    await scripts.prune(store.get().tabs.flatMap((tab) => tab.runId ?? []))
+    // 프로젝트 목록을 읽지 못한 실행에서는 지우지 않는다: 목록이 비어 보일 뿐 대화는 남아 있다
+    if (!store.isReadOnly) await scripts.prune(store.get().tabs.flatMap((tab) => tab.runId ?? []))
     const scriptApproval = new ScriptApproval({ scripts, prompter: askApproval, workspace: () => store.get() })
-    /** 탭마다 이번에 켠 지휘 (탭을 닫으면 그 지휘의 기준을 지운다) */
-    const runOfTab = new Map<string, string>()
+    /** 지휘 탭마다 그 지휘 (탭을 닫으면 그 지휘의 기준을 지운다. 이번에 켜지 않은 탭도) */
+    const runOfTab = new Map(store.get().tabs.flatMap((tab): [string, string][] => (tab.role === 'orchestrator' && tab.runId ? [[tab.id, tab.runId]] : [])))
     const beginScripts = async (tabId: string): Promise<void> => {
       const { tabs, projects } = store.get()
       const tab = tabs.find((candidate) => candidate.id === tabId && candidate.role === 'orchestrator')

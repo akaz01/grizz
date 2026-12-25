@@ -24,25 +24,26 @@ Grizz is a terminal workspace: the shells and AI tools inside it run as you, wit
 
 ### When it asks
 
-This applies to the Orchestrator. Workers always start in their own “ask first” mode, whichever you pick.
+This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking.
 
 | | Ask every time (default) | Auto-accept | Accept everything |
 |---|---|---|---|
 | Read project files | The AI tool's own rules | No, except secrets such as `.env` | No |
-| Edit project files | Yes | No in the chat view, except secrets and AI instruction files such as `CLAUDE.md`. Yes in the terminal view (Claude, agy) | No |
+| Edit project files (Claude, agy) | Yes | No in the chat view, except secrets and AI instruction files such as `CLAUDE.md`. Yes in the terminal view (Claude, agy) | No |
 | Search the web | Yes | No in the chat view. Opening a web address asks | No |
 | Tests, builds, lint, `git status`, `git commit` | Yes | No | No |
 | Run a script or `npm run` that changed after the chat started | Yes | **Yes**, with the reason. You can allow it for the whole chat | No |
 | Delete, push, install, send out, leave the project folder | Yes | Yes | No |
-| Start a worker | Yes | No, unless the project's git runs commands on its own | No |
+| Start a worker | Once per run | No, unless the project's git runs commands on its own | No |
+| Use a tab you opened, or run more than five workers | Yes | Yes | No |
 | Commands Grizz does not know | Yes | Yes | No |
 
-“Accept everything” goes back to the previous mode when the app restarts, unless you choose to keep it. Codex runs in its own sandbox and may still ask on its own.
+“Accept everything” goes back to the previous mode when the app restarts, unless you choose to keep it. AI tools may still ask on their own.
 
 ### What it cannot stop
 
 - **Code inside tests and builds.** `npm test` runs your project's code, including code the AI just wrote. Auto-accept does not look inside it. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
-- **Files a script loads.** Grizz checks the script being run, not the other files it imports.
+- **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
@@ -79,25 +80,26 @@ Grizz는 터미널 작업 공간입니다. 그 안의 셸과 AI 도구는 내 �
 
 ### 묻는 때
 
-Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 “먼저 묻기”로 켜집니다.
+Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다.
 
 | | 매번 묻기 (처음 값) | 자동 수락 | 모두 자동 수락 |
 |---|---|---|---|
 | 프로젝트 파일 읽기 | AI 도구의 규칙대로 | 묻지 않음 (`.env` 같은 비밀은 물음) | 묻지 않음 |
-| 프로젝트 파일 고치기 | 물음 | 대화창은 묻지 않음 (비밀과 `CLAUDE.md` 같은 AI 지시문은 물음). 터미널로 볼 때(Claude·agy)는 물음 | 묻지 않음 |
+| 프로젝트 파일 고치기 (Claude·agy) | 물음 | 대화창은 묻지 않음 (비밀과 `CLAUDE.md` 같은 AI 지시문은 물음). 터미널로 볼 때(Claude·agy)는 물음 | 묻지 않음 |
 | 웹 검색 | 물음 | 대화창은 묻지 않음. 웹 주소 열기는 물음 | 묻지 않음 |
 | 시험, 빌드, 검사, `git status`, `git commit` | 물음 | 묻지 않음 | 묻지 않음 |
 | 대화를 시작한 뒤 바뀐 스크립트나 `npm run` 실행 | 물음 | 까닭과 함께 **물음**. 그 대화 동안 허용할 수 있음 | 묻지 않음 |
 | 지우기, 올리기, 설치, 외부로 보내기, 프로젝트 밖 | 물음 | 물음 | 묻지 않음 |
-| 일꾼 띄우기 | 물음 | 묻지 않음 (프로젝트의 git이 스스로 명령을 실행하면 물음) | 묻지 않음 |
+| 일꾼 띄우기 | 지휘마다 처음 한 번 | 묻지 않음 (프로젝트의 git이 스스로 명령을 실행하면 물음) | 묻지 않음 |
+| 내가 열어 둔 탭 맡기기, 일꾼을 다섯보다 늘리기 | 물음 | 물음 | 묻지 않음 |
 | Grizz가 모르는 명령 | 물음 | 물음 | 묻지 않음 |
 
-“모두 자동 수락”은 유지를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아갑니다. Codex는 자기 보안 상자 안에서 돌며, 따로 물을 수 있습니다.
+“모두 자동 수락”은 유지를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아갑니다. AI 도구가 스스로 따로 물을 수는 있습니다.
 
 ### 막지 못하는 것
 
 - **시험과 빌드가 실행하는 코드.** `npm test`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 그 속을 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
-- **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다.
+- **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.

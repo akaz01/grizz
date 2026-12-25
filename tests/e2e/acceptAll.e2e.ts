@@ -67,6 +67,7 @@ test('처음 켤 때만 안내하고, 취소하면 켜지지 않는다', async (
   await page.keyboard.press('Escape')
   await expect(dialog()).toHaveCount(0)
   await expect(chip()).toHaveAccessibleName('허락: 자동 수락')
+  await expect(chip()).toBeFocused()
 
   // 좁은 창에서도 단추까지 다 보인다
   await choose(/^모두 자동 수락/)

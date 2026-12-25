@@ -285,6 +285,20 @@ test('자동 수락: 대화 중에 바뀐 스크립트를 실행할 때만 까�
     await shot(`script-bar-${width}`)
     expect(layout).toEqual({ isAtRight: true, isBelow: true, rows: 1, isCut: false })
   }
+  // 창이 가장 낮고 명령이 아주 길어도 까닭·폴더·셸과 단추가 함께 보인다
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1200, 500))
+  await expect.poll(() => page.evaluate(() => window.outerHeight)).toBeLessThan(520)
+  const isAllShown = await bar.evaluate((card) => {
+    const code = card.querySelector('.askcard__code')!
+    const before = code.textContent
+    code.textContent = 'node src/gen.js '.repeat(62)
+    const body = card.querySelector('.askcard__body')!
+    const isShown = body.scrollHeight <= body.clientHeight + 1 && card.getBoundingClientRect().top >= 0 && code.scrollHeight > 0
+    code.textContent = before
+    return isShown
+  })
+  expect(isAllShown).toBe(true)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1650, 850))
   await bar.getByRole('button', { name: '이 대화 동안 허용' }).click()
   await expect(page.locator('.chat__bubble--ai').last()).toContainText('결과:GEN-1', { timeout: 20_000 })
   writeFileSync(gen, 'console.log("GEN-2")')

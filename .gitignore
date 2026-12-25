@@ -9,3 +9,4 @@ playwright-report/
 release/
 # 음성 받아쓰기 엔진 실행 파일 (whisper.cpp, 61MB): 설치 파일을 만들 때 넣는다
 vendor/
+release-github/

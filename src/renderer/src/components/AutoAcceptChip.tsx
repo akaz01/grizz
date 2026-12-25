@@ -41,6 +41,7 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
   const hasSeenAcceptAll = useSettings((state) => state.settings.hasSeenAcceptAll)
   const updateSettings = useSettings((state) => state.update)
   const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const chosen = tab.autoAccept ?? 'ask'
 
   useEffect(() => {
@@ -64,8 +65,10 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
   function choose(mode: AutoAcceptMode): void {
     setOpen(false)
     if (mode === chosen) return
-    if (mode === 'all' && !hasSeenAcceptAll) setAsking(true)
-    else apply(mode)
+    if (mode === 'all' && !hasSeenAcceptAll) {
+      buttonRef.current?.focus() // 안내 창을 닫으면 이 단추로 돌아온다 (목록은 사라진다)
+      setAsking(true)
+    } else apply(mode)
   }
 
   function apply(mode: AutoAcceptMode, isKept?: boolean): void {
@@ -81,6 +84,7 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
   return (
     <div className="acceptpick" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className={`acceptpick__button acceptpick__button--${chosen}`}
         aria-haspopup="menu"
