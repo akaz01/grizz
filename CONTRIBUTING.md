@@ -25,3 +25,6 @@ npm run typecheck; npm run lint; npm test; npm run test:e2e
 
 공개 이슈로 올리지 말고 GitHub의 Security 탭에서 비공개로 알려 주세요.
 Please report vulnerabilities privately through the repository's Security tab, not in a public issue.
+
+방법은 [SECURITY.md](SECURITY.md)에, 권한 코드를 읽어 보고 싶다면 [검토 안내](docs/review-guide.md)에 있어요. 꼭 읽어야 하는 것은 아니에요.
+See [SECURITY.md](SECURITY.md), and the optional [review guide](docs/review-guide.md) if you'd like to read the permission code.
