@@ -75,6 +75,9 @@ describe('isPlainCommand', () => {
     // 경로에 빈칸이 있는데 따옴표가 없으면 셸은 C:/work/my 와 shop/a 로 읽는다
     expect(isPlainCommand('mkdir C:/work/my shop/a', project)).toBe(false)
     expect(isPlainCommand('grep -rn KEY "C:/work/shop"', 'C:\\work\\shop')).toBe(false)
+    // Git Bash는 따옴표 밖의 역슬래시를 지운다: C:\\work\\shop/a.js 는 C:workshop/a.js 가 되어 다른 파일을 실행한다
+    expect(['gitbash', 'powershell'].map((shell) => isPlainCommand('node C:\\work\\shop/a.js', 'C:\\work\\shop', shell as 'gitbash'))).toEqual([false, true])
+    expect(isPlainCommand('node C:/work/shop/a.js', 'C:\\work\\shop')).toBe(true)
   })
 })
 

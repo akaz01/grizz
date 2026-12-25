@@ -21,7 +21,7 @@ export interface ScriptBaseline {
 }
 
 export const PACKAGE_FILE = 'package.json'
-const SCRIPT_FILE = /\.(?:[cm]?js|[cm]?ts|tsx|py)$/i
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|py|bat|cmd|ps1|sh)$/i
 /** 직접 만든 스크립트가 없는 폴더 */
 const SKIPPED: ReadonlySet<string> = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'site-packages'])
 /** 아주 큰 프로젝트에서 컴퓨터가 오래 바쁘지 않게. 넘은 파일은 지문이 없어, 손댔으면 되돌려도 묻는다 */
@@ -59,14 +59,25 @@ export async function fingerprint(path: string): Promise<string | null> {
   return bytes && createHash('sha256').update(bytes).digest('hex')
 }
 
-/** package.json의 scripts. 없거나 읽을 수 없으면 null */
-export async function readScripts(path: string): Promise<PackageScripts | null> {
+async function readPackage(path: string): Promise<Record<string, unknown> | null> {
   try {
     const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
-    return isRecord(parsed) ? textValues(parsed.scripts) : null
+    return isRecord(parsed) ? parsed : null
   } catch {
     return null
   }
+}
+
+/** package.json의 scripts. 없거나 읽을 수 없으면 null */
+export async function readScripts(path: string): Promise<PackageScripts | null> {
+  const parsed = await readPackage(path)
+  return parsed && textValues(parsed.scripts)
+}
+
+/** 폴더를 실행할 때(node .) 실행되는 파일 */
+export async function mainOf(folder: string): Promise<string> {
+  const main = (await readPackage(join(folder, PACKAGE_FILE)))?.main
+  return join(folder, typeof main === 'string' ? main : 'index.js')
 }
 
 /** 프로젝트의 폴더를 하나씩 돌며 파일 경로를 준다. (링크로 된 폴더는 따라가지 않는다) */
@@ -89,33 +100,39 @@ export async function packageFolders(projectPath: string): Promise<string[]> {
   return folders
 }
 
-/** 대화를 시작할 때: 시각과 맨 위의 package.json만 적는다. (자동 수락을 쓰지 않으면 이것으로 끝이다) */
+/** 대화를 시작할 때: 시각과 맨 위의 package.json을 적는다. */
 export async function newBaseline(projectPath: string): Promise<ScriptBaseline> {
   const startedAt = Date.now()
   const scripts = await readScripts(join(projectPath, PACKAGE_FILE))
   return { startedAt, projectPath, isCaptured: false, packages: scripts ? { [PACKAGE_FILE]: scripts } : {}, files: {}, allowed: [] }
 }
 
-/** 나머지 package.json과 스크립트 파일의 지문. 시작한 뒤 이미 손댄 파일은 처음 모습을 알 수 없으므로 뺀다. */
-export async function captureProject({ projectPath, startedAt }: ScriptBaseline): Promise<Pick<ScriptBaseline, 'packages' | 'files'>> {
+/** 시작한 뒤로 손대지 않은 파일인지. 읽은 뒤에 부른다: 읽는 사이에 고쳤으면 처음 모습이 아니다 */
+const isOriginal = async (path: string, startedAt: number): Promise<boolean> => ((await touchedAt(path)) ?? Infinity) < startedAt
+
+/** 하위 폴더의 package.json들. 도중에 자동 수락으로 바꿔도 의존성만 바뀐 것을 가려낼 수 있게, 무엇을 골랐든 적어 둔다. */
+export async function capturePackages({ projectPath, startedAt }: ScriptBaseline): Promise<ScriptBaseline['packages']> {
   const packages: Record<string, PackageScripts> = {}
+  for (const folder of await packageFolders(projectPath)) {
+    const path = join(folder, PACKAGE_FILE)
+    const scripts = await readScripts(path)
+    if (scripts && (await isOriginal(path, startedAt))) packages[keyOf(projectPath, path)] = scripts
+  }
+  return packages
+}
+
+/** 스크립트 파일의 지문. 시작한 뒤 이미 손댄 파일은 처음 모습을 알 수 없으므로 뺀다. */
+export async function captureFiles({ projectPath, startedAt }: ScriptBaseline): Promise<ScriptBaseline['files']> {
   const files: Record<string, string> = {}
   let count = 0
-  // 읽은 뒤에 시각을 본다: 읽는 사이에 고쳤으면 버린다
-  const isOriginal = async (path: string): Promise<boolean> => ((await touchedAt(path)) ?? Infinity) < startedAt
   for await (const { path, name } of filesUnder(projectPath)) {
-    if (name === PACKAGE_FILE) {
-      const scripts = await readScripts(path)
-      if (scripts && (await isOriginal(path))) packages[keyOf(projectPath, path)] = scripts
-      continue
-    }
     if (count >= MAX_FILES || !SCRIPT_FILE.test(name)) continue
     count++
     const size = (await stat(path).catch(() => null))?.size ?? Infinity
     const print = size <= MAX_FILE_BYTES ? await fingerprint(path) : null
-    if (print && (await isOriginal(path))) files[keyOf(projectPath, path)] = print
+    if (print && (await isOriginal(path, startedAt))) files[keyOf(projectPath, path)] = print
   }
-  return { packages, files }
+  return files
 }
 
 /** 저장한 기준을 읽는다. 모양이 틀리면 null */

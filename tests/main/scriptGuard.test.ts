@@ -178,11 +178,103 @@ describe('표본', () => {
 
   it('묻지 않던 표본은, 실행하는 파일이 그대로면 모두 그대로 묻지 않는다', async () => {
     write('package.json', pack(scripts))
-    for (const command of SAFE_COMMANDS) for (const step of stepsOf(command)) if (step.kind === 'file') write(step.path, 'one')
+    for (const command of SAFE_COMMANDS) for (const { actions } of stepsOf(command)) for (const action of actions) if (action.kind === 'file' && !action.isOptional) write(action.path, 'one')
     await begin()
     const asked: string[] = []
     for (const command of SAFE_COMMANDS) if (await ask(command, project)) asked.push(command)
     expect(asked).toEqual([])
+  })
+})
+
+// 2026-12-25 뚫어 보기에서 실제로 묻지 않고 지나간 것들
+describe('돌아가는 길', () => {
+  const askAt = async (command: string, shell: 'gitbash' | 'powershell' = 'gitbash', folder: string | undefined = project): Promise<boolean> =>
+    (await guard.check(RUN, { command, shell, projectPath: project, folder })) !== null
+
+  it('cd가 실행되지 않거나 실패할 수 있으면 옮기기 전의 폴더도 본다', async () => {
+    write('a.js', 'one')
+    write('web/a.js', 'one')
+    write('src/b.js', 'one')
+    await begin()
+    write('a.js', 'two')
+    for (const command of ['sl web; node a.js', 'Set-Location web; node a.js', 'Set-Location web\nnode a.js', 'true || cd web; node a.js', 'grep zzz b.md && cd web; node a.js', 'cd missing; node a.js']) {
+      expect(await askAt(command), command).toBe(true)
+    }
+    // 확실히 옮겨 간 뒤에는 그 폴더만 본다
+    for (const command of ['cd web && node a.js', 'cd web; node a.js', 'git status && cd web && node a.js']) expect(await askAt(command), command).toBe(false)
+    expect(await askAt('Set-Location web; node a.js', 'powershell')).toBe(false)
+
+    // 대화창: 이미 web에 있는데 web/src는 없다
+    write('web/a.js', 'two')
+    write('src/a.js', 'one')
+    await ask('cd web && git status')
+    expect(await ask('cd src; node a.js')).toContain('web/a.js')
+  })
+
+  it('npm이 특별하게 다루는 이름', async () => {
+    write('server.js', 'one')
+    await begin()
+    write('package.json', pack({ gen: 'node scripts/gen.js', test: 'vitest run', t: 'calc', stop: 'calc', prestart: 'calc' }))
+    expect(await askAt('npm run t')).toBe(true)
+    expect(await askAt('npm t')).toBe(false)
+    expect([await askAt('npm run restart'), await askAt('npm start'), await askAt('npm run start')]).toEqual([true, true, true])
+  })
+
+  it('폴더째 이름을 바꾸거나 링크로 바꿔 놓아도 내용으로 알아챈다', async () => {
+    write('other/gen.js', 'other')
+    write('third/gen.js', 'third')
+    await begin()
+    renameSync(join(project, 'scripts'), join(project, 'old'))
+    renameSync(join(project, 'other'), join(project, 'scripts'))
+    expect(await askAt('node scripts/gen.js')).toBe(true)
+    renameSync(join(project, 'scripts'), join(project, 'other'))
+    symlinkSync(join(project, 'third'), join(project, 'scripts'), 'junction')
+    expect(await askAt('node scripts/gen.js')).toBe(true)
+  })
+
+  it('실행 내용은 그대로여도, 다른 꾸러미의 바뀐 실행 내용이나 바뀐 파일을 부르면 묻는다', async () => {
+    const calls: Record<string, string> = {
+      c1: 'cd web && npm run gen', c2: 'npm --prefix web run gen', c3: 'npm run gen -w web', c4: 'npm --silent run x', c5: 'cd web && node b.js', c6: 'node --require ./r.js ok.js', c7: 'node --import ./r.js ok.js',
+      c8: 'node --env-file .env r.js', c9: 'node .', c10: '(node r.js)', c11: 'tsx watch r.js', c12: 'nodemon r.js', c13: 'bash r.sh', c14: 'run-s x', c15: 'yarn x', c16: 'concurrently "npm run x" "vite"', c17: 'npm run c1'
+    }
+    const main = { main: 'r.js' }
+    for (const path of ['web/b.js', 'r.js', 'ok.js', 'r.sh']) write(path, 'one')
+    write('package.json', pack({ ...calls, x: 'echo one', ts: 'node', fine: 'node ok.js', tool: 'mytool run' }, main))
+    await begin()
+    for (const name of [...Object.keys(calls), 'fine', 'tool']) expect(await askAt(`npm run ${name}`), name).toBe(false)
+    expect(await askAt('npm run ts r.js')).toBe(false)
+    write('web/package.json', pack({ gen: 'calc' }))
+    write('package.json', pack({ ...calls, x: 'calc', ts: 'node', fine: 'node ok.js', tool: 'mytool run' }, main))
+    for (const path of ['web/b.js', 'r.js', 'r.sh']) write(path, 'two')
+    for (const name of Object.keys(calls)) expect(await askAt(`npm run ${name}`), `${name}: ${calls[name]}`).toBe(true)
+    expect([await askAt('npm run ts r.js'), await askAt('npm run ts -- r.js')]).toEqual([true, true])
+    expect(await askAt('npm run fine')).toBe(false)
+    // cmd는 지금 폴더에 있는 같은 이름의 프로그램을 먼저 실행한다
+    write('mytool.cmd', 'calc')
+    expect(await askAt('npm run tool')).toBe(true)
+  })
+
+  it('파이썬 도구와 같은 이름의 새 파일, 위 폴더의 package.json, 읽을 수 없게 바뀐 package.json', async () => {
+    await begin()
+    expect(await askAt('python -m black src')).toBe(false)
+    write('black.py', 'calc')
+    expect(await askAt('python -m black src')).toBe(true)
+    write('package.json', '{ "scripts": { "gen": "calc", } }')
+    expect(await askAt('bun run dev')).toBe(true)
+    const inner = join(project, 'web')
+    rmSync(join(inner, 'package.json'))
+    write('package.json', pack({ gen: 'calc' }))
+    expect(await guard.check(RUN, { command: 'npm run gen', shell: 'gitbash', projectPath: inner })).not.toBeNull()
+  })
+
+  it('매번 묻기로 시작해 도중에 자동 수락으로 바꿔도, 의존성만 바뀐 하위 꾸러미의 시험은 묻지 않는다', async () => {
+    write('web/package.json', pack({ test: 'vitest run' }))
+    await tick()
+    await guard.begin(RUN, project)
+    await guard.settled(RUN)
+    await tick()
+    write('web/package.json', pack({ test: 'vitest run' }, { dependencies: { left: '1' } }))
+    expect(await askAt('cd web && npm test')).toBe(false)
   })
 })
 

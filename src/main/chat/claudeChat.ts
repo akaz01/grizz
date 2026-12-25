@@ -83,7 +83,7 @@ export class ClaudeChat {
   private hasReady = false
   private readonly permissions = new Map<string, PendingPermission>()
   /** 자동 수락할지 알아보는 중인 요청 */
-  private readonly deciding = new Set<string>()
+  private readonly deciding = new Map<string, ParsedLine>()
   private readonly waiting = new Map<string, Waiting>()
   private exitWaiters: (() => void)[] = []
 
@@ -230,11 +230,15 @@ export class ClaudeChat {
           this.settlePermission(parsed, verdict)
           return
         }
-        this.deciding.add(parsed.requestId)
+        this.deciding.set(parsed.requestId, parsed)
         void verdict
           .catch((): AcceptVerdict => ({ isAccepted: false }))
           // 알아보는 사이에 Claude가 거둬들였거나 꺼졌으면 답하지 않는다
-          .then((settled) => this.deciding.delete(parsed.requestId) && this.settlePermission(parsed, settled))
+          .then((settled) => {
+            if (this.deciding.get(parsed.requestId) !== parsed) return
+            this.deciding.delete(parsed.requestId)
+            this.settlePermission(parsed, settled)
+          })
         return
       }
       case 'cancel-request':

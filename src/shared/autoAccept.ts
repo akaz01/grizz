@@ -137,12 +137,15 @@ function withoutProjectPath(command: string, projectPath: string, shell: ShellKi
   const parts = projectPath.replace(/[\\/]+$/, '').split(/[\\/]+/)
   // 드라이브만 있는 경로(C:\)는 떼지 않는다: 컴퓨터 전체가 프로젝트가 된다
   if (parts.length < 2) return command
-  const folders = parts.slice(1).map(escapeRegExp).join(String.raw`[\\/]+`)
+  const names = parts.slice(1).map(escapeRegExp)
   // Git Bash는 C:/work 를 /c/work 로도 적는다
   const drive = shell === 'gitbash' && /^[a-z]:$/i.test(parts[0]) ? `(?:${parts[0]}|/${parts[0][0]})` : escapeRegExp(parts[0])
-  const pattern = String.raw`${drive}[\\/]+${folders}`
-  const before = /^[\w.:\\/가-힣-]+$/.test(projectPath) ? String.raw`^|[\s"']` : `["']`
-  return command.replace(new RegExp(String.raw`(${before})${pattern}(?=$|[\s"';&|]|[\\/])`, 'gi'), '$1.')
+  const replaceAfter = (text: string, before: string, slash: string): string =>
+    text.replace(new RegExp(String.raw`(${before})${drive}${slash}+${names.join(`${slash}+`)}(?=$|[\s"';&|]|[\\/])`, 'gi'), '$1.')
+  const quoted = replaceAfter(command, `["']`, String.raw`[\\/]`)
+  if (!/^[\w.:\\/가-힣-]+$/.test(projectPath)) return quoted
+  // Git Bash는 따옴표 밖의 역슬래시를 지운다: C:\work\shop/a.js 는 C:workshop/a.js 가 되므로 프로젝트 경로로 보지 않는다
+  return replaceAfter(quoted, String.raw`^|\s`, shell === 'gitbash' ? '/' : String.raw`[\\/]`)
 }
 
 const KNOWN_COMMAND = new RegExp(`^(?:${KNOWN_COMMAND_BODY})$`, 'i')

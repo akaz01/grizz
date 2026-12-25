@@ -21,6 +21,31 @@ async function started(): Promise<ReturnType<typeof setup>> {
 
 const statuses = (events: ChatEvent[]): string[] => events.flatMap((event) => (event.type === 'status' ? [event.status] : []))
 
+it('알아보는 사이에 거둔 요청의 번호가 다시 쓰여도, 옛 판정이 새 요청에 답하지 않는다', async () => {
+  const child = new FakeChatChild()
+  const events: ChatEvent[] = []
+  const answers: ((isAccepted: boolean) => void)[] = []
+  const chat = new ClaudeChat({
+    spawn: () => child,
+    onEvent: (event) => events.push(event),
+    autoAccept: () => new Promise((resolve) => answers.push((isAccepted) => resolve({ isAccepted })))
+  })
+  chat.start()
+  await settle()
+  const ask = (command: string): void =>
+    child.emitLine({ type: 'control_request', request_id: 'same', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, permission_suggestions: [] } })
+  ask('npm test')
+  child.emitLine({ type: 'control_cancel_request', request_id: 'same' })
+  ask('git push')
+  await settle()
+  answers[0](true)
+  await settle()
+  expect(events.filter(({ type }) => type === 'auto-accepted' || type === 'permission')).toEqual([])
+  answers[1](false)
+  await settle()
+  expect(events.flatMap((event) => (event.type === 'permission' ? [event.permission.summary] : []))).toEqual(['git push'])
+})
+
 describe('ClaudeChat', () => {
   it('켜면 시작 요청을 보내고, 답이 오면 기다리는 상태가 된다', async () => {
     const { chat, events } = await started()

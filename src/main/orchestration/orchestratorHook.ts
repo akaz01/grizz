@@ -115,7 +115,7 @@ function autoAcceptLines(mode: AutoAcceptMode): string[] {
     '    $bytes = [Text.Encoding]::UTF8.GetBytes($line + [char]10)',
     '    $pipe.Write($bytes, 0, $bytes.Length)',
     '    $answer = (New-Object IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json',
-    "    if ($answer.data -isnot [string]) { throw 'no answer' }",
+    "    if ($answer.data -isnot [string] -or $answer.data -notlike '*permissionDecision*') { throw 'no answer' }",
     '    $json = $answer.data',
     '  }'
   ]
