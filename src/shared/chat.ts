@@ -42,6 +42,8 @@ export interface ChatPermission {
   canAllowAlways: boolean
   /** 여러 줄·잘림·다른 설정이 있어 자세한 내용을 펼쳐 보여 줘야 하는지 */
   isDetailImportant: boolean
+  /** 자동 수락인데도 묻는 까닭 (대화를 시작한 뒤 바뀐 스크립트) */
+  concern?: string
 }
 
 /** 화면에 보내는 채팅 사건 */

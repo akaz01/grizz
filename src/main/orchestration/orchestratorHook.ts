@@ -5,14 +5,12 @@
 // 사용자의 Claude 설정 파일은 건드리지 않는다: 앱이 userData에 따로 만든 설정 파일을 그 실행에만 `--settings`로 준다.
 // hook 스크립트는 파일이 아니라 설정 안의 인자(-EncodedCommand)에 들어 있어, 실행 중에 스크립트 파일을 바꿔치기할 수 없다.
 import { spawn } from 'node:child_process'
-import { deflateRawSync } from 'node:zlib'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Result } from '../../shared/ipc'
-import { CLI_NAME } from '../../shared/control'
-import { MAX_AUTO_COMMAND_LENGTH, UNSAFE_IN_POWERSHELL_BODY, type AutoAcceptMode } from '../../shared/autoAccept'
-import { DISCARD_BODY, HEADS_BODY, KNOWN_COMMAND_PIECES, KNOWN_COMMAND_TEMPLATE, MOVES_BODY, QUOTED_BODY, SHELL_CHARS_BODY, NPX_TOOL_BODY, SECRET_READ_BODY } from '../../shared/plainCommand'
-import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
+import { CLI_NAME, CONTROL_ENV_PIPE, CONTROL_ENV_TOKEN, clientTimeoutMs, HOOK_CHECK_COMMAND } from '../../shared/control'
+import type { AutoAcceptMode } from '../../shared/autoAccept'
+import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
 import { writeIfChanged } from '../control/cliInstall'
 import { t, type TextKey } from '../../shared/i18n'
 
@@ -28,18 +26,19 @@ const settingsName = (role: HookRole, mode: AutoAcceptMode): string => {
 
 const BACKSLASH = String.fromCharCode(0x5c)
 const CRLF = String.fromCharCode(13, 10)
-const LINE_FEED = String.fromCharCode(10)
 const ALLOW_REASON = 'Grizz: mterm'
-const AUTO_REASON = 'Grizz: automatic acceptance chosen by the user'
+export const AUTO_REASON = 'Grizz: automatic acceptance chosen by the user'
 /** 모두 자동 수락: 허락 창이 뜨는 도구들. (질문 도구는 넣지 않는다: 사용자의 답이 있어야 한다) */
 const ALL_MODE_TOOLS: readonly string[] = [...CLAUDE_COMMAND_TOOLS, 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'mcp__.*']
-const ASK_REASON = 'Grizz: the user confirms every shell command of the orchestrator'
+export const ASK_REASON = 'Grizz: the user confirms every shell command of the orchestrator'
 /** 출력하지 못했을 때: 종료 코드 2 = Claude가 그 도구 호출을 막는다 (빈 출력 + 0 이면 원래 규칙으로 진행해 빈틈이 생긴다) */
 const BLOCK_EXIT_CODE = 2
-/** 줄여 둔 명령 규칙 */
-const PACKED_RULE = deflateRawSync([KNOWN_COMMAND_TEMPLATE, ...KNOWN_COMMAND_PIECES.flat()].join(LINE_FEED), { level: 9 }).toString('base64')
-/** hook에서 명령 하나를 견주는 데 쓰는 최대 시간 */
-const MATCH_LIMIT_SECONDS = 2
+/** 앱의 통로에 접속하기를 기다리는 시간 */
+const PIPE_CONNECT_MS = 3000
+/** Windows 통로 주소에서 이름 앞에 붙는 글자 수 */
+const PIPE_ROOT_LENGTH = 9
+/** hook이 앱의 답(사용자가 막대에서 고른 것)을 기다리는 최대 시간(초). 넘으면 Claude가 평소처럼 묻는다 */
+const AUTO_HOOK_TIMEOUT_SECONDS = Math.ceil(clientTimeoutMs(HOOK_CHECK_COMMAND, {}) / 1000) + 30
 /** 자체 확인에서 hook 한 번의 답을 기다리는 시간 */
 const SELF_TEST_TIMEOUT_MS = 20_000
 
@@ -61,7 +60,6 @@ export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode
   // .NET의 $ 는 끝 줄바꿈 앞에서도 맞으므로 \A ... \z 로 고정한다.
   const pattern = `${BACKSLASH}A(?:${CONTROL_LINE_BODY})${BACKSLASH}z`
   assertSafeForPowerShell(pattern)
-  for (const text of [SECRET_READ_BODY, NPX_TOOL_BODY, MOVES_BODY, QUOTED_BODY, DISCARD_BODY, SHELL_CHARS_BODY, HEADS_BODY]) assertSafeForPowerShell(text)
   const isShellTool = CLAUDE_SHELL_TOOLS.map((tool) => `$tool -ceq '${tool}'`).join(' -or ')
   const isWorker = role === 'worker'
   const failCode = isWorker ? 0 : BLOCK_EXIT_CODE
@@ -80,7 +78,7 @@ export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode
     `  if ((${isShellTool}) -and $command -is [string] -and $command.Length -le ${MAX_CONTROL_LINE_LENGTH} -and [regex]::IsMatch($command, $pattern)) {`,
     `    $json = ${hookOutput('allow', ALLOW_REASON)}`,
     '  }',
-    ...(role === 'orchestrator' ? autoAcceptLines(mode, isShellTool) : []),
+    ...(role === 'orchestrator' ? autoAcceptLines(mode) : []),
     '} catch {',
     `  $json = ${otherwise}`,
     '}',
@@ -101,46 +99,24 @@ export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode
 }
 
 /**
- * 자동 수락일 때 hook에 더하는 줄. auto: 안전하다고 아는 명령만 통과(shared/autoAccept.ts의 isPlainCommand와 같은 판정), all: 모두 통과.
- * (파일 고치기는 auto에서도 Claude가 묻는다: 링크·지키는 폴더까지 따지는 경로 검사는 앱 안에서만 한다)
- * 여기서 오류가 나면 바깥의 catch가 ask로 되돌린다.
+ * 자동 수락일 때 hook에 더하는 줄. all: 모두 통과. auto: 앱에 물어 앱의 답을 그대로 낸다.
+ * 규칙을 hook 안에 넣지 않는다: Claude Code는 약 8천 자가 넘는 hook 명령줄을 막고 그 도구 호출도 막는다(2.1.358에서 확인). 앱만 판단하면 규칙도 한곳에만 있다.
+ * (파일 고치기는 auto에서도 Claude가 묻는다: 이 hook은 셸 도구에만 건다)
+ * 통로가 없거나 답이 이상하면 오류가 나고, 바깥의 catch가 ask로 되돌린다.
  */
-function autoAcceptLines(mode: AutoAcceptMode, isShellTool: string): string[] {
-  const allow = `$json = ${hookOutput('allow', AUTO_REASON)}`
+function autoAcceptLines(mode: AutoAcceptMode): string[] {
   if (mode === 'ask') return []
-  if (mode === 'all') return [`  ${allow}`]
-  const fields = CLAUDE_SHELL_FIELDS.map((field) => `'${field}'`).join(', ')
+  if (mode === 'all') return [`  $json = ${hookOutput('allow', AUTO_REASON)}`]
   return [
-    `  $extra = @($payload.tool_input.PSObject.Properties | Where-Object { @(${fields}) -cnotcontains $_.Name })`,
-    `  if ((${isShellTool}) -and $extra.Count -eq 0 -and $command -is [string] -and $command.Trim() -ne '' -and $command.Length -le ${MAX_AUTO_COMMAND_LENGTH}) {`,
-    // 규칙은 길어서 명령줄에 그대로 넣을 수 없다. 줄여 둔 글(첫 줄은 틀, 그다음은 조각의 이름과 원문)을 풀어 앱과 같은 차례로 펼친다. 실행하는 글이 아니다
-    `    $packed = New-Object IO.MemoryStream(, [Convert]::FromBase64String('${PACKED_RULE}'))`,
-    `    $rule = (New-Object IO.StreamReader(New-Object IO.Compression.DeflateStream($packed, [IO.Compression.CompressionMode]::Decompress))).ReadToEnd().Split([char]10)`,
-    `    $known = $rule[0]`,
-    `    for ($i = 1; $i -lt $rule.Count; $i += 2) { $known = $known.Replace($rule[$i], $rule[$i + 1]) }`,
-    `    $known = '${BACKSLASH}A(?:' + $known + ')${BACKSLASH}z'`,
-    `    $secret = '${SECRET_READ_BODY}'`,
-    `    $options = 'IgnoreCase, CultureInvariant'`,
-    // 따옴표 앞의 역슬래시는 묻고, PowerShell 도구의 역슬래시는 경로 구분(/)으로 본다. (앱의 isPlainCommand와 같다)
-    `    $escaped = [regex]::IsMatch($command, '${BACKSLASH}x5C["${BACKSLASH}x27]')`,
-    `    $discard = '$null'`,
-    // PowerShell에서만 다르게 읽히는 것 (앱의 UNSAFE_IN_POWERSHELL과 같다)
-    `    if ($tool -ceq 'PowerShell') { $escaped = $escaped -or [regex]::IsMatch($command, '${UNSAFE_IN_POWERSHELL_BODY}', $options); $command = $command.Replace([string][char]92, '/'); $discard = '/dev/null' }`,
-    // 시간 제한: 넘으면 오류가 나서 묻게 된다
-    `    $limit = [TimeSpan]::FromSeconds(${MATCH_LIMIT_SECONDS})`,
-    `    $ok = -not $escaped -and -not $command.ToLowerInvariant().Contains($discard) -and [regex]::IsMatch($command, $known, $options, $limit) -and -not [regex]::IsMatch($command, $secret, $options, $limit)`,
-    // 두 번째 안전망 (앱의 startsWithKnownTools와 같다)
-    `    $bare = [regex]::Replace($command, '${QUOTED_BODY}', 'Q')`,
-    `    foreach ($pass in 1, 2) { $bare = [regex]::Replace($bare, '${DISCARD_BODY}', { param($m) ' ' + [regex]::Match($m.Value, '[ ;|&${BACKSLASH}r${BACKSLASH}n]${BACKSLASH}z').Value }, $options) }`,
-    `    if ([regex]::IsMatch($bare, '${SHELL_CHARS_BODY}')) { $ok = $false }`,
-    `    foreach ($part in [regex]::Split($bare, '[;|&${BACKSLASH}r${BACKSLASH}n]+')) { $part = [regex]::Replace($part.Trim(), '^${BACKSLASH}./', ''); if ($part -ne '' -and -not [regex]::IsMatch($part, '${HEADS_BODY}', $options)) { $ok = $false } }`,
-    // npx로 부르는 도구는 이 폴더에 설치된 것만 (앱의 acceptsCommand와 같다)
-    `    foreach ($found in [regex]::Matches($command, '${NPX_TOOL_BODY}', $options)) {`,
-    `      $name = $found.Groups[1].Value`,
-    `      if ($name.StartsWith('-')) { continue }`,
-    `      if ([regex]::IsMatch($command, '${MOVES_BODY}', $options) -or -not $payload.cwd -or @('', '.cmd' | Where-Object { -not (Test-Path -LiteralPath ([IO.Path]::Combine($payload.cwd, 'node_modules', '.bin', $name + $_))) }).Count) { $ok = $false }`,
-    `    }`,
-    `    if ($ok) { ${allow} }`,
+    '  else {',
+    `    $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $env:${CONTROL_ENV_PIPE}.Substring(${PIPE_ROOT_LENGTH}), 'InOut')`,
+    `    $pipe.Connect(${PIPE_CONNECT_MS})`,
+    `    $line = ConvertTo-Json -Compress @{ token = $env:${CONTROL_ENV_TOKEN}; command = '${HOOK_CHECK_COMMAND}'; args = @{ input = [Text.Encoding]::UTF8.GetString($buffer.ToArray()) } }`,
+    '    $bytes = [Text.Encoding]::UTF8.GetBytes($line + [char]10)',
+    '    $pipe.Write($bytes, 0, $bytes.Length)',
+    '    $answer = (New-Object IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json',
+    "    if ($answer.data -isnot [string]) { throw 'no answer' }",
+    '    $json = $answer.data',
     '  }'
   ]
 }
@@ -157,7 +133,8 @@ export function hookArgs(role: HookRole = 'orchestrator', mode: AutoAcceptMode =
  * 일꾼은 mterm으로 시작하는 명령일 때만 돌린다(if): 다른 명령마다 PowerShell을 띄워 느려지지 않게.
  */
 export function hookSettings(powershellPath: string, role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): string {
-  const run = { type: 'command', command: powershellPath, args: hookArgs(role, mode) }
+  const isAsking = role === 'orchestrator' && mode === 'auto'
+  const run = { type: 'command', command: powershellPath, args: hookArgs(role, mode), ...(isAsking ? { timeout: AUTO_HOOK_TIMEOUT_SECONDS } : {}) }
   const askedTools = mode === 'all' ? ALL_MODE_TOOLS : CLAUDE_COMMAND_TOOLS
   const entry =
     role === 'worker'

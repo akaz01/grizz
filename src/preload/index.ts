@@ -96,7 +96,7 @@ const api: MultitermApi = {
     getRuns: () => ipcRenderer.invoke(IPC.runsGet),
     onRunsChanged: (listener) => subscribe<RunSummary[]>(IPC.runsChanged, listener),
     stopAll: (runId) => ipcRenderer.invoke(IPC.runStopAll, runId),
-    replyApproval: (requestId, isApproved) => ipcRenderer.send(IPC.approvalReply, requestId, isApproved)
+    replyApproval: (requestId, reply) => ipcRenderer.send(IPC.approvalReply, requestId, reply)
   },
   updates: {
     get: () => ipcRenderer.invoke(IPC.updateGet),

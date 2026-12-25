@@ -168,7 +168,7 @@ export function startsWithKnownTools(command: string): boolean {
  * PowerShell에서만 다르게 읽히는 것: 작은따옴표 안의 큰따옴표(프로그램에 넘길 때 인자가 쪼개진다),
  * `|` 뒤의 cat(Get-Content라 앞의 글을 파일 이름으로 받을 수 있다)
  */
-export const UNSAFE_IN_POWERSHELL_BODY = String.raw`\x27[^\x27"]*"[^\x27]*\x27|\| *cat(?:$|[^A-Za-z0-9_-])`
+const UNSAFE_IN_POWERSHELL_BODY = String.raw`\x27[^\x27"]*"[^\x27]*\x27|\| *cat(?:$|[^A-Za-z0-9_-])`
 const UNSAFE_IN_POWERSHELL = new RegExp(UNSAFE_IN_POWERSHELL_BODY, 'i')
 
 /**

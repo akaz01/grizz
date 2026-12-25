@@ -106,6 +106,7 @@ const KEPT: Record<string, RegExp> = {
   'main/userDataFolder.ts': /^멀티텀$/, // 옛 저장 폴더 이름
   'main/settings/settingsStore.ts': /^\[Grizz\]/, // 개발자용 기록
   'main/workspace/workspaceStore.ts': /^\[Grizz\]/,
+  'main/orchestration/scriptGuard.ts': /^\[Grizz\]/,
   'main/speech/audio.ts': /시청해|구독과/, // 엔진이 지어내는 문장
   'main/speech/whisperEngine.ts': /^Claude, Codex, npm/, // 받아쓰기 용어 힌트
   'shared/tabTitle.ts': /터미널\|/, // 앱이 붙인 이름 알아보기

@@ -2,6 +2,7 @@
 // 지휘 명령(일꾼 띄우기·보고 등)은 지휘 담당(Orchestrator)에게 넘긴다.
 import {
   COMMANDS_BY_ROLE,
+  HOOK_CHECK_COMMAND,
   type ControlArgs,
   type ControlCommand,
   type ControlResponse
@@ -25,6 +26,8 @@ export interface ControlContext {
   runningTabIds: ReadonlySet<string>
   appVersion: string
   orchestration: OrchestrationApi | null
+  /** 터미널로 보는 Claude 지휘자의 hook이 묻는 것: 묻지 않고 실행해도 되는지 (scriptApproval.ts) */
+  checkHook?(grant: ControlGrant, args: ControlArgs, caller?: AbortSignal): Promise<ControlResponse>
 }
 
 export const CONTROL_GUIDE = [
@@ -78,6 +81,8 @@ export async function runControlCommand(
       return statusOf(grant, context)
     case 'guide':
       return { ok: true, data: { text: context.orchestration?.guide(grant) ?? CONTROL_GUIDE } }
+    case HOOK_CHECK_COMMAND:
+      return context.checkHook?.(grant, args, caller) ?? { ok: false, error: 'hook check is not available' }
     default:
       if (!context.orchestration) return { ok: false, error: 'orchestration is not available' }
       return context.orchestration.handle(command, args, grant, caller)

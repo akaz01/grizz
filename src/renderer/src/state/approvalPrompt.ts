@@ -25,12 +25,13 @@ function parseExec(value: unknown): { timeoutSeconds: number } | undefined | nul
 }
 
 function parseCommand(raw: Record<string, unknown>): CommandApprovalPrompt | null {
-  const { requestId, projectName, command, cwd, shell, why, restartOf } = raw
+  const { requestId, projectName, command, cwd, shell, why, restartOf, concern } = raw
   const exec = parseExec(raw.exec)
   if (exec === null || (exec && restartOf !== undefined)) return null
   if (!isFilled(requestId) || !isText(projectName) || !isFilled(command) || !isFilled(cwd) || !isText(why)) return null
   if (!SHELLS.includes(shell as ShellKind)) return null
   if (restartOf !== undefined && !isFilled(restartOf)) return null
+  if (concern !== undefined && !isFilled(concern)) return null
   return {
     kind: 'command',
     requestId,
@@ -40,7 +41,8 @@ function parseCommand(raw: Record<string, unknown>): CommandApprovalPrompt | nul
     shell: shell as ShellKind,
     why,
     ...(restartOf !== undefined ? { restartOf } : {}),
-    ...(exec ? { exec } : {})
+    ...(exec ? { exec } : {}),
+    ...(concern !== undefined ? { concern } : {})
   }
 }
 

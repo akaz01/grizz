@@ -58,27 +58,40 @@ function mtermRole() {
   }
 }
 
+function askPermission(tool, input) {
+  send({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'toolu_fake', name: tool, input }] } })
+  pendingPermission = `perm-${randomUUID()}`
+  send({
+    type: 'control_request',
+    request_id: pendingPermission,
+    request: {
+      subtype: 'can_use_tool',
+      tool_name: tool,
+      input,
+      // 진짜 Claude처럼 설정 파일(localSettings)에 저장하자고 제안한다. 앱은 이번 대화(session)로 바꿔 돌려보내야 한다.
+      permission_suggestions: [{ type: 'addRules', rules: [{ toolName: tool }], behavior: 'allow', destination: 'localSettings' }]
+    }
+  })
+}
+
+/** 명령을 앱에 청한다 (mterm exec: Codex 지휘자가 명령을 실행하는 길) */
+function runByApp(command) {
+  const { folder } = mterm('status').run
+  writeFileSync(`${folder}/c1.cmd.txt`, command)
+  return reply(`결과:${mterm(`exec --cmd-file ${folder}/c1.cmd.txt`).output}`)
+}
+
 function handleUser(text) {
   send({ type: 'system', subtype: 'init', session_id: sessionId, model: `fake-${model}` })
   if (text.includes('허락 시험')) {
     // "긴 경로": 프로젝트 밖의 긴 전체 경로 (허락 카드의 글이 잘리지 않는지 본다)
     const isLong = text.includes('긴 경로')
     const input = { file_path: isLong ? 'C:\\Users\\someone\\AppData\\Local\\Temp\\a-very-long-folder-name\\another-long-folder\\settings-notes.txt' : 'hello.txt', content: 'hi' }
-    send({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'toolu_fake', name: 'Write', input }] } })
-    pendingPermission = `perm-${randomUUID()}`
-    send({
-      type: 'control_request',
-      request_id: pendingPermission,
-      request: {
-        subtype: 'can_use_tool',
-        tool_name: 'Write',
-        input,
-        // 진짜 Claude처럼 설정 파일(localSettings)에 저장하자고 제안한다. 앱은 이번 대화(session)로 바꿔 돌려보내야 한다.
-        permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Write' }], behavior: 'allow', destination: 'localSettings' }]
-      }
-    })
-    return
+    return askPermission('Write', input)
   }
+  // "명령 시험: node a.js" → 그 명령을 실행해도 되는지 앱에 묻는다
+  if (text.startsWith('명령 시험: ')) return askPermission('Bash', { command: text.slice('명령 시험: '.length) })
+  if (text.startsWith('실행 시험: ')) return runByApp(text.slice('실행 시험: '.length))
   if (text.includes('정리 시험')) {
     const results = [false, true, false]
     results.forEach((isError, index) => {

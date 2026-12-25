@@ -142,5 +142,10 @@ export const EN_MAIN = {
   'Grizz 설정 폴더 경로에 이 터미널에서 쓸 수 없는 글자(% ! 등)가 있어 Orchestrator를 터미널로 띄우지 못했어요. 설정에서 기본 터미널을 PowerShell로 바꿔 주세요.': 'Grizz’s settings folder path has characters this terminal can’t use (such as % or !), so Orchestrator couldn’t start in a terminal. Change the default terminal to PowerShell in Settings.',
   '저장된 프로젝트 목록을 읽지 못했어요. 목록을 지키기 위해 이번에는 변경 내용을 저장하지 않아요. 앱을 다시 켜 주세요.': 'Couldn’t read the saved project list. To protect it, changes won’t be saved this time. Please restart the app.',
   '프로젝트 목록 파일이 망가져서 새로 시작해요. 이전 파일은 따로 보관해 두었어요.': 'The project list file was damaged, so the app is starting fresh. The old file was kept separately.',
-  '프로젝트 목록 파일을 읽을 수 없어 새로 시작해요. 이전 파일은 백업해 두었어요.': 'Couldn’t read the project list file, so the app is starting fresh. The old file was backed up.'
+  '프로젝트 목록 파일을 읽을 수 없어 새로 시작해요. 이전 파일은 백업해 두었어요.': 'Couldn’t read the project list file, so the app is starting fresh. The old file was backed up.',
+  '대화를 시작한 뒤 바뀐 스크립트예요: {0}': 'This script changed after the chat started: {0}',
+  '대화를 시작한 뒤 새로 생긴 스크립트예요: {0}': 'This script was created after the chat started: {0}',
+  '아직 없는 스크립트예요: {0}': 'This script doesn’t exist yet: {0}',
+  '대화를 시작한 뒤 package.json의 실행 내용이 바뀌었어요: {0} → {1}': 'This package.json script changed after the chat started: {0} → {1}',
+  '(그 밖에 {0}개 더)': '(and {0} more)'
 } as const

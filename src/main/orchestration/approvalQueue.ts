@@ -1,7 +1,7 @@
 // 확인 질문(일꾼 허용·탭 맡기기·명령 실행·일꾼 수 늘리기)을 앱 전체에서 한 줄로 세운다. (모든 지휘·프로젝트 공통)
 // 화면에는 한 번에 하나만 보낸다: 막대가 바뀌는 순간의 클릭이 다음 질문에 답하지 않게.
 // 답 시간은 질문을 실제로 화면에 보낸 때부터 센다. 줄에서 너무 오래 기다린 질문은 "시간 초과"로 끝낸다.
-import type { ApprovalPrompt, CommandApprovalPrompt, LimitApprovalPrompt, RelayApprovalPrompt, WorkerApprovalPrompt } from '../../shared/ipc'
+import type { ApprovalPrompt, ApprovalReply, CommandApprovalPrompt, LimitApprovalPrompt, RelayApprovalPrompt, WorkerApprovalPrompt } from '../../shared/ipc'
 
 /** 화면에 띄울 질문 (번호는 줄이 붙인다) */
 export type ApprovalRequest =
@@ -16,6 +16,8 @@ export type ApprovalRequest =
  * 사용자가 실제로 누른 것은 approved·declined 뿐이다.
  */
 export type ApprovalOutcome = 'approved' | 'declined' | 'timeout' | 'unavailable' | 'cancelled'
+/** approved-always: 까닭이 있는 명령에 "이 대화 동안 허용"을 눌렀다 */
+export type ApprovalAnswer = ApprovalOutcome | 'approved-always'
 
 export interface ApprovalQueueDeps {
   /** 화면에 보낸다. 창이 없어 보내지 못하면 false */
@@ -33,7 +35,7 @@ interface Entry {
   prompt: ApprovalPrompt
   /** 같은 지휘의 질문끼리 묶는 이름 (지휘가 끝나면 함께 거둔다) */
   group: string | undefined
-  resolve(outcome: ApprovalOutcome): void
+  resolve(outcome: ApprovalAnswer): void
   queueTimer: ReturnType<typeof setTimeout>
 }
 
@@ -43,7 +45,7 @@ export class ApprovalQueue {
 
   constructor(private readonly deps: ApprovalQueueDeps) {}
 
-  ask(request: ApprovalRequest, group?: string): Promise<ApprovalOutcome> {
+  ask(request: ApprovalRequest, group?: string): Promise<ApprovalAnswer> {
     return new Promise((resolve) => {
       const prompt = { ...request, requestId: this.deps.newId() } as ApprovalPrompt
       const entry: Entry = {
@@ -58,9 +60,11 @@ export class ApprovalQueue {
   }
 
   /** 사용자의 답. 지금 화면에 있는 질문에만 받는다. */
-  answer(requestId: string, isApproved: boolean): void {
-    if (this.current?.entry.prompt.requestId !== requestId) return
-    this.finishCurrent(isApproved ? 'approved' : 'declined', false)
+  answer(requestId: string, reply: ApprovalReply): void {
+    const prompt = this.current?.entry.prompt
+    if (prompt?.requestId !== requestId) return
+    const isAlways = reply === 'always' && prompt.kind === 'command' && prompt.concern !== undefined
+    this.finishCurrent(isAlways ? 'approved-always' : reply ? 'approved' : 'declined', false)
   }
 
   /** 그 지휘의 질문을 모두 거둔다. (줄에서 기다리던 것도, 화면에 있는 것도) */
@@ -84,7 +88,7 @@ export class ApprovalQueue {
     }
   }
 
-  private finishCurrent(outcome: ApprovalOutcome, shouldWithdraw: boolean): void {
+  private finishCurrent(outcome: ApprovalAnswer, shouldWithdraw: boolean): void {
     const shown = this.current
     if (!shown) return
     clearTimeout(shown.timer)

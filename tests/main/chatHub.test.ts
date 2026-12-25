@@ -147,6 +147,45 @@ describe('ChatHub', async () => {
     expect(eventsOf(messages).at(-1)).toEqual({ type: 'auto-accepted', summary: '일꾼 띄우기' })
   })
 
+  it('자동 수락: 바뀐 스크립트를 실행하면 까닭과 함께 묻고, "이 대화 동안 허용"은 앱이 기억한다. 모두 자동 수락은 보지 않는다', async () => {
+    let current = workspace({ autoAccept: 'auto' })
+    const allowed: (readonly string[])[] = []
+    const followed: string[] = []
+    const { hub, children, messages } = setup(workspace(), {
+      store: { get: () => current, update: (change) => change(current) },
+      scripts: {
+        check: async (_runId, { command }) => (command.includes('gen.js') ? { reason: '바뀐 스크립트', keys: ['file:gen.js'] } : null),
+        follow: async (_runId, { command }) => void followed.push(command),
+        allow: async (_runId, keys) => void allowed.push(keys)
+      }
+    })
+    await hub.start('t-orch', 'default')
+    const ask = (id: string, command: string): void =>
+      children[0].emitLine({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, permission_suggestions: [] } })
+    ask('p-test', 'npm test')
+    ask('p-gen', 'node gen.js')
+    ask('p-push', 'cd web && git push')
+    // 알아보는 사이에 Claude가 거둬들인 요청에는 카드를 띄우지도 답하지도 않는다
+    ask('p-gone', 'node gen.js')
+    children[0].emitLine({ type: 'control_cancel_request', request_id: 'p-gone' })
+    await settle()
+    const asked = eventsOf(messages).flatMap((event) => (event.type === 'permission' ? [event.permission] : []))
+    expect(asked.map(({ requestId, concern, canAllowAlways }) => [requestId, concern, canAllowAlways])).toEqual(
+      expect.arrayContaining([['p-gen', '바뀐 스크립트', true], ['p-push', undefined, false]])
+    )
+    expect(asked).toHaveLength(2)
+    expect(followed).toEqual(['cd web && git push'])
+    hub.decide('t-orch', 'p-gen', 'allow-always')
+    expect(allowed).toEqual([['file:gen.js']])
+    current = workspace({ autoAccept: 'all' })
+    ask('p-all', 'node gen.js')
+    await settle()
+    const answers = children[0].received.flatMap((item) => (item.type === 'control_response' ? [item.response as { request_id: string; response: object }] : []))
+    expect(answers.map(({ request_id }) => request_id)).toEqual(['p-test', 'p-gen', 'p-all'])
+    // Claude에게는 규칙을 남기지 않는다
+    expect(answers[1].response).toEqual({ behavior: 'allow', updatedInput: { command: 'node gen.js' } })
+  })
+
   it('지휘 채팅의 "이번 대화 동안 허락"은 acceptEdits 외의 모드로 바꾸는 제안을 버린다', async () => {
     const { hub, children, messages } = setup()
     await hub.start('t-orch', 'default')

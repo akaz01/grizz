@@ -285,7 +285,12 @@ export interface CommandApprovalPrompt {
   restartOf?: string
   /** 있으면: `mterm exec` — 창 없이 한 번 실행하고 결과를 Orchestrator에게 돌려준다 (최대 실행 시간, 초) */
   exec?: { timeoutSeconds: number }
+  /** 있으면: 자동 수락인데도 묻는 까닭 (대화를 시작한 뒤 바뀐 스크립트). "이 대화 동안 허용"도 고를 수 있다 */
+  concern?: string
 }
+
+/** 확인 막대의 답: 허용·거절, 또는 "이 대화 동안 허용"(까닭이 있는 명령만) */
+export type ApprovalReply = boolean | 'always'
 
 /** Orchestrator가 동시에 일하는 일꾼 수를 기본(5명)보다 늘리려 할 때 사용자에게 묻는 내용 */
 export interface LimitApprovalPrompt {
@@ -430,7 +435,7 @@ export interface MultitermApi {
     onRunsChanged(listener: (runs: RunSummary[]) => void): () => void
     /** [모두 멈춤]: 그 지휘의 일하는 일꾼을 모두 멈추고 탭을 닫는다. */
     stopAll(runId: string): Promise<Result<null>>
-    replyApproval(requestId: string, isApproved: boolean): void
+    replyApproval(requestId: string, reply: ApprovalReply): void
   }
   /** 자동 업데이트 */
   updates: UpdateApi

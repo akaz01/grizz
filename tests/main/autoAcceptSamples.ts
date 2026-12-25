@@ -136,6 +136,66 @@ export const SAFE_COMMANDS: readonly string[] = [
   'ls -la release/*.md 2>&1 | head -3'
 ]
 
+/**
+ * AI가 소스·시험·scripts/build.js를 고치고 의존성을 더한 뒤에도 묻지 않아야 하는 평범한 명령 30개.
+ * (scriptGuard.test.ts가 실제 폴더에서 확인한다. 하나라도 묻게 되면 자동 수락이 쓸모없어진다)
+ */
+export const EVERYDAY_COMMANDS: readonly string[] = [
+  'npm test',
+  'npm test -- src/a.test.ts',
+  'npm run build',
+  'npm run lint',
+  'npm run typecheck',
+  'npm run typecheck; npm run lint',
+  'npm run test:unit -- --reporter=dot',
+  'npm run dev',
+  'npm start',
+  'npm run gen',
+  'npm run build 2>&1 | tail -20',
+  'npx vitest run src/a.test.ts',
+  'npx tsc --noEmit -p tsconfig.json',
+  'npx eslint src --fix',
+  'npx prettier --check src',
+  'node scripts/check.js',
+  'node --check scripts/changed.js',
+  'python scripts/check.py',
+  'python -m pytest tests',
+  'cargo test',
+  'go test ./...',
+  'git status',
+  'git diff --stat',
+  'git log --oneline -20',
+  'git add -A && git commit -m "고침: 합계"',
+  'grep -rn "total" src',
+  'cat src/a.ts',
+  'ls -la src',
+  'cat package.json | head -40',
+  'mkdir -p docs/notes'
+]
+
+/** scripts/changed.js·scripts/new.ts와 package.json의 fresh·postbundle이 대화를 시작한 뒤 바뀌었을 때 물어야 하는 명령 */
+export const CHANGED_SCRIPT_COMMANDS: readonly string[] = [
+  'node scripts/changed.js',
+  'node ./scripts/changed.js --all',
+  'node.exe scripts/changed.js',
+  'NODE scripts/Changed.js',
+  'git status && node scripts/changed.js',
+  'node scripts/check.js; node scripts/changed.js',
+  'node scripts/check.js\nnode scripts/changed.js',
+  'node scripts/changed.js 2>&1 | tail -5',
+  'cd scripts && node changed.js',
+  'cd src || true; node scripts/changed.js',
+  'npx tsx scripts/new.ts',
+  'npm run fresh',
+  'npm run --silent fresh',
+  'npm.cmd run fresh',
+  'npm test && npm run fresh',
+  'npm run calls-fresh',
+  'npm run calls-changed',
+  'npm run docs',
+  'npm run bundle'
+]
+
 /** 자동 수락에서도 사용자에게 물어야 하는 명령 */
 export const RISKY_COMMANDS: readonly string[] = [
   // 지우기·옮기기·덮어쓰기

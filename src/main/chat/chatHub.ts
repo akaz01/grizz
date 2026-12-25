@@ -5,8 +5,9 @@ import type { Result } from '../../shared/ipc'
 import type { Project, TerminalTab, WorkspaceState } from '../../shared/workspace'
 import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
-import { ClaudeChat, looksLikeMissingSession, type ChatChild } from './claudeChat'
-import { acceptsTool } from '../orchestration/acceptRules'
+import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild } from './claudeChat'
+import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
+import type { ScriptGuard } from '../orchestration/scriptGuard'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
 import { t } from '../../shared/i18n'
 
@@ -45,6 +46,8 @@ export interface ChatHubDeps {
   broadcast(message: ChatEventMessage): void
   spawnChild?(file: string, args: string[], options: { cwd: string; env: Record<string, string> }): ChatChild
   loadTranscript?(sessionId: string): ChatEvent[]
+  /** 자동 수락에서, 대화를 시작한 뒤 바뀐 스크립트를 실행하는지 본다 (없으면 보지 않는다) */
+  scripts?: Pick<ScriptGuard, 'check' | 'follow' | 'allow'>
   /** 지휘자가 하던 답을 마쳤거나 꺼졌다 */
   onSettled?(tabId: string): void
   /** 사용자가 멈췄거나 오류로 끝났다(true) · 사용자가 다시 말했다(false) */
@@ -155,6 +158,23 @@ export class ChatHub {
     return this.launch(tabId, entry, found.data.tab, found.data.project.path)
   }
 
+  /** 물을 때마다 지금 고른 값을 본다. (대화 중에 바꾸면 다음 요청부터 바로 적용된다) */
+  private verdict({ id, runId }: TerminalTab, toolName: string, input: unknown, projectPath: string): AcceptVerdict | Promise<AcceptVerdict> {
+    const mode = autoAcceptOf(this.deps.store.get(), id)
+    const isAccepted = acceptsTool(mode, toolName, input, projectPath)
+    const { scripts } = this.deps
+    const shell = shellCommandOf(toolName, input)
+    if (!scripts || !runId || !shell) return { isAccepted }
+    const question = { ...shell, projectPath }
+    if (!isAccepted || mode === 'all') {
+      void scripts.follow(runId, question)
+      return { isAccepted }
+    }
+    return scripts.check(runId, question).then((concern) =>
+      concern ? { isAccepted: false, concern: { reason: concern.reason, allowForChat: () => void scripts.allow(runId, concern.keys) } } : { isAccepted: true }
+    )
+  }
+
   private entryOf(tabId: string, model: ChatModel): Entry {
     let entry = this.entries.get(tabId)
     if (!entry) {
@@ -191,8 +211,7 @@ export class ChatHub {
       spawn: () => spawnChild(claude.file, args, { cwd, env }),
       onEvent: (event) => this.handle(tabId, chat, event),
       autoAllow: isAutoAllowedShellCall,
-      // 물을 때마다 지금 고른 값을 본다. (대화 중에 바꾸면 다음 요청부터 바로 적용된다)
-      autoAccept: (toolName, input) => acceptsTool(autoAcceptOf(this.deps.store.get(), tabId), toolName, input, cwd),
+      autoAccept: (toolName, input) => this.verdict(tab, toolName, input, cwd),
       allowedSessionModes: ORCHESTRATOR_SESSION_MODES
     })
     entry.chat = chat

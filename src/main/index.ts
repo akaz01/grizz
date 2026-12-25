@@ -14,6 +14,8 @@ import { createAgyModelReader } from './orchestration/agyModels'
 import { PreviewFiles, registerPreviewSchemes, servePreviews } from './files/previewProtocol'
 import { FILE_SCHEME } from '../shared/previewKind'
 import { acceptedSummary, acceptsPrompt } from './orchestration/acceptRules'
+import { ScriptApproval } from './orchestration/scriptApproval'
+import { ScriptGuard } from './orchestration/scriptGuard'
 import { prepareAgySettings } from './orchestration/agySettings'
 import type { ApprovalOutcome, ApprovalRequest } from './orchestration/approvalQueue'
 import { autoAcceptOf } from './workspace/workspaceModel'
@@ -325,10 +327,31 @@ if (!app.requestSingleInstanceLock()) {
     const askApproval = createApprovalPrompt()
     // 그 지휘의 Orchestrator에 자동 수락을 켜 두었으면 막대에 띄우지 않고 수락한 뒤, 대화에 한 줄 남긴다. (채팅 담당은 아래에서 연결)
     let noteAutoAccepted: ChatHub['noteAutoAccepted'] = () => {}
+    // 자동 수락에서, 대화를 시작한 뒤 바뀐 스크립트를 실행할 때만 묻는다.
+    const scripts = new ScriptGuard({ dir: join(app.getPath('userData'), 'script-baselines') })
+    await scripts.prune(store.get().tabs.flatMap((tab) => tab.runId ?? []))
+    const scriptApproval = new ScriptApproval({ scripts, prompter: askApproval, workspace: () => store.get() })
+    /** 탭마다 이번에 켠 지휘 (탭을 닫으면 그 지휘의 기준을 지운다) */
+    const runOfTab = new Map<string, string>()
+    const beginScripts = async (tabId: string): Promise<void> => {
+      const { tabs, projects } = store.get()
+      const tab = tabs.find((candidate) => candidate.id === tabId && candidate.role === 'orchestrator')
+      const project = projects.find((candidate) => candidate.id === tab?.projectId)
+      if (!tab?.runId || !project) return
+      runOfTab.set(tabId, tab.runId)
+      await scripts.begin(tab.runId, project.path)
+      if (autoAcceptOf(store.get(), tabId) === 'auto') void scripts.capture(tab.runId)
+    }
     const askOrAccept = async (request: ApprovalRequest, runId?: string): Promise<ApprovalOutcome> => {
       const tab = store.get().tabs.find((candidate) => candidate.role === 'orchestrator' && candidate.runId === runId)
       const project = store.get().projects.find((candidate) => candidate.id === tab?.projectId)
-      if (!tab || !project || !acceptsPrompt(autoAcceptOf(store.get(), tab.id), request, project.path)) return askApproval.ask(request, runId)
+      const mode = autoAcceptOf(store.get(), tab?.id)
+      if (!tab?.runId || !project || !acceptsPrompt(mode, request, project.path)) {
+        const answer = await askApproval.ask(request, runId)
+        return answer === 'approved-always' ? 'approved' : answer
+      }
+      const asked = mode === 'auto' && request.kind === 'command' ? await scriptApproval.confirm(tab.runId, request, project.path) : null
+      if (asked) return asked.outcome
       noteAutoAccepted(tab.id, acceptedSummary(request))
       return 'approved'
     }
@@ -371,7 +394,8 @@ if (!app.requestSingleInstanceLock()) {
       workspace: store.get(),
       runningTabIds: runningTabIds(),
       appVersion: app.getVersion(),
-      orchestration: orchestrator
+      orchestration: orchestrator,
+      checkHook: (grant, args, caller) => scriptApproval.answerHook(grant, args, caller)
     }))
     const mailboxes = new ControlMailboxes(answer, new MailboxVerifier(tokens))
     const controlServer = await startControlServer({ pipePath: newPipePath(), answer }).catch(() => null)
@@ -395,7 +419,10 @@ if (!app.requestSingleInstanceLock()) {
       control,
       (tabId, exit) => orchestrator.tabGone(tabId, 'exited', exit),
       worktreesRoot,
-      (tabId) => stopChatBeforePty(tabId),
+      async (tabId) => {
+        await stopChatBeforePty(tabId)
+        await beginScripts(tabId)
+      },
       (tabId) => isChatRunning(tabId),
       (tabId) => orchestrator.takeHelperLaunch(tabId),
       (role, mode) => orchestratorHook.prepare(role, mode),
@@ -420,7 +447,11 @@ if (!app.requestSingleInstanceLock()) {
       revokeToken: ptyIpc.revokeToken,
       buildEnv: buildShellEnv,
       systemPrompt: (tab) => (tab.runId ? chatOrchestratorPrompt(tab.runId) : undefined),
-      beforeStart: ptyIpc.killTabAndWait,
+      beforeStart: async (tabId) => {
+        await ptyIpc.killTabAndWait(tabId)
+        await beginScripts(tabId)
+      },
+      scripts,
       broadcast: broadcastChat,
       loadTranscript,
       onSettled: (tabId) => orchestrator.orchestratorSettled(tabId),
@@ -436,6 +467,8 @@ if (!app.requestSingleInstanceLock()) {
     const killTab = (tabId: string): void => {
       killPtyOfTab(tabId)
       chatHub.forget(tabId)
+      const runId = runOfTab.get(tabId)
+      if (runOfTab.delete(tabId) && runId) void scripts.forget(runId)
     }
     killTabLater = killTab
     stopTabLater = ptyIpc.killTabAndWait

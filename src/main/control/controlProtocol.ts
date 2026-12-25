@@ -4,6 +4,7 @@ import {
   CONTROL_COMMANDS,
   CONTROL_TOKEN_PATTERN,
   MAX_CONTROL_REQUEST_BYTES,
+  HOOK_CHECK_COMMAND,
   type ControlArgs,
   type ControlCommand,
   type ControlRequest
@@ -18,7 +19,7 @@ type Fields = Record<string, unknown>
 const isRecord = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const isCommand = (value: unknown): value is ControlCommand => CONTROL_COMMANDS.includes(value as ControlCommand)
+const isCommand = (value: unknown): value is ControlCommand => value === HOOK_CHECK_COMMAND || (CONTROL_COMMANDS as readonly unknown[]).includes(value)
 
 function parseArgs(value: unknown): ControlArgs | null {
   if (value === undefined) return {}

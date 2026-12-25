@@ -80,6 +80,7 @@ function PermissionCard({ item, onDecide }: PermissionCardProps) {
         <span className={`chat-perm__risk chat-perm__risk--${text.risk}`}>{text.riskLabel}</span>
       </div>
       {text.showsSummary && <code className="chat-perm__summary">{permission.summary}</code>}
+      {permission.concern && <div className="chat-perm__concern">{permission.concern}</div>}
       {permission.detail && permission.detail !== permission.summary && (
         // 여러 줄·잘림·다른 설정이 있으면 펼쳐 둔다. (첫 줄만 보고 허락하지 않게)
         <details className="chat-perm__detail" open={permission.isDetailImportant}>
@@ -88,16 +89,16 @@ function PermissionCard({ item, onDecide }: PermissionCardProps) {
         </details>
       )}
       <div className="chat-perm__actions">
-        <button type="button" className="chat-perm__allow" onClick={() => onDecide('allow')}>
-          {t('허락')}
-        </button>
-        {permission.canAllowAlways && (
-          <button type="button" onClick={() => onDecide('allow-always')} title={t('이 대화가 끝날 때까지 같은 종류의 요청은 묻지 않아요')}>
-            {t('이 대화에서는 계속 허락')}
-          </button>
-        )}
         <button type="button" className="chat-perm__deny" onClick={() => onDecide('deny')}>
           {t('거절')}
+        </button>
+        {permission.canAllowAlways && (
+          <button type="button" onClick={() => onDecide('allow-always')} title={permission.concern ? t('이 대화가 끝날 때까지, 다시 고쳐도 이 스크립트는 묻지 않아요') : t('이 대화가 끝날 때까지 같은 종류의 요청은 묻지 않아요')}>
+            {permission.concern ? t('이 대화 동안 허용') : t('이 대화에서는 계속 허락')}
+          </button>
+        )}
+        <button type="button" className="chat-perm__allow" onClick={() => onDecide('allow')}>
+          {permission.concern ? t('이번만') : t('허락')}
         </button>
       </div>
     </div>

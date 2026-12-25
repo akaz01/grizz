@@ -6,7 +6,7 @@ import { APPROVAL_QUEUE_SECONDS, APPROVAL_WAIT_SECONDS } from '../../shared/cont
 import { IPC, TAB_BUSY, type Result, type TabReply, type TabRequest } from '../../shared/ipc'
 import { fromMainFrame } from '../ipcGuards'
 import { isEntityId } from '../ipcValidation'
-import { ApprovalQueue, type ApprovalOutcome, type ApprovalRequest } from './approvalQueue'
+import { ApprovalQueue, type ApprovalAnswer, type ApprovalRequest } from './approvalQueue'
 import type { WakeResult } from './orchestratorWaker'
 import type { TabSignal } from './workerWatch'
 
@@ -59,7 +59,7 @@ export function registerTabStateIpc(onState: (tabId: string, signal: TabSignal) 
 
 /** 확인 막대: 묻기(ask)와 한 지휘의 질문 거두기(cancelGroup) */
 export interface ApprovalPrompter {
-  ask(request: ApprovalRequest, runId?: string): Promise<ApprovalOutcome>
+  ask(request: ApprovalRequest, runId?: string): Promise<ApprovalAnswer>
   cancelGroup(runId: string): void
 }
 
@@ -87,9 +87,9 @@ export function createApprovalPrompt(): ApprovalPrompter {
     answerTimeoutMs: APPROVAL_WAIT_SECONDS * 1000,
     queueTimeoutMs: APPROVAL_QUEUE_SECONDS * 1000
   })
-  ipcMain.on(IPC.approvalReply, (event, requestId: unknown, isApproved: unknown) => {
-    if (!fromMainFrame(event) || typeof requestId !== 'string' || typeof isApproved !== 'boolean') return
-    queue.answer(requestId, isApproved)
+  ipcMain.on(IPC.approvalReply, (event, requestId: unknown, reply: unknown) => {
+    if (!fromMainFrame(event) || typeof requestId !== 'string' || (typeof reply !== 'boolean' && reply !== 'always')) return
+    queue.answer(requestId, reply)
   })
   // 화면을 새로 고치면 막대가 사라지므로, 화면이 다시 뜰 때 지금 질문을 다시 받아 간다.
   ipcMain.handle(IPC.approvalCurrent, (event) => (fromMainFrame(event) ? queue.currentPrompt() : null))

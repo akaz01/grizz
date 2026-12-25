@@ -62,7 +62,12 @@ export const CONTROL_COMMANDS = [
   // 일꾼의 질문·다른 작업에 전할 말 (늘 지휘자를 거친다)
   'ask'
 ] as const
-export type ControlCommand = (typeof CONTROL_COMMANDS)[number]
+/**
+ * 터미널로 보는 Claude 지휘자의 hook만 쓰는 요청: 자동 수락에서 묻지 않고 실행해도 되는지 앱에 묻는다.
+ * `mterm` 명령의 목록에는 넣지 않는다. (AI가 묻지 않고 부를 수 있는 명령이 되지 않게)
+ */
+export const HOOK_CHECK_COMMAND = 'hook-check'
+export type ControlCommand = (typeof CONTROL_COMMANDS)[number] | typeof HOOK_CHECK_COMMAND
 
 /** 토큰의 역할: 보통 탭, 지휘자 탭, 일꾼 탭 */
 export type ControlRole = 'tab' | 'orchestrator' | 'worker'
@@ -92,7 +97,8 @@ export const COMMANDS_BY_ROLE: Record<ControlRole, readonly ControlCommand[]> = 
     'term-keep',
     'term-restart',
     'worker-limit',
-    'exec'
+    'exec',
+    HOOK_CHECK_COMMAND
   ],
   worker: [...READ_ONLY, 'brief', 'done', 'fail', 'ask']
 }
@@ -139,7 +145,7 @@ export function clientTimeoutMs(command: string, args: ControlArgs): number {
   }
   // 사용자의 확인을 기다리는 명령
   // (앞 질문이 화면에 있으면 줄에서 기다린 뒤 다시 답을 기다린다)
-  const waitsForUser = ['worker-start', 'worker-adopt', 'term-open', 'term-restart', 'worker-limit']
+  const waitsForUser = ['worker-start', 'worker-adopt', 'term-open', 'term-restart', 'worker-limit', HOOK_CHECK_COMMAND]
   if (waitsForUser.includes(command)) {
     return (APPROVAL_QUEUE_SECONDS + APPROVAL_WAIT_SECONDS + 30) * 1000
   }

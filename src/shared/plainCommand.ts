@@ -5,10 +5,10 @@
 // `|` 뒤에는 글을 추리는 명령만 온다: PowerShell은 앞 명령의 결과를 파일 경로로 받아 어디든 읽을 수 있다.
 // 여러 번 뚫어 보고 고친 규칙이다(2026-12-24). 넓힐 때는 tests/main/autoAcceptSamples.ts의 위험 표본부터 늘릴 것.
 //
-// 앱(JavaScript)과 터미널 지휘자의 hook(.NET), agy 권한 설정(Go)이 같은 정규식 원문을 쓰므로 셋이 똑같이 읽는 문법만 쓴다:
+// 앱(JavaScript)과 agy 권한 설정(Go)이 같은 정규식 원문을 쓰므로 둘이 똑같이 읽는 문법만 쓴다:
 // 원문은 ASCII만, 앞보기·뒤보기·되부르기 없음, 작은따옴표 없음(\x27). 대소문자는 가리지 않는다(-o 를 받으면 -O 도 받는 것이다).
 // 같은 글에 두 갈래가 맞지 않게 한다: 겹치면 맞지 않는 긴 줄에서 끝없이 되짚는다.
-// 자주 쓰는 조각은 %이름% 으로 적고 쓰기 직전에 펼친다: 펼친 글은 길어서 hook의 명령줄에 그대로 넣을 수 없다.
+// 자주 쓰는 조각은 %이름% 으로 적고 쓰기 직전에 펼친다.
 //
 // 한계: 시험·빌드가 부르는 프로젝트 안 코드의 속은 보지 않는다. (화면의 설명에도 적혀 있다)
 
@@ -43,7 +43,7 @@ const SCRIPT_PART =
   '(?:tests?|build|lint|typecheck|types?|tsc|check|format|fmt|unit|e2e|integration|coverage|watch|dev|start|ci|all|client|server|web|app|main|renderer|ui|api|css|js|ts|docs|storybook)'
 /** 프로젝트 폴더 자신 */
 const HERE = '%I%'
-/** 여러 번 나오는 긴 조각 (hook의 명령줄 길이를 줄인다) */
+/** 여러 번 나오는 긴 조각 */
 const SCRIPT = '%A%'
 const REPORTER = '%R%'
 const GIT = '%K%'
@@ -58,7 +58,7 @@ export const PLAIN_GLOB = new RegExp(
 )
 
 /** 조각의 이름과 원문. 앞에서부터 차례로 펼친다 (앞의 조각이 뒤의 조각을 쓸 수 있다) */
-export type Pieces = readonly (readonly [name: string, body: string])[]
+type Pieces = readonly (readonly [name: string, body: string])[]
 
 /** knowsShell: 어느 셸이 읽을지 아는지. 모르면(agy) 셸마다 뜻이 다른 작은따옴표·세미콜론·버리는 곳을 받지 않는다 */
 function piecesOf(knowsShell: boolean): Pieces {
@@ -238,8 +238,8 @@ const piped = (commands: readonly string[], filters: readonly string[]): string 
 const ONE = oneOf([piped([...TOOLS, ...GIT_FORMS, ...TEXT_READS], TEXT_FILTERS), piped(LISTINGS, COMMON_FILTERS), `${oneOf(SINGLES)}%D%`])
 
 /** 받을 수 있는 명령들로만 된 줄의 원문, 펼치기 전 (전체가 맞아야 한다. 앞뒤 고정은 쓰는 쪽에서 붙인다) */
-export const KNOWN_COMMAND_TEMPLATE = String.raw` *%C%(?:%J%%C%)*(?: *;)?[ \r\n]*`
-export const KNOWN_COMMAND_PIECES: Pieces = [['%C%', ONE], ...piecesOf(true)]
+const KNOWN_COMMAND_TEMPLATE = String.raw` *%C%(?:%J%%C%)*(?: *;)?[ \r\n]*`
+const KNOWN_COMMAND_PIECES: Pieces = [['%C%', ONE], ...piecesOf(true)]
 export const KNOWN_COMMAND_BODY = expand(KNOWN_COMMAND_TEMPLATE, KNOWN_COMMAND_PIECES)
 /** 어느 셸이 읽을지 모를 때 (agy) */
 export const KNOWN_COMMAND_BODY_ANY_SHELL = expand(KNOWN_COMMAND_TEMPLATE, [['%C%', ONE], ...piecesOf(false)])

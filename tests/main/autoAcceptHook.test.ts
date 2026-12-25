@@ -1,20 +1,22 @@
-// 자동 수락을 고른 Orchestrator를 터미널로 볼 때: hook이 실제 powershell.exe에서 앱과 같은 답을 내는지, 설정 파일이 섞이지 않는지
-import { spawnSync } from 'node:child_process'
+// 자동 수락을 고른 Orchestrator를 터미널로 볼 때: 실제 powershell.exe의 hook이 앱에 묻고 앱의 답을 그대로 내는지, 설정 파일이 섞이지 않는지
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createControlAnswerer, newPipePath, startControlServer, type ControlServer } from '../../src/main/control/controlServer'
+import { ControlTokens } from '../../src/main/control/controlTokens'
 import { agySettings, agySettingsName } from '../../src/main/orchestration/agySettings'
 import { HOOK_SETTINGS_NAME, hookArgs, hookScript, hookSettings, OrchestratorHook, runHookOnce, windowsPowerShellPath } from '../../src/main/orchestration/orchestratorHook'
-import { isPlainCommand } from '../../src/shared/autoAccept'
-import { KNOWN_COMMAND_BODY, SECRET_READ_BODY } from '../../src/shared/plainCommand'
-import { RISKY_COMMANDS, SAFE_COMMANDS } from './autoAcceptSamples'
+import { ScriptApproval } from '../../src/main/orchestration/scriptApproval'
+import type { WorkspaceState } from '../../src/shared/workspace'
 
 const POWERSHELL = windowsPowerShellPath(process.env.SystemRoot)
+/** Claude Code가 받는 hook 명령줄의 한도. 7,905자는 되고 8,405자는 막혔다 (2.1.358에서 잰 값). 막히면 셸 도구가 모두 막힌다 */
+const CLAUDE_HOOK_LIMIT = 7900
 const dir = mkdtempSync(join(tmpdir(), 'grizz-auto-hook-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-const payload = (tool: string, input: object): string => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input })
+const payload = (tool: string, input: object, cwd = dir): string => JSON.stringify({ hook_event_name: 'PreToolUse', cwd, tool_name: tool, tool_input: input })
 
 describe('hook 내용', () => {
   it('매번 묻기는 전과 똑같다', () => {
@@ -26,8 +28,15 @@ describe('hook 내용', () => {
     expect(hookScript('worker', 'all')).toBe(hookScript('worker'))
   })
 
-  it('명령줄 길이 한도 안이다', () => {
-    expect([POWERSHELL, ...hookArgs('orchestrator', 'auto')].join(' ').length).toBeLessThan(32_767)
+  it('앱의 막대에서 답할 시간을 넉넉히 준다 (자동 수락만)', () => {
+    const timeoutOf = (mode: 'ask' | 'auto' | 'all'): unknown => JSON.parse(hookSettings(POWERSHELL, 'orchestrator', mode)).hooks.PreToolUse[0].hooks[0].timeout
+    expect(timeoutOf('auto')).toBeGreaterThan(240)
+    expect([timeoutOf('ask'), timeoutOf('all')]).toEqual([undefined, undefined])
+  })
+
+  it('어느 값을 골라도 Claude Code가 받는 길이 안이다 (넘으면 셸 도구가 모두 막힌다)', () => {
+    const lengths = (['ask', 'auto', 'all'] as const).map((mode) => [POWERSHELL, ...hookArgs('orchestrator', mode)].join(' ').length)
+    for (const length of [...lengths, [POWERSHELL, ...hookArgs('worker')].join(' ').length]) expect(length).toBeLessThan(CLAUDE_HOOK_LIMIT)
   })
 
   it('모두 자동 수락만 파일·웹·MCP 도구에도 걸고, 질문 도구에는 걸지 않는다', () => {
@@ -46,58 +55,96 @@ describe('hook 내용', () => {
 })
 
 describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
-  it('같은 정규식이 앱과 같은 답을 낸다 (모든 표본)', () => {
-    const samples = join(dir, 'samples.json')
-    const rule = join(dir, 'rule.txt')
-    writeFileSync(rule, `\\A(?:${KNOWN_COMMAND_BODY})\\z`)
-    // 끝까지 맞을 것 같다가 마지막에 어긋나는 긴 줄: .NET에서도 끝없이 되짚지 않아야 한다 (hook이 시간 안에 답하지 못하면 확인이 빠질 수 있다)
-    const tricky = ['ls | ', 'ls ; ', 'ls "a" ', 'git add a ', 'npm run a && ', '\n'].map((part) => `ls ${part.repeat(Math.floor(900 / part.length))}!<`)
-    writeFileSync(samples, JSON.stringify([...SAFE_COMMANDS, ...RISKY_COMMANDS, ...tricky]))
-    const script = [
-      `$samples = [System.IO.File]::ReadAllText('${samples}') | ConvertFrom-Json`,
-      `$known = [System.IO.File]::ReadAllText('${rule}')`,
-      `$secret = '${SECRET_READ_BODY}'`,
-      `$options = 'IgnoreCase, CultureInvariant'`,
-      "($samples | ForEach-Object { if ([regex]::IsMatch($_, $known, $options) -and -not [regex]::IsMatch($_, $secret, $options)) { '0' } else { '1' } }) -join ''"
-    ].join('\r\n')
-    const encoded = Buffer.from(script, 'utf16le').toString('base64')
-    const startedAt = performance.now()
-    const { stdout } = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { encoding: 'utf8', windowsHide: true })
-    // 앱이 정규식 전에 따로 보는 것(따옴표 앞의 역슬래시)은 정규식만으로도 묻게 된다
-    expect(stdout.trim()).toBe([...SAFE_COMMANDS, ...RISKY_COMMANDS, ...tricky].map((command) => (isPlainCommand(command) ? '0' : '1')).join(''))
-    expect(performance.now() - startedAt).toBeLessThan(20_000)
+  let server: ControlServer | null = null
+  let looked: string[] = []
+  const before = { pipe: process.env.MULTITERM_PIPE, token: process.env.MULTITERM_TOKEN }
+  const auto = hookArgs('orchestrator', 'auto')
+
+  beforeEach(async () => {
+    looked = []
+    const tokens = new ControlTokens()
+    const workspace: WorkspaceState = {
+      version: 1,
+      projects: [{ id: 'p1', name: 'shop', path: dir }],
+      tabs: [{ id: 't1', projectId: 'p1', title: '지휘', kind: 'claude', role: 'orchestrator', runId: 'r-0000abcd', autoAccept: 'auto' }],
+      activeProjectId: 'p1',
+      activeTabIds: {}
+    }
+    const approval = new ScriptApproval({
+      scripts: {
+        check: async (_runId, { command }) => {
+          looked.push(command)
+          return command.includes('changed') ? { reason: '바뀐 스크립트예요', keys: [] } : null
+        },
+        allow: async () => {}
+      },
+      prompter: { ask: async (request) => (request.kind === 'command' && request.command.includes('denied') ? 'declined' : 'timeout'), cancelGroup: () => {} },
+      workspace: () => workspace
+    })
+    const answer = createControlAnswerer(tokens, () => ({
+      workspace,
+      runningTabIds: new Set(),
+      appVersion: '0.1.0',
+      orchestration: null,
+      checkHook: (grant, args, caller) => approval.answerHook(grant, args, caller)
+    }))
+    server = await startControlServer({ pipePath: newPipePath(), answer })
+    process.env.MULTITERM_PIPE = server.pipePath
+    process.env.MULTITERM_TOKEN = tokens.issue({ tabId: 't1', role: 'orchestrator', runId: 'r-0000abcd' })
+  })
+  afterEach(async () => {
+    await server?.close()
+    if (before.pipe === undefined) delete process.env.MULTITERM_PIPE
+    else process.env.MULTITERM_PIPE = before.pipe
+    if (before.token === undefined) delete process.env.MULTITERM_TOKEN
+    else process.env.MULTITERM_TOKEN = before.token
+  })
+
+  it('바뀐 스크립트를 실행하면 앱의 막대에서 고른 대로 답하고, 통로가 없으면 사용자에게 묻는다', async () => {
+    const run = (command: string): Promise<string | null> => runHookOnce(POWERSHELL, auto, payload('Bash', { command }))
+    expect(await Promise.all(['node same.js', 'node changed.js', 'node changed-denied.js', 'git push', 'mterm status'].map(run))).toEqual(['allow', 'ask', 'deny', 'ask', 'allow'])
+    // 되돌리기 어려운 명령과 mterm은 스크립트를 볼 것도 없다
+    expect([...looked].sort()).toEqual(['node changed-denied.js', 'node changed.js', 'node same.js'])
+    await server?.close()
+    expect(await Promise.all(['git status', 'mterm status'].map(run))).toEqual(['ask', 'allow'])
+    delete process.env.MULTITERM_PIPE
+    expect(await run('npm test')).toBe('ask')
   }, 60_000)
 
   it('hook이 고른 값대로 답한다', async () => {
-    const auto = hookArgs('orchestrator', 'auto')
     const all = hookArgs('orchestrator', 'all')
     mkdirSync(join(dir, 'node_modules', '.bin'), { recursive: true })
+    mkdirSync(join(dir, 'src'), { recursive: true })
     for (const file of ['vitest', 'vitest.cmd', 'tsc.cmd']) writeFileSync(join(dir, 'node_modules', '.bin', file), '')
-    const inProject = (command: string): string => JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'PowerShell', tool_input: { command } })
-    const answers = await Promise.all([
-      runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'npm test', description: '시험' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'git push' })),
-      runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'cat src\\a.ts' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'cat src\\a.ts' })),
-      runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'npm run --silent deploy' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: String.raw`echo \"; calc #"` })),
-      runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'git commit -m "고침: 합계"' })),
-      runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'npm test 2>$null' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'npm test 2>$null' })),
-      runHookOnce(POWERSHELL, auto, inProject('npx vitest run')),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'npm test > /dev/null 2>&1 && git log --format="%h | %s" | head -5' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'git log --format=%h|calc' })),
-      runHookOnce(POWERSHELL, auto, inProject('npx tsc --noEmit')),
-      runHookOnce(POWERSHELL, auto, inProject('cd src; npx vitest run')),
-      runHookOnce(POWERSHELL, auto, payload('PowerShell', { command: 'echo hi > \\DEV\\null' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: 'npm test', other: true })),
-      runHookOnce(POWERSHELL, auto, payload('Monitor', { command: 'npm test' })),
-      runHookOnce(POWERSHELL, auto, payload('Bash', { command: '' })),
-      runHookOnce(POWERSHELL, auto, '{'),
-      runHookOnce(POWERSHELL, all, payload('Bash', { command: 'git push' })),
-      runHookOnce(POWERSHELL, all, payload('Write', { file_path: 'a.ts' }))
-    ])
-    expect(answers).toEqual(['allow', 'ask', 'allow', 'ask', 'ask', 'ask', 'allow', 'allow', 'ask', 'allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'ask', 'allow', 'allow'])
+    const cases: [args: string[], input: string, answer: string][] = [
+      [auto, payload('PowerShell', { command: 'npm test', description: '시험' }), 'allow'],
+      [auto, payload('Bash', { command: 'git push' }), 'ask'],
+      [auto, payload('PowerShell', { command: 'cat src\\a.ts' }), 'allow'],
+      [auto, payload('Bash', { command: 'cat src\\a.ts' }), 'ask'],
+      [auto, payload('PowerShell', { command: 'npm run --silent deploy' }), 'ask'],
+      [auto, payload('Bash', { command: String.raw`echo \"; calc #"` }), 'ask'],
+      [auto, payload('PowerShell', { command: 'git commit -m "고침: 합계"' }), 'allow'],
+      [auto, payload('PowerShell', { command: 'npm test 2>$null' }), 'allow'],
+      [auto, payload('Bash', { command: 'npm test 2>$null' }), 'ask'],
+      [auto, payload('PowerShell', { command: 'npx vitest run' }), 'allow'],
+      [auto, payload('Bash', { command: 'npm test > /dev/null 2>&1 && git log --format="%h | %s" | head -5' }), 'allow'],
+      [auto, payload('Bash', { command: 'git log --format=%h|calc' }), 'ask'],
+      [auto, payload('PowerShell', { command: 'npx tsc --noEmit' }), 'ask'],
+      [auto, payload('PowerShell', { command: 'cd src; npx vitest run' }), 'ask'],
+      // npx는 셸이 있는 폴더에서 도구를 찾는다
+      [auto, payload('PowerShell', { command: 'npx vitest run' }, join(dir, 'src')), 'ask'],
+      // 셸이 프로젝트 밖에 있으면 상대 경로도 밖이다
+      [auto, payload('Bash', { command: 'cat a.txt' }, tmpdir()), 'ask'],
+      [auto, payload('Bash', { command: 'npm test', other: true }), 'ask'],
+      [auto, payload('Monitor', { command: 'npm test' }), 'ask'],
+      [auto, payload('Bash', { command: '' }), 'ask'],
+      [auto, payload('Bash', { command: `echo ${'a'.repeat(5000)}` }), 'ask'],
+      [auto, '{', 'ask'],
+      [all, payload('Bash', { command: 'git push' }), 'allow'],
+      [all, payload('Write', { file_path: 'a.ts' }), 'allow']
+    ]
+    const answers = await Promise.all(cases.map(([args, input]) => runHookOnce(POWERSHELL, args, input)))
+    expect(cases.map(([, input], index) => [input, answers[index]])).toEqual(cases.map(([, input, answer]) => [input, answer]))
   }, 60_000)
 })
 

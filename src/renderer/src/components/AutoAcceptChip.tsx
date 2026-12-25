@@ -11,7 +11,7 @@ import { useLanguage } from '../state/language'
 
 const MODE_TEXT: Record<AutoAcceptMode, { name: TextKey; hint: TextKey }> = {
   ask: { name: '매번 묻기', hint: '하나하나 물어봐요' },
-  auto: { name: '자동 수락', hint: '시험·빌드·읽기·파일 고치기는 바로 하고, 나머지는 물어봐요. 시험과 빌드가 부르는 프로젝트 코드의 속까지 살펴보지는 않아요' },
+  auto: { name: '자동 수락', hint: '시험·빌드·읽기·파일 고치기는 바로 하고, 나머지는 물어봐요. 시험과 빌드를 돌리면 AI가 고친 코드도 함께 실행돼요' },
   all: { name: '모두 자동 수락', hint: '아무것도 묻지 않아요. 지우기·올리기도 바로 해요' }
 }
 
@@ -25,7 +25,7 @@ function isPending(session: TerminalSession | undefined, isRunning: boolean, cho
 }
 
 interface AutoAcceptChipProps {
-  tab: Pick<TerminalTab, 'id' | 'autoAccept'>
+  tab: Pick<TerminalTab, 'id' | 'kind' | 'autoAccept'>
   /** 켤 때 정해지는 곳(터미널로 보는 Claude·Gemini)이면 그 터미널: 껐다 켜야 바뀐다고 알린다 */
   fixedAtStart?: TerminalSession
 }
@@ -103,6 +103,7 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
             </button>
           ))}
           <div className="acceptpick__foot">
+            {tab.kind === 'agy' && <div>{t('Gemini(agy)에서는 대화 중에 바뀐 스크립트도 묻지 않고 실행해요.')}</div>}
             {fixedAtStart ? t('터미널로 볼 때는 Orchestrator를 껐다 켜면 바뀌어요.') : t('Workers가 묻는 것은 그대로예요.')}
           </div>
         </div>

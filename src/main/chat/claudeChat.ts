@@ -28,6 +28,16 @@ export interface ChatChild {
   kill(): void
 }
 
+/** 자동 수락의 판정. concern: 수락할 수 있는 모양이지만 물어야 하는 까닭 */
+export interface AcceptVerdict {
+  isAccepted: boolean
+  concern?: {
+    reason: string
+    /** "이 대화 동안 허용"을 골랐다 */
+    allowForChat(): void
+  }
+}
+
 export interface ClaudeChatOptions {
   spawn(): ChatChild
   onEvent(event: ChatEvent): void
@@ -39,7 +49,7 @@ export interface ClaudeChatOptions {
    */
   autoAllow?(toolName: string, input: unknown): boolean
   /** 사용자가 고른 자동 수락에 드는 요청인지. autoAllow와 달리 대화에 한 줄 남긴다. 없으면 자동으로 수락하지 않는다. */
-  autoAccept?(toolName: string, input: unknown): boolean
+  autoAccept?(toolName: string, input: unknown): AcceptVerdict | Promise<AcceptVerdict>
   /** "이번 대화 동안 허락"으로 바꿀 수 있는 권한 모드. 없으면 Claude가 제안한 모드를 그대로 둔다. */
   allowedSessionModes?: readonly string[]
 }
@@ -51,9 +61,12 @@ const STDERR_KEEP_CHARS = 4000
 const DENIED_MESSAGE = 'The user denied this action in Grizz.'
 const STOPPED_MESSAGE = 'Grizz closed the chat before the user answered.'
 
+type PermissionLine = Extract<ParsedLine, { kind: 'permission' }>
+
 interface PendingPermission {
   input: unknown
   suggestions: unknown[]
+  allowForChat?(): void
 }
 
 interface Waiting {
@@ -69,6 +82,8 @@ export class ClaudeChat {
   private isStopping = false
   private hasReady = false
   private readonly permissions = new Map<string, PendingPermission>()
+  /** 자동 수락할지 알아보는 중인 요청 */
+  private readonly deciding = new Set<string>()
   private readonly waiting = new Map<string, Waiting>()
   private exitWaiters: (() => void)[] = []
 
@@ -151,7 +166,10 @@ export class ClaudeChat {
     if (!pending) return
     this.permissions.delete(requestId)
     if (decision === 'deny') this.write(denyLine(requestId, DENIED_MESSAGE))
-    else this.write(allowLine(requestId, pending.input, decision === 'allow-always' ? pending.suggestions : undefined))
+    else if (decision === 'allow-always' && pending.allowForChat) {
+      pending.allowForChat()
+      this.write(allowLine(requestId, pending.input))
+    } else this.write(allowLine(requestId, pending.input, decision === 'allow-always' ? pending.suggestions : undefined))
     this.options.onEvent({ type: 'permission-done', requestId, decision })
   }
 
@@ -207,29 +225,20 @@ export class ClaudeChat {
           this.write(allowLine(parsed.requestId, parsed.input))
           return
         }
-        if (this.options.autoAccept?.(parsed.toolName, parsed.input)) {
-          this.write(allowLine(parsed.requestId, parsed.input))
-          this.options.onEvent({ type: 'auto-accepted', summary: describeTool(parsed.toolName, parsed.input).summary })
+        const verdict = this.options.autoAccept?.(parsed.toolName, parsed.input) ?? { isAccepted: false }
+        if (!(verdict instanceof Promise)) {
+          this.settlePermission(parsed, verdict)
           return
         }
-        // "이번 대화 동안 허락"은 이 대화에만 적용한다. (사용자 설정 파일에 영구히 저장되지 않게)
-        const suggestions = sessionOnlySuggestions(parsed.suggestions, this.options.allowedSessionModes)
-        this.permissions.set(parsed.requestId, { input: parsed.input, suggestions })
-        const { summary, detail, isDetailImportant } = describeTool(parsed.toolName, parsed.input)
-        this.options.onEvent({
-          type: 'permission',
-          permission: {
-            requestId: parsed.requestId,
-            toolName: parsed.toolName,
-            summary,
-            detail,
-            canAllowAlways: suggestions.length > 0,
-            isDetailImportant
-          }
-        })
+        this.deciding.add(parsed.requestId)
+        void verdict
+          .catch((): AcceptVerdict => ({ isAccepted: false }))
+          // 알아보는 사이에 Claude가 거둬들였거나 꺼졌으면 답하지 않는다
+          .then((settled) => this.deciding.delete(parsed.requestId) && this.settlePermission(parsed, settled))
         return
       }
       case 'cancel-request':
+        this.deciding.delete(parsed.requestId)
         // Claude가 허락 요청을 거둬들였다. (멈추기 등) 카드를 닫고, 나중에 눌러도 답하지 않는다.
         if (this.permissions.delete(parsed.requestId)) {
           this.options.onEvent({ type: 'permission-done', requestId: parsed.requestId, decision: 'cancelled' })
@@ -249,6 +258,32 @@ export class ClaudeChat {
       case 'ignore':
         return
     }
+  }
+
+  /** 자동으로 수락하거나, 사용자에게 묻는 카드를 띄운다. */
+  private settlePermission(request: PermissionLine, { isAccepted, concern }: AcceptVerdict): void {
+    const { requestId, toolName, input } = request
+    const { summary, detail, isDetailImportant } = describeTool(toolName, input)
+    if (isAccepted) {
+      this.write(allowLine(requestId, input))
+      this.options.onEvent({ type: 'auto-accepted', summary })
+      return
+    }
+    // "이번 대화 동안 허락"은 이 대화에만 적용한다. (사용자 설정 파일에 영구히 저장되지 않게)
+    const suggestions = sessionOnlySuggestions(request.suggestions, this.options.allowedSessionModes)
+    this.permissions.set(requestId, { input, suggestions, ...(concern ? { allowForChat: concern.allowForChat } : {}) })
+    this.options.onEvent({
+      type: 'permission',
+      permission: {
+        requestId,
+        toolName,
+        summary,
+        detail,
+        canAllowAlways: !!concern || suggestions.length > 0,
+        isDetailImportant,
+        ...(concern ? { concern: concern.reason } : {})
+      }
+    })
   }
 
   private handleEvent(event: ChatEvent): void {
@@ -272,6 +307,7 @@ export class ClaudeChat {
       this.options.onEvent({ type: 'permission-done', requestId, decision: 'cancelled' })
     }
     this.permissions.clear()
+    this.deciding.clear()
     for (const waiting of this.waiting.values()) {
       clearTimeout(waiting.timer)
       waiting.resolve({ isOk: false, response: null, error: STOPPED_MESSAGE })

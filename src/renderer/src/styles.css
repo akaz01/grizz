@@ -242,7 +242,7 @@ textarea:focus-visible,
   color: var(--text-dim);
 }
 
-/* 지휘: 처음 일꾼을 띄울 때 묻는 한 줄 */
+/* 알려만 주는 한 줄 */
 .notice--ask {
   background: color-mix(in srgb, var(--kind-orchestrator) 16%, var(--panel));
   border-top-color: color-mix(in srgb, var(--kind-orchestrator) 45%, transparent);
@@ -260,49 +260,29 @@ textarea:focus-visible,
   min-width: 0;
 }
 
-/* 프로젝트 git에 스스로 명령을 실행하는 설정이 있을 때의 경고 (같은 줄에 이어서) */
-.notice--ask .notice__warn {
-  color: var(--warn);
-  font-weight: 600;
-}
+/* ---------- 확인 카드: 묻는 말 → 내용 → 오른쪽 아래 단추 (대화창의 허락 카드 .chat-perm 과 같은 모양) ---------- */
 
-/* 명령 실행 확인: 명령·폴더는 고정폭 글꼴로, 자르지 않고 줄바꿈해서 모두 보인다 */
-.notice--ask .notice__code {
-  padding: 0 4px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--bg, #000) 45%, transparent);
-  font-family: 'Cascadia Mono', Consolas, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  /* 글자 방향을 바꾸는 글자가 있어도 왼쪽에서 오른쪽으로, 들어온 순서 그대로 보인다 */
-  direction: ltr;
-  unicode-bidi: bidi-override;
-}
-
-/* Orchestrator가 적은 이유: 명령·폴더와 구분되게 흐리게 */
-.notice--ask .notice__why {
-  color: var(--text-dim);
-}
-
-.notice .notice__action {
-  flex: none;
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  cursor: pointer;
-}
-
+.askcard { container-type: inline-size; display: flex; flex-direction: column; gap: 8px; margin: 6px 10px; padding: 10px 12px; border: 1px solid var(--warn-line); border-left: 3px solid var(--warn-mark); border-radius: 8px; background: var(--warn-bg); color: var(--text); font-size: 13px; line-height: 1.5; }
+/* 내용이 아무리 길어도 단추는 늘 보인다 */
+.askcard__body { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; }
+.askcard__title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+.askcard__title .icon { flex: none; align-self: center; color: var(--warn); }
+.askcard__place { flex: none; max-width: 40%; margin-left: auto; overflow: hidden; color: var(--text-dim); font-size: 12px; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+/* 명령·폴더는 고정폭 글꼴로, 자르지 않고 줄바꿈해서 모두 보인다. 글자 방향을 바꾸는 글자가 있어도 들어온 순서 그대로 보인다 */
+.askcard__code, .askcard__path { font-family: 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; direction: ltr; unicode-bidi: bidi-override; }
+.askcard__code { display: block; padding: 6px 10px; border: 1px solid var(--ask-code-line); border-radius: var(--radius); background: var(--ask-code-bg); color: var(--ask-code-text); font-size: 12.5px; line-height: 18px; }
+.askcard__warn { color: var(--warn); font-size: 12px; }
+.askcard__meta, .askcard__why { color: var(--text-dim); font-size: 12px; }
+.askcard__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.askcard__actions button { height: 28px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: var(--radius); background: transparent; color: var(--text); font-size: 12px; font-weight: 600; }
+.askcard__actions .askcard__allow { border-color: var(--warn-fill); background: var(--warn-fill); color: var(--on-warn); }
+.askcard__actions .askcard__deny { color: var(--text-dim); }
+.askcard__actions .askcard__deny:hover:enabled { border-color: var(--danger); color: var(--danger); }
 /* 질문이 막 바뀐 직후 잠시 눌리지 않는 동안 */
-.notice .notice__action:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.notice .notice__action--primary {
-  border-color: var(--kind-orchestrator);
-  color: var(--kind-orchestrator);
-  font-weight: 600;
+.askcard__actions button:disabled { opacity: 0.5; cursor: default; }
+@container (max-width: 260px) {
+  .askcard__actions { gap: 6px; }
+  .askcard__actions button { padding: 0 8px; }
 }
 
 /* ---------- 지휘 탭의 모델 칩 (입력창 오른쪽 끝) ---------- */
@@ -1082,10 +1062,11 @@ textarea:focus-visible,
 .chat-perm__risk--change { background: var(--risk-change-bg); color: var(--risk-change-text); }
 .chat-perm__risk--run, .chat-perm__risk--other { background: var(--risk-run-bg); color: var(--risk-run-text); }
 .chat-perm__summary { display: block; padding: 6px 10px; overflow: hidden; border: 1px solid var(--ask-code-line); border-radius: var(--radius); background: var(--ask-code-bg); color: var(--ask-code-text); font: 12.5px/18px 'Cascadia Mono', Consolas, monospace; white-space: nowrap; text-overflow: ellipsis; }
-.chat-perm__actions { display: flex; gap: 8px; margin-top: 4px; }
+.chat-perm__concern { color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+.chat-perm__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .chat-perm__actions button { height: 28px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: var(--radius); background: transparent; color: var(--text); font-size: 12px; font-weight: 600; }
 .chat-perm__actions .chat-perm__allow { border-color: var(--warn-fill); background: var(--warn-fill); color: var(--on-warn); }
-.chat-perm__actions .chat-perm__deny { margin-left: auto; color: var(--text-dim); }
+.chat-perm__actions .chat-perm__deny { color: var(--text-dim); }
 .chat-perm__actions .chat-perm__deny:hover { border-color: var(--danger); color: var(--danger); }
 
 /* 답한 허락 카드는 한 줄로 접는다 */

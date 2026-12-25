@@ -242,3 +242,54 @@ test('자동 수락: 처음은 매번 묻고, 고르면 바로 수락하며, 저
   }
   await expect.poll(savedMode).toBe('auto')
 })
+
+test('자동 수락: 대화 중에 바뀐 스크립트를 실행할 때만 까닭과 함께 묻고, "이 대화 동안 허용"하면 다시 고쳐도 묻지 않는다', async () => {
+  const input = page.getByLabel('Orchestrator에게 보낼 글')
+  const say = async (text: string): Promise<void> => {
+    await expect(input).toBeEnabled()
+    await input.fill(text)
+    await input.press('Enter')
+  }
+  const cards = page.locator('.chat-perm:not(.chat-perm--done)')
+  const accepted = page.locator('.chat-tool__accepted')
+  const before = await accepted.count()
+  const gen = join(shopDir, 'src', 'gen.js')
+
+  await say('명령 시험: git status')
+  await expect(accepted).toHaveCount(before + 1, { timeout: 20_000 })
+  writeFileSync(gen, 'console.log("GEN-1")')
+  await say('명령 시험: node src/gen.js')
+  await expect(cards).toHaveCount(1, { timeout: 20_000 })
+  await expect(cards).toContainText('대화를 시작한 뒤 새로 생긴 스크립트예요: src/gen.js')
+  await shot('script-card')
+  await cards.getByRole('button', { name: '이번만' }).click()
+  await expect(cards).toHaveCount(0)
+
+  // 확인 막대(mterm exec)에서도 똑같이 묻고, 거기서 허용한 것은 대화창에도 통한다
+  await say('실행 시험: node src/gen.js')
+  const bar = page.getByRole('alertdialog', { name: '명령 실행 확인' })
+  await expect(bar).toContainText('새로 생긴 스크립트예요: src/gen.js', { timeout: 20_000 })
+  await shot('script-bar')
+  // 창이 넓든 좁든 단추는 내용 아래 한 줄에 있고, 명령은 잘리지 않는다
+  for (const width of [820, 1650]) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size, 850), width)
+    await expect.poll(async () => Math.abs((await page.evaluate(() => window.outerWidth)) - width)).toBeLessThan(20)
+    const layout = await bar.evaluate((card) => {
+      const bottom = card.querySelector('.askcard__body')!.getBoundingClientRect().bottom
+      const tops = [...card.querySelectorAll('button')].map((button) => button.getBoundingClientRect().top)
+      const code = card.querySelector('.askcard__code')!
+      const rights = [...card.querySelectorAll('button')].map((button) => button.getBoundingClientRect().right)
+      const edge = card.querySelector('.askcard__body')!.getBoundingClientRect().right
+      return { isAtRight: Math.abs(edge - rights[rights.length - 1]) < 2, isBelow: tops.every((top) => top >= bottom), rows: new Set(tops.map(Math.round)).size, isCut: code.scrollWidth > code.clientWidth || card.scrollWidth > card.clientWidth }
+    })
+    await shot(`script-bar-${width}`)
+    expect(layout).toEqual({ isAtRight: true, isBelow: true, rows: 1, isCut: false })
+  }
+  await bar.getByRole('button', { name: '이 대화 동안 허용' }).click()
+  await expect(page.locator('.chat__bubble--ai').last()).toContainText('결과:GEN-1', { timeout: 20_000 })
+  writeFileSync(gen, 'console.log("GEN-2")')
+  const known = await accepted.count()
+  await say('명령 시험: node src/gen.js')
+  await expect(accepted).toHaveCount(known + 1, { timeout: 20_000 })
+  await expect(cards).toHaveCount(0)
+})

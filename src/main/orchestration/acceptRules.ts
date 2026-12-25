@@ -78,10 +78,10 @@ export function isPlainGlob(pattern: unknown): boolean {
   return names.every((name) => name !== '..' && !GUARDED_NAME.test(name) && !/^\..*[*?]/.test(name) && !/(env|pem|key)$/i.test(name))
 }
 
-/** 묻지 않고 실행해도 되는 명령인지. npx로 부르는 도구는 프로젝트에 설치된 것만 (없으면 npx가 묻지 않고 내려받아 실행한다) */
-export function acceptsCommand(command: unknown, projectPath: string, shell: ShellKind): boolean {
+/** 묻지 않고 실행해도 되는 명령인지. npx로 부르는 도구는 명령이 도는 폴더에 설치된 것만 (없으면 npx가 묻지 않고 내려받아 실행한다) */
+export function acceptsCommand(command: unknown, projectPath: string, shell: ShellKind, folder: string = projectPath): boolean {
   if (!isPlainCommand(command, projectPath, shell)) return false
-  const tools = join(projectPath, 'node_modules', '.bin')
+  const tools = join(folder, 'node_modules', '.bin')
   return npxToolsOf(command as string)?.every((name) => [name, `${name}.cmd`].every((file) => existsSync(join(tools, file)))) ?? false
 }
 
@@ -91,13 +91,20 @@ function acceptsFileTool(tool: FileTool, fields: Record<string, unknown>, projec
   return isPlainProjectFile(projectPath, fields[tool.path], isReading)
 }
 
-/** 대화창 Orchestrator의 도구 요청을 묻지 않고 수락할지 (모르는 도구는 묻는다) */
-export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string): boolean {
+/** 셸 도구의 요청이면 그 명령과 셸 (아니면 null) */
+export function shellCommandOf(toolName: string, input: unknown): { command: string; shell: ShellKind } | null {
+  const command = isRecord(input) ? input.command : undefined
+  if (!CLAUDE_SHELL_TOOLS.includes(toolName) || typeof command !== 'string') return null
+  return { command, shell: toolName === 'PowerShell' ? 'powershell' : 'gitbash' }
+}
+
+/** 대화창 Orchestrator의 도구 요청을 묻지 않고 수락할지 (모르는 도구는 묻는다). folder: 셸이 있는 폴더를 알면 */
+export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder?: string): boolean {
   if (mode === 'ask' || USER_TOOLS.includes(toolName)) return false
   if (mode === 'all') return true
   const fields = isRecord(input) ? input : {}
   if (CLAUDE_SHELL_TOOLS.includes(toolName)) {
-    return Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) && acceptsCommand(fields.command, projectPath, toolName === 'PowerShell' ? 'powershell' : 'gitbash')
+    return Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) && acceptsCommand(fields.command, projectPath, toolName === 'PowerShell' ? 'powershell' : 'gitbash', folder)
   }
   if (SEARCH_TOOLS.includes(toolName)) return true
   if (Object.hasOwn(READ_TOOLS, toolName)) {

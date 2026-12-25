@@ -65,7 +65,9 @@ test('한도에 걸린 일꾼을 다른 AI가 이어받고, 한 줄로 알린다
   await page.getByRole('dialog', { name: 'Workers 목록' }).getByRole('listitem').filter({ hasText: 'T1' }).getByRole('button', { name: '보기' }).click()
   await runInTerminal('cls; Write-Host "You$([char]0x2019)ve hit your usage limit. Try again at 3:45 PM."')
   const ask = page.getByRole('alertdialog', { name: '이어받기 확인' })
-  await expect(ask).toContainText('T1 배송비고치기 · Codex가 사용량 한도에 걸려 Claude가 이어받으려고 해요', { timeout: 45_000 })
+  await expect(ask).toContainText('Claude가 이어받을까요?', { timeout: 45_000 })
+  await expect(ask).toContainText('T1 배송비고치기')
+  await expect(ask).toContainText('Codex가 사용량 한도에 걸렸어요')
   await expect(ask.getByRole('button', { name: '기다리기' })).toBeVisible()
   await ask.getByRole('button', { name: '이어서 하기' }).click()
 
