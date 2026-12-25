@@ -50,7 +50,7 @@ Tell the Orchestrator what you want and it hands each part to an AI that suits i
 
 **Recommended.** This version is certified by Microsoft, and the Store keeps it up to date.
 
-Prefer an installer? [Download it from GitHub](https://github.com/akaz01/grizz/releases/latest), get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is ready. The Store version brings over your projects and settings the first time it starts; keep only one of the two open.
+Prefer an installer? [Download it from GitHub](https://github.com/akaz01/grizz/releases/latest), get `Grizz-Setup-….exe` and run it. Grizz tells you when a new version is ready. The Store version brings over your projects and settings the first time it starts; keep only one of the two open. Both are built from the same code; Microsoft signs the Store version.
 
 > [!NOTE]
 > The installer isn't code-signed yet, so Windows may show a “Windows protected your PC” screen. Make sure the file came from the link above, then choose **More info → Run anyway**.
@@ -85,6 +85,8 @@ Prefer an installer? [Download it from GitHub](https://github.com/akaz01/grizz/r
 - AI tools you run in a terminal talk directly to their own services, under those companies' terms.
 
 Details are in the [privacy policy](docs/privacy.md).
+
+You choose how often the Orchestrator asks, from three modes. The [security model](docs/security-model.md) lists what each mode asks about and what Grizz cannot stop. Found a hole? [Report it privately](SECURITY.md).
 
 > [!IMPORTANT]
 > Commands from an AI really run on your computer. Read them before you accept, and keep important folders under git. Running several AIs also uses more of each plan's quota.

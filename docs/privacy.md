@@ -24,6 +24,33 @@ Claude Code, Codex and agy are separate programs that you install and sign in to
 
 Claude Code, Codex, agy는 직접 설치하고 로그인하는 별도 프로그램입니다. 이 도구들이 보내는 내용은 Anthropic, OpenAI, Google의 약관을 따릅니다.
 
+## What Grizz reads and runs on your computer · 내 컴퓨터에서 읽고 실행하는 것
+
+None of this is sent to the Grizz project. 아래의 것은 Grizz를 만드는 사람에게 전달되지 않습니다.
+
+- **AI conversation records.** To continue a conversation after a restart and to show how full it is, Grizz reads the records that Claude Code (`~/.claude`), Codex (`~/.codex`) and agy (`~/.gemini/antigravity-cli`) keep. It does not change them.
+  **AI 대화 기록.** 다시 켠 뒤 대화를 이어 가고 대화가 얼마나 찼는지 보여 주려고, Claude Code·Codex·agy가 남긴 기록을 읽습니다. 고치지는 않습니다.
+- **Running AI programs.** To tell which AI runs in which terminal, Grizz lists running `codex` and `agy` processes and reads the command line of one started in a Grizz terminal.
+  **켜져 있는 AI 프로그램.** 어느 터미널에서 어떤 AI가 도는지 알려고, 켜져 있는 `codex`·`agy`를 찾고 그중 Grizz 터미널에서 켠 것의 명령줄을 읽습니다.
+- **Copies of `.env`.** When a worker gets its own folder, `.env` files at the top of the project are copied there so the project can run. They are kept out of the worker's commits. The AI working in that folder may read them, following its own rules, and what it reads goes to its company.
+  **`.env` 복사.** 일꾼에게 별도 작업 폴더를 줄 때, 프로젝트가 돌아가도록 맨 위의 `.env` 파일들을 그 폴더에 복사합니다. 일꾼의 커밋에는 들어가지 않습니다. 그 폴더에서 일하는 AI는 자기 규칙에 따라 이 파일을 읽을 수 있고, 읽은 내용은 그 AI의 회사로 갑니다.
+- **Pasted pictures** are saved in the project's `.multiterm/pastes` folder, so the AI can open them. They stay until you delete them.
+  **붙여넣은 그림**은 AI가 열 수 있게 프로젝트의 `.multiterm/pastes`에 저장하며, 직접 지울 때까지 남습니다.
+- **Script fingerprints.** For each Orchestrator conversation, Grizz keeps the `scripts` part of `package.json` and fingerprints (SHA-256) of script files, to notice changes. Other file contents are not kept. They are deleted when you close the Orchestrator tab.
+  **스크립트의 지문.** 바뀐 것을 알아보려고, Orchestrator 대화마다 `package.json`의 실행 내용과 스크립트 파일의 지문(SHA-256)을 적어 둡니다. 다른 파일의 내용은 적지 않으며, Orchestrator 탭을 닫으면 지웁니다.
+- **Codex hooks.** The Codex Orchestrator is started with `--dangerously-bypass-hook-trust`, so that Codex runs Grizz's command check. Hooks in your own `~/.codex` then run without Codex's review too.
+  **Codex hook.** Codex Orchestrator는 Grizz의 명령 확인 장치가 돌도록 `--dangerously-bypass-hook-trust`를 붙여 켭니다. 이때 직접 `~/.codex`에 둔 hook도 Codex의 검토 없이 돕니다.
+
+When it asks you and what it cannot stop: [security model](security-model.md). 언제 묻고 무엇을 막지 못하는지는 [보안 구조](security-model.md#한국어)에 있습니다.
+
+## Microsoft Store version · Store판의 권한
+
+| Permission | Why |
+|---|---|
+| `runFullTrust` | To open terminals and run programs as you, like the installer version<br>설치판처럼 터미널을 열고 내 권한으로 프로그램을 실행하려고 |
+| `internetClient` | The speech model download and web pages you allow<br>받아쓰기 모델 내려받기와, 허락한 웹 페이지 |
+| `microphone` | Dictation<br>말로 입력 |
+
 ## On your computer · 내 컴퓨터에 남는 것
 
 Settings, the project list, orchestration records and the speech model stay in `%APPDATA%\Grizz`. Orchestration files for a project are kept in its `.multiterm` folder. The Microsoft Store version keeps them in `%USERPROFILE%\.grizz`, is updated by the Store and never checks GitHub for updates. On first start it copies your project list, settings and orchestration records from an existing installation, and shares its speech model. Uninstall Grizz from Windows Settings → Apps; delete these folders if you also want to remove your data.
