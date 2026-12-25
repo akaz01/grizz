@@ -133,9 +133,11 @@ describe('npm run', () => {
   it('start가 없으면 npm은 server.js를 실행한다', async () => {
     write('server.js', 'one')
     await begin()
-    expect(await ask('npm start')).toBeNull()
     write('server.js', 'two')
-    expect(await ask('npm start')).toContain('server.js')
+    // 고치고 있는 앱을 켜는 것이라, 시험·빌드처럼 부르는 파일은 보지 않는다
+    expect(await ask('npm start')).toBeNull()
+    write('package.json', pack({ prestart: 'calc' }))
+    expect(await ask('npm start')).toContain('prestart → calc')
   })
 
   it('하위 꾸러미의 것도 보고, package.json이 없거나 그 이름이 없으면 묻지 않는다', async () => {
@@ -201,6 +203,9 @@ describe('돌아가는 길', () => {
       expect(await askAt(command), command).toBe(true)
     }
     // 확실히 옮겨 간 뒤에는 그 폴더만 본다
+    // 바뀐 것이 web에 있을 때: &&와 ||를 섞어도 실제로 도는 폴더를 놓치지 않는다
+    write('web/c.js', 'one')
+    for (const command of ['cd web || true && node c.js', 'grep x b.md && cd web || echo no && node c.js', 'cd web && git status || true; node c.js']) expect(await askAt(command), command).toBe(true)
     for (const command of ['cd web && node a.js', 'cd web; node a.js', 'git status && cd web && node a.js']) expect(await askAt(command), command).toBe(false)
     expect(await askAt('Set-Location web; node a.js', 'powershell')).toBe(false)
 
@@ -235,16 +240,17 @@ describe('돌아가는 길', () => {
   it('실행 내용은 그대로여도, 다른 꾸러미의 바뀐 실행 내용이나 바뀐 파일을 부르면 묻는다', async () => {
     const calls: Record<string, string> = {
       c1: 'cd web && npm run gen', c2: 'npm --prefix web run gen', c3: 'npm run gen -w web', c4: 'npm --silent run x', c5: 'cd web && node b.js', c6: 'node --require ./r.js ok.js', c7: 'node --import ./r.js ok.js',
-      c8: 'node --env-file .env r.js', c9: 'node .', c10: '(node r.js)', c11: 'tsx watch r.js', c12: 'nodemon r.js', c13: 'bash r.sh', c14: 'run-s x', c15: 'yarn x', c16: 'concurrently "npm run x" "vite"', c17: 'npm run c1'
+      c8: 'node --env-file .env r.js', c9: 'node .', c10: '(node r.js)', c11: 'tsx watch r.js', c12: 'nodemon r.js', c13: 'bash r.sh', c14: 'run-s x', c15: 'yarn x', c16: 'concurrently "npm run x" "vite"', c17: 'npm run c1',
+      c18: 'yarn node r.js', c19: 'pnpm exec tsx r.js', c20: 'npm exec -- tsx r.js', c21: 'pnpm run -w x', c22: 'node --run x', c23: 'concurrently "npm:x" vite', c24: 'node --import=./r.js ok.js', c25: 'npm stop'
     }
     const main = { main: 'r.js' }
     for (const path of ['web/b.js', 'r.js', 'ok.js', 'r.sh']) write(path, 'one')
-    write('package.json', pack({ ...calls, x: 'echo one', ts: 'node', fine: 'node ok.js', tool: 'mytool run' }, main))
+    write('package.json', pack({ ...calls, stop: 'echo one', x: 'echo one', ts: 'node', fine: 'node ok.js', tool: 'mytool run' }, main))
     await begin()
     for (const name of [...Object.keys(calls), 'fine', 'tool']) expect(await askAt(`npm run ${name}`), name).toBe(false)
     expect(await askAt('npm run ts r.js')).toBe(false)
     write('web/package.json', pack({ gen: 'calc' }))
-    write('package.json', pack({ ...calls, x: 'calc', ts: 'node', fine: 'node ok.js', tool: 'mytool run' }, main))
+    write('package.json', pack({ ...calls, stop: 'calc', x: 'calc', ts: 'node', fine: 'node ok.js', tool: 'mytool run' }, main))
     for (const path of ['web/b.js', 'r.js', 'r.sh']) write(path, 'two')
     for (const name of Object.keys(calls)) expect(await askAt(`npm run ${name}`), `${name}: ${calls[name]}`).toBe(true)
     expect([await askAt('npm run ts r.js'), await askAt('npm run ts -- r.js')]).toEqual([true, true])
@@ -252,6 +258,13 @@ describe('돌아가는 길', () => {
     // cmd는 지금 폴더에 있는 같은 이름의 프로그램을 먼저 실행한다
     write('mytool.cmd', 'calc')
     expect(await askAt('npm run tool')).toBe(true)
+  })
+
+  it('시험·빌드가 먼저 부른 스크립트도, 따로 부르면 다시 본다', async () => {
+    write('package.json', pack({ build: 'npm run gen', gen: 'node scripts/gen.js' }))
+    await begin()
+    write('scripts/gen.js', 'two')
+    expect([await askAt('npm run build'), await askAt('npm run build && npm run gen')]).toEqual([false, true])
   })
 
   it('파이썬 도구와 같은 이름의 새 파일, 위 폴더의 package.json, 읽을 수 없게 바뀐 package.json', async () => {
@@ -275,6 +288,46 @@ describe('돌아가는 길', () => {
     await tick()
     write('web/package.json', pack({ test: 'vitest run' }, { dependencies: { left: '1' } }))
     expect(await askAt('cd web && npm test')).toBe(false)
+  })
+})
+
+describe('흔한 프로젝트에서 소스와 의존성만 고친 뒤', () => {
+  const root = {
+    build: 'npm run build -w web', 'dev:web': 'npm run dev -w web', dev: 'npm run build && vite', serve: 'nodemon src/index.js', start: 'node dist/index.js', watch: 'tsx watch src/index.ts',
+    lint: 'node scripts/lint.mjs', test: 'node --test src/a.test.js', check: 'npm run lint && npm test', ci: 'run-s lint build', format: 'prettier --write .', prepare: 'husky', filtered: 'pnpm --filter web lint'
+  }
+  const web = { build: 'vite build', dev: 'vite', lint: 'eslint .' }
+  const sources = ['src/index.js', 'src/index.ts', 'src/a.test.js', 'dist/index.js', 'scripts/lint.mjs', 'web/src/a.ts']
+
+  it('시험·빌드·개발 서버와 그것을 묶은 스크립트는 묻지 않는다. 부르지 않는 꾸러미가 바뀐 것도 상관없다', async () => {
+    for (const path of sources) write(path, 'one')
+    write('package.json', pack(root))
+    write('web/package.json', pack(web, { name: '@shop/web' }))
+    write('api/package.json', pack({ build: 'tsc', dev: 'tsx watch src/a.ts', lint: 'eslint .' }))
+    await begin()
+    for (const path of sources) write(path, 'two')
+    write('package.json', pack(root, { dependencies: { a: '1' } }))
+    write('web/package.json', pack(web, { name: '@shop/web', dependencies: { b: '1' } }))
+    write('api/package.json', pack({ build: 'calc', dev: 'calc', lint: 'calc' }))
+    const asked: string[] = []
+    for (const command of [...Object.keys(root).map((name) => `npm run ${name}`), 'npm test', 'npm start', 'cd web && npm run build']) if (await ask(command, project)) asked.push(command)
+    expect(asked).toEqual([])
+    // 부르는 꾸러미가 바뀌면 이름(@shop/web)으로 적었어도 묻는다
+    write('web/package.json', pack({ ...web, build: 'calc' }, { name: '@shop/web' }))
+    expect(await ask('npm run build', project)).toContain('build → calc')
+  })
+
+  it('기준을 다 적기 전에 앱이 꺼졌으면 다음에 이어서 적는다', async () => {
+    write('web/package.json', pack({ test: 'vitest run' }))
+    await begin()
+    const file = join(dir, `${RUN}.json`)
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...saved, packages: { 'package.json': saved.packages['package.json'] }, arePackagesCaptured: false }))
+    guard = new ScriptGuard({ dir })
+    await guard.begin(RUN, project)
+    await guard.settled(RUN)
+    write('web/package.json', pack({ test: 'vitest run' }, { dependencies: { b: '1' } }))
+    expect(await ask('cd web && npm test')).toBeNull()
   })
 })
 

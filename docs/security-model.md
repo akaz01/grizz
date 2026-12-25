@@ -42,7 +42,7 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 
 ### What it cannot stop
 
-- **Code inside tests and builds.** `npm test` runs your project's code, including code the AI just wrote. Auto-accept does not look inside it. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
+- **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
 - **Between your answer and the run.** A program already running could change a file in that moment.
@@ -98,7 +98,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 
 ### 막지 못하는 것
 
-- **시험과 빌드가 실행하는 코드.** `npm test`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 그 속을 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
+- **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.

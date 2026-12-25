@@ -12,6 +12,8 @@ export interface ScriptBaseline {
   projectPath: string
   /** 지문을 끝까지 떴는지 (앱을 끄느라 못 마쳤으면 다음에 이어서 뜬다) */
   isCaptured: boolean
+  /** 하위 폴더의 package.json을 끝까지 적었는지 */
+  arePackagesCaptured: boolean
   /** package.json마다 그때의 실행 내용 */
   packages: Readonly<Record<string, PackageScripts>>
   /** 스크립트 파일마다 그때의 지문 */
@@ -74,10 +76,26 @@ export async function readScripts(path: string): Promise<PackageScripts | null> 
   return parsed && textValues(parsed.scripts)
 }
 
-/** 폴더를 실행할 때(node .) 실행되는 파일 */
-export async function mainOf(folder: string): Promise<string> {
+/** 폴더를 실행할 때(node .) 실행될 수 있는 파일들 (node는 확장자가 없으면 붙여 본다) */
+export async function mainsOf(folder: string): Promise<string[]> {
   const main = (await readPackage(join(folder, PACKAGE_FILE)))?.main
-  return join(folder, typeof main === 'string' ? main : 'index.js')
+  const path = join(folder, typeof main === 'string' ? main : 'index.js')
+  return win32.extname(path) ? [path] : [path, `${path}.js`, join(path, 'index.js')]
+}
+
+/** 꾸러미의 이름 (@shop/web) */
+export async function packageName(folder: string): Promise<string | null> {
+  const name = (await readPackage(join(folder, PACKAGE_FILE)))?.name
+  return typeof name === 'string' ? name : null
+}
+
+/** npm처럼 그 폴더부터 드라이브 끝까지 위로 올라가며 package.json을 찾는다 */
+export async function nearestPackage(folder: string): Promise<string | null> {
+  for (let current = folder; ; current = win32.dirname(current)) {
+    const path = win32.join(current, PACKAGE_FILE)
+    if ((await stat(path).catch(() => null))?.isFile()) return path
+    if (win32.dirname(current) === current) return null
+  }
 }
 
 /** 프로젝트의 폴더를 하나씩 돌며 파일 경로를 준다. (링크로 된 폴더는 따라가지 않는다) */
@@ -100,11 +118,12 @@ export async function packageFolders(projectPath: string): Promise<string[]> {
   return folders
 }
 
-/** 대화를 시작할 때: 시각과 맨 위의 package.json을 적는다. */
+/** 대화를 시작할 때: 시각과 맨 위의 package.json을 적는다. (프로젝트에 없으면 npm이 쓰는 위 폴더의 것) */
 export async function newBaseline(projectPath: string): Promise<ScriptBaseline> {
   const startedAt = Date.now()
-  const scripts = await readScripts(join(projectPath, PACKAGE_FILE))
-  return { startedAt, projectPath, isCaptured: false, packages: scripts ? { [PACKAGE_FILE]: scripts } : {}, files: {}, allowed: [] }
+  const path = await nearestPackage(projectPath)
+  const scripts = path && (await readScripts(path))
+  return { startedAt, projectPath, isCaptured: false, arePackagesCaptured: false, packages: scripts ? { [keyOf(projectPath, path)]: scripts } : {}, files: {}, allowed: [] }
 }
 
 /** 시작한 뒤로 손대지 않은 파일인지. 읽은 뒤에 부른다: 읽는 사이에 고쳤으면 처음 모습이 아니다 */
@@ -144,6 +163,7 @@ export function parseBaseline(text: string): ScriptBaseline | null {
       startedAt: raw.startedAt,
       projectPath: raw.projectPath,
       isCaptured: raw.isCaptured === true,
+      arePackagesCaptured: raw.arePackagesCaptured === true,
       packages: Object.fromEntries(Object.entries(raw.packages).map(([key, scripts]) => [key, textValues(scripts)])),
       files: textValues(raw.files),
       allowed: Array.isArray(raw.allowed) ? raw.allowed.filter((item): item is string => typeof item === 'string') : []

@@ -8,8 +8,8 @@ export type ScriptAction =
   | { kind: 'move'; path: string }
   /** 파일 실행. isOptional: 없으면 실행하지 않는 것이라 묻지 않는다 */
   | { kind: 'file'; path: string; isOptional?: true }
-  /** package.json의 스크립트 실행. folder: 그 폴더에서(--prefix), isEverywhere: 하위 꾸러미에서(-w), extra: 실행 내용 뒤에 덧붙는 인자 */
-  | { kind: 'script'; name: string; isEverywhere: boolean; folder?: string; extra: readonly string[] }
+  /** package.json의 스크립트 실행. folder: 그 폴더에서(--prefix), isEverywhere: 하위 꾸러미에서(--workspaces), only: 그 가운데 이 이름이나 폴더만(-w web), extra: 실행 내용 뒤에 덧붙는 인자 */
+  | { kind: 'script'; name: string; isEverywhere: boolean; only?: readonly string[]; folder?: string; extra: readonly string[] }
 
 /** 다음 명령과 이어진 방식. 앞의 성공(&&)·실패(||)에 달렸거나, 함께 돌거나(|), 상관없다(;) */
 export type Joint = ';' | '&&' | '||' | '|'
@@ -39,6 +39,8 @@ const PYTHON = /^(?:python[0-9.]*|py)$/
 const RUNNER = /^(?:node|python[0-9.]*|py|tsx|ts-node)$/
 /** 실행 내용에만 나오는, 파일을 실행하는 다른 도구 */
 const OTHER_RUNNER = /^(?:nodemon|deno|bash|sh|zsh|pwsh|powershell)$/
+/** 실행 내용에서 run 없이 부르는 npm의 이름. install은 postinstall 등을 함께 실행한다 */
+const LOOSE_NAMES: Readonly<Record<string, string>> = { stop: 'stop', restart: 'restart', install: 'install', i: 'install', ci: 'install' }
 const SCRIPT_LISTS = /^(?:run-s|run-p|npm-run-all2?)$/
 const SHELL_SCRIPT = /\.(?:bat|cmd|ps1|sh)$/i
 const SCRIPT_PATH = /\.(?:[cm]?[jt]sx?|py|bat|cmd|ps1|sh)$/i
@@ -46,6 +48,7 @@ const SCRIPT_PATH = /\.(?:[cm]?[jt]sx?|py|bat|cmd|ps1|sh)$/i
 const NOT_A_FILE_RUN = /^(?:--check|-c|-e|-p|-pe|--eval|--print)$/
 /** 값으로 받은 파일을 먼저 실행하는 옵션 */
 const LOADS = /^(?:-r|--require|--import|--loader|--experimental-loader)$/
+const LOADS_WITH_VALUE = /^(?:--require|--import|--loader|--experimental-loader)=(.+)$/
 /** 다음 낱말을 값으로 받는 옵션 */
 const TAKES_VALUE = /^(?:--env-file(?:-if-exists)?|--conditions|-C|--tsconfig|-P|--project|--exec|-w|--watch-path|--ext)$/
 
@@ -105,7 +108,11 @@ function filesRun(tool: string, rest: readonly string[]): ScriptAction[] {
       return module ? [`${module}.py`, `${module}/__main__.py`, `${module}/__init__.py`].map((path) => ({ kind: 'file', path, isOptional: true })) : []
     }
     if (NOT_A_FILE_RUN.test(word)) return loaded
-    if (LOADS.test(word)) loaded.push({ kind: 'file', path: rest[++at] ?? '', isOptional: true })
+    const value = LOADS_WITH_VALUE.exec(word)?.[1]
+    // node --run gen 은 package.json의 스크립트다
+    if (word === '--run') return rest[at + 1] ? [{ kind: 'script', name: rest[at + 1], isEverywhere: false, extra: [] }] : loaded
+    if (value) loaded.push({ kind: 'file', path: value, isOptional: true })
+    else if (LOADS.test(word)) loaded.push({ kind: 'file', path: rest[++at] ?? '', isOptional: true })
     else if (TAKES_VALUE.test(word)) at++
     else if (!word.startsWith('-') && !(tool === 'tsx' && word === 'watch')) return [...loaded, { kind: 'file', path: word }]
   }
@@ -117,6 +124,7 @@ function packageRun(tool: string, rest: readonly string[], isLoose: boolean): Sc
   const words: string[] = []
   let folder: string | undefined
   let isEverywhere = false
+  const only: string[] = []
   for (let at = 0; at < rest.length; at++) {
     const word = rest[at]
     if (word === '--') {
@@ -124,23 +132,26 @@ function packageRun(tool: string, rest: readonly string[], isLoose: boolean): Sc
       break
     }
     if (FOLDER_OPTIONS.includes(word)) folder = rest[++at]
-    else if (PACKAGE_OPTIONS.includes(word)) {
-      isEverywhere = true
-      at++
-    } else if (EVERYWHERE_OPTIONS.includes(word) || /^(?:--workspace|--filter)=/.test(word)) isEverywhere = true
+    // pnpm의 -w 는 값을 받지 않고 맨 위 폴더를 뜻한다
+    else if (tool === 'pnpm' && word === '-w') only.push('.')
+    else if (PACKAGE_OPTIONS.includes(word)) only.push(rest[++at] ?? '')
+    else if (/^(?:--workspace|--filter)=/.test(word)) only.push(word.slice(word.indexOf('=') + 1))
+    else if (EVERYWHERE_OPTIONS.includes(word)) isEverywhere = true
     else if (word.startsWith('--prefix=')) folder = word.slice('--prefix='.length)
     else if (!word.startsWith('-')) words.push(word)
   }
-  // yarn workspace web gen
-  if (tool === 'yarn' && words[0] === 'workspace') return packageRun(tool, words.slice(2), isLoose).map((action) => ({ ...action, isEverywhere: true }) as ScriptAction)
+  // yarn workspace web gen · yarn workspaces foreach run gen
+  if (tool === 'yarn' && words[0] === 'workspace') return packageRun(tool, ['--workspace', words[1] ?? '', ...words.slice(2)], isLoose)
+  if (tool === 'yarn' && words[0] === 'workspaces') return packageRun(tool, ['--workspaces', ...words.slice(Math.max(1, words.indexOf('run')))], isLoose)
   const isRun = ['run', 'run-script'].includes(words[0]?.toLowerCase())
   const named = isRun ? words.slice(1) : words
   const short = SHORT_NAMES.find((name) => name === named[0]?.toLowerCase())
   // npm run t 는 이름이 t인 스크립트이고, npm t 는 test다
-  const name = isRun ? named[0] : short === 't' ? 'test' : (short ?? (isLoose && tool !== 'npm' ? named[0] : undefined))
+  const loose = isLoose && named[0] ? (LOOSE_NAMES[named[0]] ?? (tool !== 'npm' ? named[0] : undefined)) : undefined
+  const name = isRun ? named[0] : short === 't' ? 'test' : (short ?? loose)
   if (!name) return []
   if (tool === 'bun' && SCRIPT_PATH.test(name)) return [{ kind: 'file', path: name }]
-  return [{ kind: 'script', name, isEverywhere, ...(folder ? { folder } : {}), extra: named.slice(1) }]
+  return [{ kind: 'script', name, isEverywhere, ...(only.length > 0 ? { only } : {}), ...(folder ? { folder } : {}), extra: named.slice(1) }]
 }
 
 function actionsOf(command: readonly string[], shell: ShellKind): ScriptAction[] {
@@ -161,7 +172,11 @@ export const stepsOf = (command: string, shell: ShellKind = 'gitbash'): ScriptSt
 /** package.json의 실행 내용이 하는 일들. 앞에 cross-env 같은 것이 있거나 따옴표 안에 든 명령도 찾는다. (npm은 cmd로 실행한다) */
 export function definitionActions(definition: string): ScriptAction[] {
   return commandsOf(definition.replace(/[()]/g, ';')).flatMap(({ words }): ScriptAction[] => {
-    const inner = words.filter((word) => /\s/.test(word)).flatMap(definitionActions)
+    // concurrently "npm run a" "npm:b"
+    const inner = words.flatMap((word): ScriptAction[] => {
+      if (/^npm:\S+$/.test(word)) return [{ kind: 'script', name: word.slice('npm:'.length), isEverywhere: false, extra: [] }]
+      return /\s/.test(word) ? definitionActions(word) : []
+    })
     // cmd는 지금 폴더에 있는 같은 이름의 프로그램을 먼저 실행한다
     const local = words.slice(0, 1).flatMap((word): ScriptAction[] =>
       SHELL_SCRIPT.test(word) ? [{ kind: 'file', path: word }] : ['.com', '.exe', '.bat', '.cmd'].map((end) => ({ kind: 'file', path: `${word}${end}`, isOptional: true }))
@@ -175,6 +190,13 @@ export function definitionActions(definition: string): ScriptAction[] {
     const rest = words.slice(at + 1)
     if (MOVES.cmd.includes(tool)) return actionsOf(words.slice(at), 'cmd')
     if (RUNNER.test(tool)) return [...local, ...filesRun(tool, rest), ...inner]
+    if (PACKAGE_TOOLS.includes(tool)) {
+      // yarn node a.js · pnpm exec tsx a.js
+      const runner = rest.findIndex((word) => RUNNER.test(toolName(word)))
+      if (runner >= 0 && rest.slice(0, runner).every((word) => word.startsWith('-') || ['exec', 'x', 'dlx'].includes(word))) {
+        return [...local, ...filesRun(toolName(rest[runner]), rest.slice(runner + 1)), ...inner]
+      }
+    }
     if (PACKAGE_TOOLS.includes(tool)) return [...local, ...packageRun(tool, rest, true), ...inner]
     if (SCRIPT_LISTS.test(tool)) return rest.filter((word) => !word.startsWith('-')).map((name) => ({ kind: 'script', name, isEverywhere: false, extra: [] }))
     const file = rest.find((word) => SCRIPT_PATH.test(word))
@@ -182,5 +204,8 @@ export function definitionActions(definition: string): ScriptAction[] {
   })
 }
 
-/** 시험·빌드·검사: 프로젝트 코드를 실행하는 것이 본래 일이라, 부르는 파일이 바뀌어도 묻지 않는다 */
-export const isOrdinaryScript = (name: string): boolean => /^(?:tests?|build|lint|typecheck)(?:$|[:_-])/i.test(name)
+/**
+ * 시험·빌드·검사와, 고치고 있는 앱을 켜는 것: 프로젝트 코드를 실행하는 것이 본래 일이라, 부르는 파일이 바뀌어도 묻지 않는다.
+ * (소스를 고칠 때마다 npm run dev 를 묻게 되면 자동 수락이 쓸모없다. 실행 내용이 바뀌면 이것들도 묻는다)
+ */
+export const isOrdinaryScript = (name: string): boolean => /^(?:tests?|build|lint|typecheck|dev|start|serve|watch)(?:$|[:_-])/i.test(name)

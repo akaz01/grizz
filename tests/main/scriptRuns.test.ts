@@ -64,8 +64,8 @@ describe('package.json에 적힌 실행 내용', () => {
     expect(definitionActions('vite build').map((action) => action.kind === 'file' && action.path)).toEqual(['vite.com', 'vite.exe', 'vite.bat', 'vite.cmd'])
   })
 
-  it('시험·빌드·검사는 이름의 첫 마디로 안다', () => {
-    expect(['test', 'tests', 'test:unit', 'build', 'build-web', 'lint', 'typecheck'].every(isOrdinaryScript)).toBe(true)
-    expect(['gen', 'start', 'dev', 'testing', 'builder', 'gen:test'].some(isOrdinaryScript)).toBe(false)
+  it('시험·빌드·검사와 앱 켜기는 이름의 첫 마디로 안다', () => {
+    expect(['test', 'tests', 'test:unit', 'build', 'build-web', 'lint', 'typecheck', 'dev', 'dev:web', 'start', 'serve', 'watch'].every(isOrdinaryScript)).toBe(true)
+    expect(['gen', 'deploy', 'devtools', 'testing', 'builder', 'gen:test', 'starter'].some(isOrdinaryScript)).toBe(false)
   })
 })
