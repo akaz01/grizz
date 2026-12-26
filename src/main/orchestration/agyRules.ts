@@ -148,17 +148,22 @@ const GIT_REACHES_UP = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:${Object.keys(GIT
 const ROOTED = String.raw`["\x27=]/[A-Za-z0-9_.]|["\x27][A-Za-z]:[^/\x5C ]`
 /** 묻는 규칙이나 저절로 도는 명령을 정하는 설정(guardedSettings.ts). 글자만 보므로 읽는 줄도 묻는다 */
 const PERMISSIONS = String.raw`\.(?:claude|codex|gemini|npmrc|mcp\.json)|(?:^|[^A-Za-z0-9])[._]agents?(?:$|[^A-Za-z0-9])|\.git[/\x5C]+(?:config|hooks|modules|worktrees|info|commondir|gitdir|rebase|sequencer)|(?:claude|codex|gemini|agents?|npmrc|mcp|git)~[0-9]`
+/** git과 하위 명령 사이에는 옵션만 온다: 커밋 글이나 가지 이름에 든 말에 걸리지 않게 */
+const GIT_COMMAND = String.raw`git(?:\.exe)?(?:[ ]+-[^ ]+(?:[ ]+[^- ][^ ]*)?)*[ ]+`
 /** 저장소에 담지 않은 파일을 모두 치운다: 담지 않은 설정(.claude/settings.local.json 등)까지 */
-const SWEEPS = String.raw`git(?:\.exe)?(?:[ ]+-[^ ]+(?:[ ]+[^- ][^ ]*)?)*[ ]+(?:clean|stash[ ]+(?:(?:push|save)[ ]+(?:.*[ ])?|(?:-[^ ]+[ ]+)*)(?:-[a-z]*[ua][a-z]*|--include-untracked|--all))(?:$|[^A-Za-z0-9-])`
+const SWEEPS = String.raw`${GIT_COMMAND}(?:clean|stash[ ]+(?:(?:push|save)[ ]+(?:.*[ ])?|(?:-[^ ]+[ ]+)*)(?:-[a-z]*[ua][a-z]*|--include-untracked|--all))(?:$|[^A-Za-z0-9-])`
 /** 메일로 된 패치와 패치 파일은 무엇을 고치는지 글자로 알 수 없다 */
 const APPLIES_PATCH = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:am|apply)(?:$|[ ])`
 const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack|cross-env|\.bin)(?:$|[/\x5C])|cd[ ].*node_modules`
 const MAKES_LINK = String.raw`(?:junction|symbolic-?link|hardlink|mklink)|cp[ ].*-[a-z]*s|(?:^|[ ;&|])ln[ ]`
 /** 링크를 따라 속까지 들어가는 것 */
-const GOES_DEEP = String.raw`git(?:\.exe)?[ ].*(?:add|stash|clean)|(?:cp|Copy-Item|copy|dir|ls|gci|Get-ChildItem|grep|rg|find|diff)[ ](?:.*[ ])?[-/][a-z-]*[rls]|cp[ ](?:.*[ ])?-[a-z-]*a|(?:mv|move|Move-Item|ren|Rename-Item)[ ]|[*?]`
+const GOES_DEEP = String.raw`${GIT_COMMAND}(?:add|stash|clean)(?:$|[^A-Za-z0-9-])|(?:cp|Copy-Item|copy|dir|ls|gci|Get-ChildItem|grep|rg|find|diff)[ ](?:.*[ ])?[-/][a-z-]*[rls]|cp[ ](?:.*[ ])?-[a-z-]*a|(?:mv|move|Move-Item|ren|Rename-Item)[ ]|[*?]`
 
-/** 켤 때 찾은 링크의 이름이 든 줄 */
-const namesLink = (links: readonly string[]): string[] => links.map((link) => `${EDGE_BEFORE}${literal(link.split(/[\\/]/).pop() ?? link)}${EDGE_AFTER}`)
+/**
+ * 켤 때 찾은 링크의 이름이 든 줄. Windows는 이름 끝의 점과 빈칸을 떼고 열므로 `out./a` 도 out이다 (진짜 agy가 묻지 않고 읽는 것을 확인, 2026-12-27).
+ * 짧은 이름(LONGLI~1)은 ~ 를 보는 규칙이 묻는다
+ */
+const namesLink = (links: readonly string[]): string[] => links.map((link) => `${EDGE_BEFORE}${literal(link.split(/[\\/]/).pop() ?? link)}[. ]*${EDGE_AFTER}`)
 
 const anywhere = (bodies: readonly string[]): string => `(?is).*(?:${bodies.join('|')}).*`
 

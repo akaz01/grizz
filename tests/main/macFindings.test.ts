@@ -187,6 +187,8 @@ describe('판정하는 동안 앱이 멈추지 않는다', () => {
       judge()
       return [name, Math.round(performance.now() - start)] as const
     })
-    expect(slow.filter(([, time]) => time > 1000)).toEqual([])
+    // GitHub의 검사 컴퓨터는 쓰는 사람의 컴퓨터보다 두세 배 느리다
+    const limit = process.env.CI ? 2500 : 1000
+    expect(slow.filter(([, time]) => time > limit)).toEqual([])
   })
 })

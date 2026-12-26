@@ -106,6 +106,13 @@ describe('폴더째 다루는 것', () => {
     expect(asking(["gh release download v1 -p '*.exe'", 'gh release download v1 -p a.zip', 'gh release download v1 -O docs/a.zip'], 'gitbash', usual)).toEqual([])
   })
 
+  it('agy: 링크 이름 끝에 점을 붙이거나 짧은 이름으로 불러도 묻고, 링크가 있어도 글에 든 말로는 묻지 않는다 (진짜 agy 1.6.4에서 나온 것)', () => {
+    const body = /^\(\?is\)(.*)$/s.exec(outsideLine({ path: 'C:\\work\\shop', links: ['out', 'src\\longlinkname'], hasSecrets: false }))?.[1] ?? ''
+    const isAsked = (line: string): boolean => new RegExp(`^(?:${body})$`, 'is').test(line)
+    expect(['cat out./key.txt', 'cat out/key.txt', 'cat out../key.txt', 'type out.\\key.txt', 'cat "out ./key.txt"', 'cat "out /key.txt"', 'rm out.', 'cat OUT./key.txt', 'cat src/LONGLI~1/key.txt', 'git add .', 'git -C src add a', 'git stash', 'npm test && git add src'].filter((line) => !isAsked(line))).toEqual([])
+    expect(['git commit --allow-empty -m "refactor: clean up"', 'git checkout -b clean', 'git commit -m "add stash"', 'cat out.txt', 'cat outer/a', 'npm test', 'rm -r dist'].filter(isAsked)).toEqual([])
+  })
+
   it('agy: 담지 않은 파일을 치우는 git만 묻고, 글에 든 clean은 묻지 않는다', () => {
     const body = /^\(\?is\)(.*)$/s.exec(outsideLine({ path: 'C:\\work\\shop', links: [], hasSecrets: false }))?.[1] ?? ''
     const isAsked = (line: string): boolean => new RegExp(`^(?:${body})$`, 'is').test(line)

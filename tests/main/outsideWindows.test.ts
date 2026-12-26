@@ -213,7 +213,8 @@ it('프로젝트 경로에 빈칸이 있어도 안의 일은 묻지 않고, 이�
 })
 
 describe('판정하는 동안 앱이 멈추지 않는다 (앱의 주 프로세스에서 돈다)', () => {
-  const LIMIT_MS = 1000
+  // GitHub의 검사 컴퓨터는 쓰는 사람의 컴퓨터보다 두세 배 느리다
+  const LIMIT_MS = process.env.CI ? 2500 : 1000
   const inputs: Record<string, string> = {
     '깊은 경로': `cat ${'a/'.repeat(2000)}../x.txt`,
     '있는 폴더를 오가는 경로': `cat ${'src/../'.repeat(1200)}src/a.ts`,

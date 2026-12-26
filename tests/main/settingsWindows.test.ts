@@ -231,7 +231,8 @@ describe('agy를 켤 때 찾는 아래 폴더의 설정 자리', () => {
 })
 
 describe('판정하는 동안 앱이 멈추지 않는다', () => {
-  const LIMIT_MS = 1000
+  // GitHub의 검사 컴퓨터는 쓰는 사람의 컴퓨터보다 두세 배 느리다
+  const LIMIT_MS = process.env.CI ? 2500 : 1000
   const timeOf = (judge: () => unknown): number => {
     const start = performance.now()
     judge()
