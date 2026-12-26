@@ -8,7 +8,7 @@ import { HOST_PLATFORM, type HostPlatform } from '../../shared/platform'
 let found: string | null = null
 
 /** 맥: 실행할 수 있는 보통 파일인지 */
-function isRunnable(file: string): boolean {
+export function isRunnable(file: string): boolean {
   try {
     accessSync(file, constants.X_OK)
     return statSync(file).isFile()

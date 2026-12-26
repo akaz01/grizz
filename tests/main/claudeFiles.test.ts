@@ -21,7 +21,7 @@ describe('findClaudeExecutable', () => {
   it('PATH의 claude.exe를 먼저 찾는다', () => {
     const bin = tempDir()
     writeFileSync(join(bin, 'claude.exe'), '')
-    expect(findClaudeExecutable(bin, tempDir())).toBe(join(bin, 'claude.exe'))
+    expect(findClaudeExecutable(bin, tempDir(), 'win32')).toBe(join(bin, 'claude.exe'))
   })
 
   it('npm 설치(claude.cmd)면 그 옆 node_modules의 실제 실행 파일을 찾는다', () => {
@@ -30,15 +30,15 @@ describe('findClaudeExecutable', () => {
     const exeDir = join(npm, 'node_modules', '@anthropic-ai', 'claude-code', 'bin')
     mkdirSync(exeDir, { recursive: true })
     writeFileSync(join(exeDir, 'claude.exe'), '')
-    expect(findClaudeExecutable(['C:\\nowhere', npm].join(delimiter), tempDir())).toBe(join(exeDir, 'claude.exe'))
+    expect(findClaudeExecutable(['C:\\nowhere', npm].join(delimiter), tempDir(), 'win32')).toBe(join(exeDir, 'claude.exe'))
   })
 
   it('공식 설치 위치(~/.local/bin)도 보고, 없으면 null', () => {
     const home = tempDir()
-    expect(findClaudeExecutable('', home)).toBeNull()
+    expect(findClaudeExecutable('', home, 'win32')).toBeNull()
     mkdirSync(join(home, '.local', 'bin'), { recursive: true })
     writeFileSync(join(home, '.local', 'bin', 'claude.exe'), '')
-    expect(findClaudeExecutable('', home)).toBe(join(home, '.local', 'bin', 'claude.exe'))
+    expect(findClaudeExecutable('', home, 'win32')).toBe(join(home, '.local', 'bin', 'claude.exe'))
   })
 })
 

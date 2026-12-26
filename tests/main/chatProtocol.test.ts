@@ -37,7 +37,7 @@ describe('claudeChatArgs', () => {
     const args = claudeChatArgs({ model: 'default', systemPrompt: 'guide', askBeforeShell: true })
     const settings = args[args.indexOf('--settings') + 1]
     expect(settings).toBe(ASK_SHELL_SETTINGS)
-    expect(JSON.parse(settings)).toEqual({ permissions: { ask: ['PowerShell', 'Bash', 'Monitor', 'REPL'] } })
+    expect(JSON.parse(settings)).toEqual({ permissions: { ask: ['PowerShell', 'Bash', 'Monitor', 'REPL'] }, sandbox: { autoAllowBashIfSandboxed: false } })
     expect(args.slice(args.indexOf('--permission-mode'), args.indexOf('--permission-mode') + 2)).toEqual(['--permission-mode', 'manual'])
     expect(args.at(-1)).toBe('guide')
     const plain = claudeChatArgs({ model: 'default' })

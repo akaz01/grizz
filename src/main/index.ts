@@ -34,6 +34,8 @@ import { registerSettingsIpc } from './settings/settingsIpc'
 import { ContextReader } from './context/contextReader'
 import { codexHomeDir } from './orchestration/codexModels'
 import { registerNotifyIpc } from './notifyIpc'
+import { useUserPath } from './macPath'
+import { chatChildrenEnded } from './chat/chatChild'
 import { quitAfterCleanup } from './quitCleanup'
 import { WINDOW_COLORS, type Theme } from '../shared/theme'
 import { MODEL_BYTES, ModelDownloader } from './speech/modelDownload'
@@ -311,6 +313,7 @@ if (!app.requestSingleInstanceLock()) {
     const store = await WorkspaceStore.open(join(app.getPath('userData'), 'workspace.json'))
     // 다른 컴퓨터에서 가져온 목록에 자동 수락이 켜져 있어도, 안전 판정이 없는 맥에서는 묻는다.
     if (!IS_AUTO_ACCEPT_READY) store.update((state) => ({ ok: true, data: withoutAutoAccept(state) }))
+    void useUserPath()
     const shellEnv = createSystemShellEnvironment()
     // 탭 안의 `mterm` 명령이 접속할 통로. 실패해도 앱은 그대로 쓸 수 있다.
     const tokens = new ControlTokens()
@@ -536,7 +539,7 @@ if (!app.requestSingleInstanceLock()) {
         () => orchestrator.close()
       ],
       // 저장(프로젝트 목록·작업판·설정), 실행 중인 mterm exec와 셸 끝내기
-      () => [store.flush(), orchestrator.flush(), orchestrator.stopExecs(), settings.flush(), manager.killAll(), controlServer?.close() ?? Promise.resolve()],
+      () => [store.flush(), orchestrator.flush(), orchestrator.stopExecs(), settings.flush(), manager.killAll(), chatChildrenEnded(), controlServer?.close() ?? Promise.resolve()],
       () => {
         if (!updates.finishQuit()) app.quit()
       }

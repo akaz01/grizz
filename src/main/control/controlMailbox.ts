@@ -13,6 +13,7 @@ import {
   toAsciiJson,
   type ControlResponse
 } from '../../shared/control'
+import { keepPrivate } from './privateFolder'
 import type { ControlAnswerer } from './controlServer'
 import { signReply, type MailboxVerifier } from './mailboxSignature'
 
@@ -109,6 +110,7 @@ export class ControlMailboxes {
     }
     entry.timer.unref()
     this.watched.set(dir, entry)
+    void keepPrivate(join(dir, '..'))
     this.tick(dir, entry)
   }
 

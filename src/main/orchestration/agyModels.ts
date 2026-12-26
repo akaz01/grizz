@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { CODEX_EFFORTS, isAgySlug, WORKER_MODEL_TABLE, type AgyFamily, type CodexEffort, type WorkKind } from '../../shared/workerModels'
+import { IS_MAC } from '../../shared/platform'
 import { findProgram } from '../git/gitPath'
 import { fitEffort } from './codexModels'
 
@@ -84,7 +85,7 @@ export function agyModelProblem(name: string, effort: string, catalog: AgyCatalo
 
 /** PATH에서 찾은 진짜 agy로 목록을 받는다. (작업 폴더에 놓인 agy.exe를 부르지 않게 전체 경로로) */
 function runAgyModels(): Promise<string> {
-  const program = findProgram('agy.exe', process.env.PATH ?? '')
+  const program = findProgram(IS_MAC ? 'agy' : 'agy.exe', process.env.PATH ?? '')
   if (!program) return Promise.reject(new Error('agy is not on PATH'))
   return new Promise((resolve, reject) => {
     const options = { cwd: homedir(), timeout: AGY_LIST_TIMEOUT_MS, maxBuffer: MAX_LIST_BYTES, windowsHide: true, encoding: 'utf8' as const }

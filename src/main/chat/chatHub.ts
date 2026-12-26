@@ -1,10 +1,10 @@
 // 지휘 탭마다 Claude 채팅을 하나씩 켜고, 오간 사건을 기억해 화면에 보낸다.
-import { spawn as spawnProcess, execFile } from 'node:child_process'
 import type { ChatDecision, ChatEvent, ChatEventMessage, ChatHistory, ChatModel, ChatResult } from '../../shared/chat'
 import type { Result } from '../../shared/ipc'
 import type { Project, TerminalTab, WorkspaceState } from '../../shared/workspace'
 import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
+import { spawnChatChild } from './chatChild'
 import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild } from './claudeChat'
 import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
 import type { ScriptGuard } from '../orchestration/scriptGuard'
@@ -76,26 +76,6 @@ interface Entry {
 
 const ok: ChatResult = { ok: true }
 const cancelled = (): ChatResult => ({ ok: false, error: t('켜기 전에 꺼서 켜지 않았어요.') })
-
-/** 창 없이 실행하고, 끌 때는 Claude가 띄운 셸까지 함께 끈다. */
-export function spawnChatChild(file: string, args: string[], options: { cwd: string; env: Record<string, string> }): ChatChild {
-  const child = spawnProcess(file, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-  return {
-    stdin: child.stdin,
-    stdout: child.stdout,
-    stderr: child.stderr,
-    on: (event: 'exit' | 'error', listener: (value: never) => void) => child.on(event, listener as (...args: unknown[]) => void),
-    kill: () => {
-      if (process.platform === 'win32' && child.pid) {
-        execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, (error) => {
-          if (error) child.kill()
-        })
-      } else {
-        child.kill()
-      }
-    }
-  }
-}
 
 export class ChatHub {
   private readonly entries = new Map<string, Entry>()

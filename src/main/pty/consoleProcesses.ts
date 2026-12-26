@@ -53,7 +53,27 @@ async function startTimes(): Promise<ReadonlyMap<number, string>> {
  */
 export async function trackTerminal(shellPid: number): Promise<() => Promise<void>> {
   const [attached, times] = await Promise.all([consoleProcesses(shellPid), startTimes()])
-  const targets = [shellPid, ...(attached ?? [])].filter((pid) => times.has(pid))
+  return endLeft([shellPid, ...(attached ?? [])], times)
+}
+
+/** `ps -axo pid=,ppid=` 에서 그 프로그램이 띄운 것들과, 그것들이 띄운 것들 */
+export function descendantsOf(output: string, root: number): number[] {
+  const rows = [...output.matchAll(/^\s*(\d+)\s+(\d+)\s*$/gm)].map((match) => ({ pid: Number(match[1]), parent: Number(match[2]) }))
+  const found = [root]
+  // found가 도는 동안 뒤에 붙으므로 자손의 자손까지 간다
+  for (const parent of found) found.push(...rows.filter((row) => row.parent === parent && !found.includes(row.pid)).map(({ pid }) => pid))
+  return found.slice(1)
+}
+
+/** 맥: trackTerminal과 같지만, 터미널 없이 켠 프로그램과 그 자손을 끈다. (채팅의 Claude) */
+export async function trackChildren(root: number): Promise<() => Promise<void>> {
+  const [output, times] = await Promise.all([ps(['-axo', 'pid=,ppid=']), startTimes()])
+  return endLeft([root, ...descendantsOf(output ?? '', root)], times)
+}
+
+/** 그 프로그램들이 스스로 끝나기를 잠깐 기다렸다가 남은 것을 끄는 함수 */
+function endLeft(pids: readonly number[], times: ReadonlyMap<number, string>): () => Promise<void> {
+  const targets = pids.filter((pid) => times.has(pid))
   const left = async (): Promise<number[]> => {
     const now = await startTimes()
     return targets.filter((pid) => now.get(pid) === times.get(pid))
@@ -194,10 +214,28 @@ export function readAgyCommand(commandLine: string): CliRun {
 
 /**
  * 맥의 ps는 따옴표 없이 보여 주므로, 빈칸이 든 설치 경로가 인자로 쪼개지지 않게 실행 파일 경로를 짧은 이름으로 바꾼다.
- * (`codex "review this"` 와 `codex review this` 는 ps로 가릴 수 없다: 이때는 한 번 일하는 명령으로 본다)
+ * (`codex "review this"` 와 `codex review this` 는 ps로 가릴 수 없다: 그때는 터미널을 쓰는 방식을 본다. hasRawScreen)
  */
 export function withShortName(commandLine: string, executable: string, kind: CliKind): string {
   return executable && commandLine.startsWith(executable) ? `${kind}${commandLine.slice(executable.length)}` : commandLine
+}
+
+/** `stty -a` 를 보고, 글자를 하나씩 받는 화면(대화하는 AI)이 그 터미널을 쓰고 있는지 */
+export const hasRawScreen = (output: string): boolean => /(?:^|\s)-icanon(?:\s|$)/.test(output)
+
+/** `ps -o etime=` 이 5초가 안 되었는지: 화면을 아직 못 띄웠을 수 있다 */
+export const isYoung = (elapsed: string): boolean => /^\s*00:0[0-4]\s*$/.test(elapsed)
+
+/** 맥: 한 번 일하는 명령처럼 보이는 codex가 사실은 첫 말을 그 낱말로 시작한 대화인지. 아직 모르면 null */
+async function isCodexScreen(pid: number): Promise<boolean | null> {
+  const [tty, elapsed] = await Promise.all([ps(['-o', 'tty=', '-p', String(pid)]), ps(['-o', 'etime=', '-p', String(pid)])])
+  const name = tty?.trim() ?? ''
+  if (!/^ttys?\d+$/.test(name)) return false
+  const isRaw = await new Promise<boolean>((resolve) => {
+    execFile('/bin/stty', ['-a', '-f', `/dev/${name}`], { timeout: TIMEOUT_MS }, (error, stdout) => resolve(!error && hasRawScreen(stdout)))
+  })
+  if (isRaw) return true
+  return elapsed === null || isYoung(elapsed) ? null : false
 }
 
 const READ_COMMAND: Readonly<Record<CliKind, (commandLine: string) => CliRun>> = { codex: readCodexCommand, agy: readAgyCommand }
@@ -207,7 +245,11 @@ export async function cliRunOf(pid: number, kind: CliKind): Promise<CliRun | nul
   if (IS_MAC) {
     const read = (column: string): Promise<string | null> => ps(['-ww', '-o', `${column}=`, '-p', String(Math.trunc(pid))])
     const [line, executable] = await Promise.all([read('command'), read('comm')])
-    return line?.trim() ? READ_COMMAND[kind](withShortName(line.trim(), executable?.trim() ?? '', kind)) : null
+    if (!line?.trim()) return null
+    const run = READ_COMMAND[kind](withShortName(line.trim(), executable?.trim() ?? '', kind))
+    if (run.isChat || kind !== 'codex') return run
+    const isScreen = await isCodexScreen(Math.trunc(pid))
+    return isScreen === null ? null : { isChat: isScreen }
   }
   const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const query = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Math.trunc(pid)}').CommandLine`

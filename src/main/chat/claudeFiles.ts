@@ -3,6 +3,8 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { findProgram, isRunnable } from '../git/gitPath'
+import { HOST_PLATFORM, type HostPlatform } from '../../shared/platform'
 import type { ChatEvent } from '../../shared/chat'
 import { GRIZZ_NEWS_HEADER, LEGACY_NEWS_HEADER } from '../../shared/control'
 import { assistantEvents, cleanText, SESSION_ID_PATTERN, toolResultEvents } from './chatProtocol'
@@ -21,10 +23,14 @@ function isFile(path: string): boolean {
 }
 
 /**
- * claude.exe의 전체 경로. 셸(cmd)을 거치지 않고 바로 실행하기 위해 .cmd 대신 실제 실행 파일을 찾는다.
+ * claude.exe(맥은 claude)의 전체 경로. 셸(cmd)을 거치지 않고 바로 실행하기 위해 .cmd 대신 실제 실행 파일을 찾는다.
  * 매번 새로 찾는다. (앱을 켠 뒤에 설치해도 알아채게)
  */
-export function findClaudeExecutable(pathValue = process.env.PATH ?? '', home = homedir()): string | null {
+export function findClaudeExecutable(pathValue = process.env.PATH ?? '', home = homedir(), platform: HostPlatform = HOST_PLATFORM): string | null {
+  if (platform !== 'win32') {
+    const official = join(home, '.local', 'bin', 'claude')
+    return findProgram('claude', pathValue) ?? (isRunnable(official) ? official : null)
+  }
   const dirs = pathValue.split(delimiter).filter(Boolean)
   for (const dir of dirs) {
     const exe = join(dir, 'claude.exe')
