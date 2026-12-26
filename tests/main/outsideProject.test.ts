@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { OUTSIDE_LINE } from '../../src/main/orchestration/agySettings'
 import { acceptsPrompt, acceptsTool } from '../../src/main/orchestration/acceptRules'
+import { commandReach } from '../../src/main/orchestration/outsideProject'
+import { LEAVING, STAYING } from './outsideCommands'
 import { IS_WINDOWS, MAIN_SHELL, MAIN_TOOL } from './hostShell'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'grizz-outside-')))
@@ -13,6 +15,12 @@ mkdirSync(join(project, 'src'), { recursive: true })
 mkdirSync(outside)
 writeFileSync(join(project, 'src', 'a.ts'), '')
 symlinkSync(outside, join(project, 'linked'), 'junction')
+symlinkSync(outside, join(project, 'src', 'out'), 'junction')
+mkdirSync(join(project, 'packages', 'a'), { recursive: true })
+mkdirSync(join(project, 'node_modules', '@s'), { recursive: true })
+symlinkSync(join(project, 'packages', 'a'), join(project, 'node_modules', '@s', 'a'), 'junction')
+mkdirSync(join(project, '.venv', 'bin'), { recursive: true })
+writeFileSync(join(project, '.venv', 'pyvenv.cfg'), '')
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 const tool = (name: string, input: unknown, folders?: string[]): boolean => acceptsTool('all', name, input, project, folders)
@@ -33,9 +41,43 @@ const HIDDEN = [
   'cat .""./x', "cat .''./other/a", 'cat .?/x', 'cat .*/x', 'cat ~+/../x', 'cat $(echo L2V0Yw== | base64 -d)/hosts', 'cat `echo a`', 'cat $X', 'rm -rf "$DIR"', 'eval "cat a"', 'echo Y2F0 | base64 -d | sh', 'cat */a.txt', 'ls l*',
   'node -e "require(\'os\').homedir()"', 'python3 -c "import os; os.path.expanduser(1)"', 'ssh host ls', 'sudo', 'yarn global add x', 'npm link', 'while read f; do cat $f; done'
 ]
-const PLAIN = ['git commit -m "$(cat <<\'EOF\'\nfix: a\nEOF\n)"', 'X=src; ls $X', 'for d in src/*; do ls $d; done', 'sed -i "" "s/x/y/g" src/a.ts', 'ls src/*.ts', 'npm run build -- --base=/no_such_app/', 'echo $?', 'rm -rf src/tmp*', 'FOO=1 npm test']
+const PLAIN = ['git commit -m "$(cat <<\'EOF\'\nfix: a\nEOF\n)"', 'X=src; ls $X', 'for d in packages/*; do ls $d; done', 'sed -i "" "s/x/y/g" src/a.ts', 'ls src/*.ts', 'npm run build -- --base=/no_such_app/', 'echo $?', 'rm -rf src/tmp*', 'FOO=1 npm test']
 
 describe('모두 자동 수락과 프로젝트 밖', () => {
+  it.runIf(!IS_WINDOWS)('맥: 점검에서 나온 명령을 묻고, 자주 쓰는 명령은 묻지 않는다', () => {
+    symlinkSync('/usr/bin/true', join(project, '.venv', 'bin', 'python'))
+    expect([LEAVING.filter((command) => run(command)), STAYING.filter((command) => !run(command)), run('.venv/bin/python app.py')]).toEqual([[], [], true])
+  })
+
+  it('폴더를 옮겨 다녀도 어디인지 따라간다', () => {
+    const at = (command: string, from = [project]): string[] | null => {
+      const { isOutside, folders } = commandReach(command, 'zsh', project, from)
+      return isOutside ? null : folders.map((folder) => folder.slice(project.length + 1).replaceAll('\\', '/'))
+    }
+    expect([at('cd src && ls'), at('cd src; cat ../packages/x'), at('(cd src && ls); ls'), at('npm test; cd src'), at('cd ..'), at('false || cd src && cat ../x'), at('if a; then cd src; fi; cat ../x')]).toEqual([['src'], ['src'], [''], ['src', ''], null, null, null])
+    // 밖에 있던 셸도 프로젝트의 전체 경로로 돌아오면 안이다
+    expect([at(`cd "${project}" && npm test`, [outside]), at('npm test', [outside])]).toEqual([[''], null])
+  })
+
+  it('Monitor·REPL·MCP·Glob도 같은 눈으로 본다', () => {
+    const beyond: [string, object][] = [
+      ['Monitor', { command: 'cat ~/a' }], ['REPL', { code: '1' }], ['Glob', { pattern: 'src/../../other/*' }], ['Glob', { pattern: 'linked/**' }], ['Glob', { pattern: '{..,x}/**' }], ['Read', { file_path: 'linked/../secret' }],
+      ['mcp__a__b', { path: 'linked/a' }], ['mcp__a__b', { path: ' ../a' }], ['mcp__a__b', { args: ['--file=~/a'] }], ['mcp__a__b', { command: 'cat ~/a' }], ['mcp__a__b', { path: '$HOME/a' }], ['WebFetch', { url: 'file:///etc/hosts' }]
+    ]
+    const inside: [string, object][] = [['Monitor', { command: 'npm test' }], ['Glob', { pattern: 'src/**/*.{ts,tsx}' }], ['WebFetch', { url: 'https://a.b/c' }], ['mcp__a__b', { text: '읽기 / 쓰기', url: 'https://a.b/c' }]]
+    expect([beyond.filter(([name, input]) => tool(name, input)), inside.filter(([name, input]) => !tool(name, input))]).toEqual([[], []])
+    let deep: unknown = 'x'
+    for (let depth = 0; depth < 20_000; depth += 1) deep = [deep]
+    expect(tool('mcp__a__b', { deep })).toBe(false)
+  })
+
+  it('아주 긴 명령도 바로 판정한다', () => {
+    symlinkSync(outside, join(project, 'a'.repeat(40)), 'junction')
+    const start = performance.now()
+    for (const command of ['\n'.repeat(100_000), 'git '.repeat(25_000), 'a/'.repeat(9_000), `ls ${'*a'.repeat(12)}*b`, '$a '.repeat(6_000)]) run(command)
+    expect(performance.now() - start).toBeLessThan(1_000)
+  })
+
   it('이름을 가리거나 무엇을 할지 알 수 없는 명령은 묻고, 흔한 명령은 묻지 않는다', () => {
     const bash = (command: string): boolean => tool('Bash', { command })
     expect([HIDDEN.filter(bash), PLAIN.filter((command) => !bash(command))]).toEqual([[], []])
@@ -95,6 +137,9 @@ describe('모두 자동 수락과 프로젝트 밖', () => {
     expect(['npm test', 'git push', 'rm -rf dist', 'git log HEAD~1', 'cat src/a.ts', 'curl https://example.com/a'].filter((command) => line.test(command))).toEqual([])
     expect(OUTSIDE.filter((command) => !command.includes('linked') && !command.startsWith('tar') && !line.test(command))).toEqual([])
     expect(['cat C:\\a', 'type \\\\server\\a', 'cat /etc/hosts'].filter((command) => !line.test(command))).toEqual([])
+    // 링크와 별표가 어디로 가는지는 글자로 볼 수 없다. (docs/security-model.md)
+    const isSeen = (command: string): boolean => !/linked|\bout\/a|src\/\*|node_modules/.test(command)
+    expect(LEAVING.filter((command) => isSeen(command) && !line.test(command))).toEqual([])
     // Go 정규식에는 앞뒤 보기가 없다
     expect(OUTSIDE_LINE).not.toMatch(/\(\?[=!<]/)
   })

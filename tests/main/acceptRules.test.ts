@@ -21,7 +21,7 @@ const tool = (name: string, input: unknown, mode: 'ask' | 'auto' | 'all' = 'auto
 describe('도구 요청', () => {
   it('매번 묻기는 아무것도 수락하지 않고, 모두 자동 수락은 다 수락한다', () => {
     expect(tool('PowerShell', { command: 'npm test' }, 'ask')).toBe(false)
-    expect(tool('PowerShell', { command: 'git push' }, 'all')).toBe(true)
+    expect(tool(MAIN_TOOL, { command: 'git push' }, 'all')).toBe(true)
     expect(tool('mcp__mail__send', {}, 'all')).toBe(true)
   })
 

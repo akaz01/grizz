@@ -1,22 +1,21 @@
 // "모두 자동 수락"에서도 프로젝트 폴더 밖을 건드리는 일은 묻는다. (매번 묻기와 자동 수락은 원래 묻는다)
 // 명령은 글에 적힌 것만 볼 수 있다: 명령이 실행하는 프로그램이 스스로 여는 파일은 알 수 없다.
-import { existsSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
+import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
-import { hostPath, nameForm, nearestRealPath, realPathOf } from '../hostPath'
+import { hostPath } from '../hostPath'
+import { OUTSIDE_NAMES } from './outsideNames'
+import { CommandWalk, MAX_COMMAND, type Reach } from './outsideCommand'
+import { globLeaves, isInsideProject, landsInside, pathOf } from './projectBounds'
 
+export { isInsideProject } from './projectBounds'
+
+/** 모르는 도구의 입력을 이보다 깊이 보지 않는다 */
+const MAX_INPUT_DEPTH = 40
 /** 낱말이 이보다 많은 명령은 다 보지 않고 묻는다 */
 const MAX_WORDS = 2_000
 /** 경로가 든 칸을 아는 파일 도구 */
 const PATH_FIELDS: Readonly<Record<string, string>> = { Read: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path', Glob: 'path', Grep: 'path', LS: 'path' }
-/** 웹만 여는 도구 */
-const WEB_TOOLS: readonly string[] = ['WebSearch', 'WebFetch']
-/** 버리는 곳과 표준 입출력 */
-const DEVICES = /^\/dev\/(?:null|stdin|stdout|stderr|tty|fd\/\d)$/
-
 /** 경로를 적지 않아도 프로젝트 밖을 바꾸는 명령: 컴퓨터 전체에 설치하거나, 사용자·시스템 설정을 고친다 */
 const OUTSIDE_COMMAND = new RegExp(
   [
@@ -25,7 +24,7 @@ const OUTSIDE_COMMAND = new RegExp(
     String.raw`git(?:\.exe)?\s[^;&|]*--(?:global|system)`,
     String.raw`(?:cargo|go|pipx|gem|uv\s+tool|dotnet\s+tool)(?:\.exe)?\s+install`,
     String.raw`(?:pip3?|pip3?\.exe|-m\s+pip)\s+(?:un)?install`,
-    String.raw`(?:HKCU|HKLM|HKEY_\w+|Env|Cert|Registry):?[:\\/]`
+    String.raw`(?:HKCU|HKLM|HKEY_\w+|\bEnv|\bCert|\bRegistry):`
   ].join('|'),
   'i'
 )
@@ -42,61 +41,15 @@ const BLIND_COMMAND = new RegExp(
   ].join('|'),
   'i'
 )
-/** 커밋 글을 여러 줄로 적는 흔한 모양: 글을 그대로 넘길 뿐이다 */
-const COMMIT_TEXT = /(\bgit\s+commit\s[^;&|$]*-m\s+)"\$\(cat\s+<<\s*'\w+'/g
 /** 값을 알 수 있는 변수: 같은 명령에서 정한 것(그 값도 함께 본다)과 셸의 번호·상태 */
 const VARIABLE = /\$(?:env:)?\{?([A-Za-z_]\w*)/gi
 const KNOWN_VARIABLES: readonly string[] = ['pwd', '_', 'null', 'true', 'false', 'lastexitcode']
 /** 인자 없는 cd는 홈 폴더로, cd -는 앞의 폴더로 간다. 변수나 다른 명령의 답으로 옮기면 어디인지 알 수 없다 */
 const BLIND_MOVE = /(?:^|[;&|({\n]\s*)(?:cd|chdir|pushd|sl|set-location|push-location)(?:\s+-)?\s*(?:$|[;&|)}\n]|\s["']?[$`])/i
 
-/** 링크를 따라간 곳이 프로젝트 폴더나 그 안인지 */
-export function isInsideProject(projectPath: string, path: string): boolean {
-  // 네트워크 폴더는 있는지 보기만 해도 그 서버에 접속한다
-  if (/^[\\/]{2}/.test(path) && !/^[\\/]{2}/.test(projectPath)) return false
-  const [root, real] = [projectPath, path].map((at) => nearestRealPath(at, realPathOf) ?? (IS_MAC ? null : at))
-  if (root === null || real === null) return false
-  const relative = hostPath.relative(nameForm(root), nameForm(real))
-  return !hostPath.isAbsolute(relative) && relative.split(/[\\/]/)[0] !== '..'
-}
-
-/** 낱말이 가리킬 수 있는 경로. 경로로 볼 수 없으면 null */
-function pathOf(word: string, shell: ShellKind): string | null {
-  const text = word.replace(/^file:\/\/(?:localhost)?/i, '').replace(/^(?:@|-[A-Za-z]+(?=[~/\\]|\.\.))/, '')
-  if (!text || /^[a-z][\w+.-]+:\/\//i.test(text)) return null
-  if (/^~(?:[\\/]|$)/.test(text)) return join(homedir(), text.slice(1))
-  // ~다른사람
-  if (/^~[A-Za-z]/.test(text)) return hostPath.resolve('/')
-  if (shell === 'gitbash' && /^\/[a-z](?:\/|$)/i.test(text)) return text.replace(/^\/([a-z])/i, '$1:/').replace(/:\/$/, ':/')
-  // Windows에서 /s 같은 것은 옵션이다
-  if (!IS_MAC && shell !== 'gitbash' && /^\/[^\\/]*$/.test(text)) return null
-  if (!IS_MAC && shell === 'gitbash' && /^\/(?:tmp|usr|etc|bin|home|mnt|proc|var|opt|dev)(?:\/|$)/.test(text)) return hostPath.resolve('/')
-  // 맨 위에 그런 폴더가 없으면 경로가 아니라 글이다 (/api/users)
-  if (/^[\\/](?![\\/])/.test(text) && !existsSync(`${hostPath.resolve('/')}${text.split(/[\\/]/)[1]}`)) return null
-  return text
-}
-
 function hasUnknownVariable(command: string): boolean {
   const isSet = (name: string): boolean => new RegExp(String.raw`(?:^|[\s;&|(])(?:\$(?:env:)?)?${name}\s*=|\b(?:for|foreach)\s*\(?\s*\$?${name}\s+in\b`, 'i').test(command)
   return [...command.matchAll(VARIABLE)].some(([, name]) => !KNOWN_VARIABLES.includes(name.toLowerCase()) && !isSet(name))
-}
-
-/** 별표가 든 낱말이 밖으로 나갈 수 있는지: 맨 위 폴더·점으로 시작하는 이름을 가리거나, 그 폴더에 밖을 가리키는 링크가 있다 */
-function globLeaves(word: string, folder: string, projectPath: string): boolean {
-  const at = word.replaceAll('$?', '').search(/[*?[]/)
-  if (at < 0) return false
-  if (/(?:^|[\\/])\.[^\\/\w]*[*?[]/.test(word) || /^(?:[A-Za-z]:)?[\\/][^\\/]*[*?[]/.test(word)) return true
-  const base = hostPath.resolve(folder, word.slice(0, at).replace(/[^\\/]*$/, '') || '.')
-  if (!isInsideProject(projectPath, base)) return true
-  const pattern = word.slice(0, at).replace(/^.*[\\/]/, '') + word.slice(at).split(/[\\/]/)[0]
-  // [ ] 묶음은 풀지 않고 맞는 것으로 본다
-  const matcher = pattern.includes('[') ? /^/ : new RegExp(`^${pattern.replace(/[.+^${}()|\\\]]/g, '\\$&').replace(/\*+/g, '.*').replaceAll('?', '.')}$`, 'i')
-  try {
-    return readdirSync(base, { withFileTypes: true }).some((entry) => entry.isSymbolicLink() && matcher.test(entry.name) && !isInsideProject(projectPath, join(base, entry.name)))
-  } catch {
-    // 없는 폴더: 맞는 파일도 없다
-    return existsSync(base)
-  }
 }
 
 /** 적힌 프로젝트 경로를 . 으로 바꾼 명령. 이름이 이어지는 다른 폴더(shop과 shop2)는 바꾸지 않는다 */
@@ -105,59 +58,107 @@ function withoutProject(command: string, projectPath: string): string {
   return names.reduce((text, name) => text.split(name).reduce((left, right) => `${left}${/^(?:[\\/"'\s;&|)]|$)/.test(right) ? '.' : name}${right}`), command)
 }
 
-/** 명령에 적힌 것이 프로젝트 밖을 건드리는지. folders: 셸이 있을 수 있는 폴더들 */
-export function commandLeavesProject(command: string, shell: ShellKind, projectPath: string, folders: readonly string[] = [projectPath]): boolean {
+/** PowerShell과 cmd: 낱말로 다 읽지 못하므로 모양으로 본다. 헷갈리면 묻는다 */
+function windowsLineLeaves(command: string, shell: ShellKind, projectPath: string, folders: readonly string[]): boolean {
+  if (IS_MAC || command.length > MAX_COMMAND) return true
   if (folders.some((folder) => !isInsideProject(projectPath, folder))) return true
-  if (OUTSIDE_COMMAND.test(command) || VARIABLE_PATH.test(command) || BLIND_MOVE.test(command)) return true
-  if (BLIND_COMMAND.test(command.replace(COMMIT_TEXT, '$1')) || hasUnknownVariable(command)) return true
-  // 프로젝트의 전체 경로에는 빈칸이 있을 수 있으니, 나누기 전에 지금 폴더로 바꾼다. (그 뒤에 이어지는 .. 은 그대로 본다)
   const plain = withoutProject(command, projectPath).replace(/\$\{?PWD\}?(?=[\\/])/g, folders[0] === projectPath ? '.' : folders[0])
-  // 맥에서는 : 로도 경로를 잇는다 (-v /a:/b). 따옴표로 묶은 이름의 빈칸은 나뉘어도 앞부분으로 알아본다
-  // 따옴표나 \\ 를 끼워 넣은 이름(.""./a, \\~/a)은 셸이 읽는 대로 붙여서도 본다
-  const joined = plain.replace(/["']/g, '')
-  const forms = shell === 'powershell' || shell === 'cmd' ? [plain, joined] : [plain, joined, joined.replace(/\\(.)/g, '$1')]
-  const separators = IS_MAC ? /[\s"'`;|&(){}=,<>]+|:(?!\/\/)/ : /[\s"'`;|&(){}=,<>]+/
-  const words = [...new Set(forms.flatMap((form) => form.split(separators)))].filter(Boolean)
+  // 따옴표나 ^ 를 끼워 넣은 이름은 셸이 읽는 대로 붙여서도 본다
+  const forms = [plain, plain.replace(/["'^]/g, '')]
+  if (forms.some((form) => [OUTSIDE_COMMAND, VARIABLE_PATH, BLIND_MOVE, BLIND_COMMAND].some((rule) => rule.test(form)) || hasUnknownVariable(form))) return true
+  const words = [...new Set(forms.flatMap((form) => form.split(/[\s"'`;|&(){}=,<>]+/)))].filter(Boolean)
   if (words.length > MAX_WORDS) return true
   return words.some((word) => {
-    if (DEVICES.test(word)) return false
-    if (/^~[+\-\d]/.test(word) || folders.some((folder) => globLeaves(word, folder, projectPath))) return true
+    // C:이름 은 그 드라이브의 지금 폴더이고, D: 는 드라이브를 옮긴다
+    if (/^[A-Za-z]:(?![\\/])/.test(word)) return true
     const path = pathOf(word, shell)
-    return path !== null && folders.some((folder) => !isInsideProject(projectPath, hostPath.resolve(folder, path)))
+    return path !== null && folders.some((folder) => (/[*?[]/.test(path) ? globLeaves(projectPath, folder, path) : !landsInside(projectPath, folder, path)))
   })
 }
 
-/** 모르는 도구(MCP 등)의 입력에서 전체 경로로 보이는 글들 */
-function pathsIn(value: unknown): string[] {
-  if (typeof value === 'string') return /^(?:~(?:[\\/]|$)|file:\/\/|[A-Za-z]:[\\/]|[\\/]|\.\.(?:[\\/]|$))/.test(value) && !value.includes('\n') ? [value] : []
-  return typeof value === 'object' && value !== null ? Object.values(value).flatMap(pathsIn) : []
+/** 명령이 프로젝트 밖을 건드리는지와, 끝난 뒤 셸이 있을 수 있는 폴더들. folders: 지금 셸이 있을 수 있는 폴더들 */
+export function commandReach(command: string, shell: ShellKind, projectPath: string, folders: readonly string[] = [projectPath]): Reach {
+  try {
+    if (shell === 'zsh' || shell === 'gitbash') return new CommandWalk({ projectPath, shell }).run(command, folders)
+    return { isOutside: windowsLineLeaves(command, shell, projectPath, folders), folders }
+  } catch {
+    // 판정하지 못하면 묻는다
+    return { isOutside: true, folders }
+  }
+}
+
+export const commandLeavesProject = (command: string, shell: ShellKind, projectPath: string, folders?: readonly string[]): boolean =>
+  commandReach(command, shell, projectPath, folders).isOutside
+
+/** 모르는 도구(MCP 등)의 입력에 프로젝트 밖의 경로나, 밖을 건드리는 명령이 있는지 */
+function inputLeaves(value: unknown, projectPath: string, shell: ShellKind, key = '', depth = 0): boolean {
+  if (depth > MAX_INPUT_DEPTH) return true
+  if (typeof value === 'string') {
+    if (/^(?:command|cmd|script|code)$/i.test(key)) return commandLeavesProject(value, shell, projectPath)
+    const text = value.trim()
+    if (/^[$%]\w/.test(text)) return true
+    // 여러 낱말로 된 글은 경로로 시작할 때만 본다
+    if (/\s/.test(text) && !/^(?:[~/\\]|\.\.|file:|[A-Za-z]:[\\/])/.test(text)) return false
+    return [text, text.replace(/^[^=/\\]*=/, '')].some((part) => {
+      const path = pathOf(part, shell)
+      return path !== null && !landsInside(projectPath, projectPath, path)
+    })
+  }
+  return typeof value === 'object' && value !== null && Object.entries(value).some(([name, item]) => inputLeaves(item, projectPath, shell, name, depth + 1))
+}
+
+/** 이름을 찾는 무늬가 프로젝트 밖으로 나가는지 */
+function patternLeaves(pattern: unknown, folder: string, projectPath: string): boolean {
+  if (typeof pattern !== 'string') return true
+  // {a,b} 는 갈래마다 볼 것 없이, 밖으로 나갈 수 있는 조각이 있으면 묻는다
+  if (pattern.split(/[\\/{},]+/).includes('..') || /[{,](?:[~/\\]|[A-Za-z]:)|^~/.test(pattern)) return true
+  if (/^[\\/][^\\/]*[*?[{]/.test(pattern)) return true
+  return globLeaves(projectPath, folder, pattern.replace(/\{[^{}]*\}/g, '*'))
+}
+
+function requestLeaves(toolName: string, input: unknown, projectPath: string, shell: ShellKind, folders: readonly string[]): boolean {
+  const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  // Monitor도 셸 명령을 돌린다. REPL은 아무 코드나 돌린다
+  if (CLAUDE_SHELL_TOOLS.includes(toolName) || toolName === 'Monitor') {
+    return typeof fields.command !== 'string' || fields.dangerouslyDisableSandbox === true || commandLeavesProject(fields.command, shell, projectPath, folders)
+  }
+  if (CLAUDE_COMMAND_TOOLS.includes(toolName)) return true
+  if (toolName === 'WebSearch') return false
+  if (toolName === 'WebFetch') return !/^https?:\/\//i.test(String(fields.url))
+  if (!Object.hasOwn(PATH_FIELDS, toolName)) return inputLeaves(input, projectPath, shell)
+  const isSearch = ['Glob', 'Grep', 'LS'].includes(toolName)
+  const given = fields[PATH_FIELDS[toolName]]
+  // 찾는 도구는 경로를 적지 않으면 프로젝트 폴더를 본다
+  if (given === undefined ? !isSearch : typeof given !== 'string') return true
+  const path = pathOf(String(given ?? '.').trim(), shell)
+  if (path === null || !landsInside(projectPath, projectPath, path)) return true
+  return toolName === 'Glob' && patternLeaves(fields.pattern, hostPath.resolve(projectPath, path), projectPath)
 }
 
 /** 도구 요청이 프로젝트 밖을 건드리는지. 알아볼 수 없으면 참 */
 export function toolLeavesProject(toolName: string, input: unknown, projectPath: string, shell: ShellKind, folders: readonly string[] = [projectPath]): boolean {
-  const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
-  if (CLAUDE_SHELL_TOOLS.includes(toolName)) return typeof fields.command !== 'string' || fields.dangerouslyDisableSandbox === true || commandLeavesProject(fields.command, shell, projectPath, folders)
-  if (WEB_TOOLS.includes(toolName)) return false
-  const isOutside = (text: string): boolean => {
-    const path = pathOf(text.trim(), shell)
-    return path !== null && !isInsideProject(projectPath, hostPath.resolve(projectPath, path))
+  try {
+    return requestLeaves(toolName, input, projectPath, shell, folders)
+  } catch {
+    return true
   }
-  if (!Object.hasOwn(PATH_FIELDS, toolName)) return pathsIn(input).some(isOutside)
-  const path = fields[PATH_FIELDS[toolName]]
-  // 찾는 도구는 경로를 적지 않으면 프로젝트 폴더를 본다
-  if (path === undefined) return !['Glob', 'Grep', 'LS'].includes(toolName) || (toolName === 'Glob' && pathsIn(fields.pattern).some(isOutside))
-  if (typeof path !== 'string') return true
-  const isAbsolute = hostPath.isAbsolute(path.trim())
-  return (isAbsolute ? !isInsideProject(projectPath, path.trim()) : isOutside(path)) || (toolName === 'Glob' && (pathsIn(fields.pattern).some(isOutside) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(String(fields.pattern))))
 }
 
 /** Gemini(agy)의 규칙은 켤 때 정해져 파일을 볼 수 없다: 글자로만 고른다 (Go 정규식, 앞뒤를 볼 수 없다). 밖일 수 있으면 agy가 묻는다 */
 export const OUTSIDE_LINE_BODY = [
-  String.raw`(?:^|[\s"'\x60=(,<>@])(?:~|\.["'*?[]|\.\.(?:[\\/\s"']|$)|[\\/](?:[A-Za-z\\/"'*?[\s]|$)|[A-Za-z]:[\\/])`,
+  String.raw`(?:^|[\s"'\x60=(,<>@;|&{]|\s-[A-Za-z]+)(?:~|\.["'*?[]|\.\.(?:[\\/\s"']|$)|[\\/](?:[A-Za-z\\/"'*?[\s]|$)|[A-Za-z]:[\\/])`,
   String.raw`:(?:~|[\\/][A-Za-z])`,
   String.raw`[\\/]\.\.(?:[\\/\s"']|$)`,
   String.raw`\$(?:env:)?\{?\w+|%\w+%`,
   String.raw`(?:^|[;&|\s])(?:cd|chdir|pushd|sl|set-location)\s*(?:$|[;&|$\x60-])`,
+  // 이름만으로 묻는 명령 (따옴표로 묶은 것까지). at·batch는 글에 흔해 뺀다
+  String.raw`(?:^|[;&|(\s"'])(?:${[...OUTSIDE_NAMES].filter((name) => !['at', 'batch'].includes(name)).join('|')})(?:["'\s]|$)`,
+  String.raw`(?:npm|pnpm|yarn|bun)\S*\s+(?:config|set|login|logout|adduser|setup|unlink)(?:\s|$)|npm_config_|["']-g|--(?:glob|sys)`,
+  String.raw`pip[\d.]*\s.*(?:install|config)|["'](?:cd|pushd)["']|cd\s+["']{2}`,
+  // 셸이 펼친 뒤에야 경로가 되는 글
+  String.raw`\$['{]|\.[\\{][.\n,]|\s=[A-Za-z]|[A-Za-z]\\[A-Za-z]+\s`,
+  String.raw`\|\s*(?:xargs|env|node|python[\d.]*|perl|ruby)(?:\s|$)|file:`,
+  String.raw`install-extension|gh\s+(?:auth|config|extension|alias)|git\s+(?:credential|maintenance)|=\(|rsync\s.*\s[A-Za-z0-9_.@-]+:`,
   OUTSIDE_COMMAND.source,
   BLIND_COMMAND.source
 ].join('|')

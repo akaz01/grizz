@@ -152,7 +152,7 @@ describe('ChatHub', async () => {
     const current = workspace({ autoAccept: 'auto' })
     const asked = async (isOutside: boolean): Promise<boolean> => {
       const { hub, children, messages } = setup(current, {
-        scripts: { foldersOf: (_run, path) => (isOutside ? [path, '/'] : [path]), checkSearch: async () => null, check: async () => null, follow: async () => {}, allow: async () => {} }
+        scripts: { foldersOf: (_run, path) => (isOutside ? [path, '/'] : [path]), checkSearch: async () => null, check: async () => null, follow: async () => {}, moveTo: () => {}, allow: async () => {} }
       })
       await hub.start('t-orch', 'default')
       children[0].emitLine({ type: 'control_request', request_id: 'p-ls', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, permission_suggestions: [] } })
@@ -169,7 +169,7 @@ describe('ChatHub', async () => {
     const { hub, children, messages } = setup(workspace(), {
       store: { get: () => current, update: (change) => change(current) },
       scripts: {
-        foldersOf: (_run, path) => [path],
+        foldersOf: (_run, path) => [path], moveTo: () => {},
         checkSearch: async () => null, check: async (_runId, { command }) => (command.includes('gen.js') ? { reason: '바뀐 스크립트', keys: ['file:gen.js'] } : null),
         follow: async (_runId, { command }) => void followed.push(command),
         allow: async (_runId, keys) => void allowed.push(keys)
