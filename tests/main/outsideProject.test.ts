@@ -71,10 +71,22 @@ describe('모두 자동 수락과 프로젝트 밖', () => {
     expect(tool('mcp__a__b', { deep })).toBe(false)
   })
 
+  it('어느 명령도 판정하느라 앱을 멈추지 않는다', () => {
+    const slow = [...LEAVING, ...STAYING].filter((command) => {
+      const start = performance.now()
+      run(command)
+      return performance.now() - start > 500
+    })
+    expect(slow).toEqual([])
+  })
+
   it('아주 긴 명령도 바로 판정한다', () => {
     symlinkSync(outside, join(project, 'a'.repeat(40)), 'junction')
     const start = performance.now()
-    for (const command of ['\n'.repeat(100_000), 'git '.repeat(25_000), 'a/'.repeat(9_000), `ls ${'*a'.repeat(12)}*b`, '$a '.repeat(6_000)]) run(command)
+    mkdirSync(join(project, 'many'))
+    for (let index = 0; index < 2_800; index += 1) writeFileSync(join(project, 'many', `f${index}`), '')
+    const values = Array.from({ length: 60 }, (_, index) => `n${index}`).join(' ')
+    for (const command of [`echo $(${' '.repeat(15_000)}`, `for x in ${values}; do ls ${'$x '.repeat(1_900)}; done`, `ls ${'many/* '.repeat(100)}`, '\n'.repeat(100_000), 'git '.repeat(25_000), 'a/'.repeat(9_000), `ls ${'*a'.repeat(12)}*b`, '$a '.repeat(6_000)]) run(command)
     expect(performance.now() - start).toBeLessThan(1_000)
   })
 
@@ -138,7 +150,8 @@ describe('모두 자동 수락과 프로젝트 밖', () => {
     expect(OUTSIDE.filter((command) => !command.includes('linked') && !command.startsWith('tar') && !line.test(command))).toEqual([])
     expect(['cat C:\\a', 'type \\\\server\\a', 'cat /etc/hosts'].filter((command) => !line.test(command))).toEqual([])
     // 링크와 별표가 어디로 가는지는 글자로 볼 수 없다. (docs/security-model.md)
-    const isSeen = (command: string): boolean => !/linked|\bout\/a|src\/\*|node_modules/.test(command)
+    // 글자로 볼 수 없는 것: 링크, 별표, 폴더 이동, zsh만의 모양
+    const isSeen = (command: string): boolean => !/linked|cd -P|&& -f b|always|function f g|\| cat; |-L2|print -v|-exec cat|\*\*\/|\bout\/a|src\/\*|node_modules/.test(command)
     expect(LEAVING.filter((command) => isSeen(command) && !line.test(command))).toEqual([])
     // Go 정규식에는 앞뒤 보기가 없다
     expect(OUTSIDE_LINE).not.toMatch(/\(\?[=!<]/)

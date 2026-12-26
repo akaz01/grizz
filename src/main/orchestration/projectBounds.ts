@@ -1,5 +1,5 @@
 // 글에 적힌 경로가 프로젝트 폴더 안에 있는지. 링크를 따라가 보고, 알 수 없으면 밖으로 본다.
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
@@ -9,7 +9,11 @@ import { hostPath, nameForm, nearestRealPath, realPathOf } from '../hostPath'
 /** 이보다 긴 글은 경로로 풀어 보지 않고 밖으로 본다 */
 const MAX_PATH_TEXT = 1_024
 /** 별표에 맞는 이름을 이보다 많이 보아야 하면 밖으로 본다 */
-const MAX_ENTRIES = 3_000
+export const MAX_ENTRIES = 3_000
+/** 명령 하나가 별표 때문에 더 볼 수 있는 이름의 수 */
+export interface Budget {
+  left: number
+}
 /** 버리는 곳과 표준 입출력 */
 const DEVICES = /^\/dev\/(?:null|stdin|stdout|stderr|tty|fd\/\d)$/
 const PARTS = /[\\/]+/
@@ -78,7 +82,7 @@ function matches(pattern: string, name: string): boolean {
 }
 
 /** 별표가 든 경로에 맞는 것 가운데 프로젝트 밖을 가리키는 링크가 있는지. 다 볼 수 없으면 참 */
-export function globLeaves(projectPath: string, folder: string, pattern: string): boolean {
+export function globLeaves(projectPath: string, folder: string, pattern: string, budget: Budget = { left: MAX_ENTRIES }): boolean {
   if (pattern.length > MAX_PATH_TEXT) return true
   const parts = pattern.split(PARTS)
   const first = parts.findIndex((part) => /[*?[]/.test(part))
@@ -87,26 +91,53 @@ export function globLeaves(projectPath: string, folder: string, pattern: string)
   if (parts.some((part) => /^\.[^\w]*[*?[]/.test(part)) || parts.slice(first).includes('..')) return true
   const base = parts.slice(0, first).join('/') || (/^[\\/]/.test(pattern) ? '/' : '.')
   if (!landsInside(projectPath, folder, base)) return true
-  let [at, seen] = [[hostPath.resolve(folder, base)], 0]
+  let at = [hostPath.resolve(folder, base)]
   for (const [index, part] of parts.entries()) {
     if (index < first || !part) continue
-    // ** 는 링크로 들어가지 않는다. 바로 뒤가 마지막 이름일 때만 안다
-    if (part.includes('**')) return index < parts.length - 2
-    const found = at.flatMap((dir) => {
-      if (!/[*?[]/.test(part)) return existsSync(join(dir, part)) ? [join(dir, part)] : []
-      const names = namesIn(dir)
-      seen += names.length
-      return names.filter((name) => matches(part, name)).map((name) => join(dir, name))
-    })
-    if (seen > MAX_ENTRIES || found.some((path) => !isInsideProject(projectPath, path))) return true
+    // ** 는 링크로 들어가지 않지만 링크 자체에는 맞는다. 바로 뒤가 마지막 이름일 때만 훑어본다 (***는 링크로도 들어간다)
+    if (part.includes('**')) return part !== '**' || index < parts.length - 2 || at.some((dir) => hasLinkOut(projectPath, dir, parts[index + 1] ?? '*', budget))
+    const found: string[] = []
+    for (const dir of at) {
+      if (!/[*?[]/.test(part)) {
+        const path = join(dir, part)
+        if (!existsSync(path)) continue
+        if (!isInsideProject(projectPath, path)) return true
+        found.push(path)
+        continue
+      }
+      for (const entry of entriesIn(dir, budget)) {
+        if (!matches(part, entry.name)) continue
+        const path = join(dir, entry.name)
+        // 링크가 아니면 그 폴더와 같은 곳에 있다
+        if (entry.isSymbolicLink() && !isInsideProject(projectPath, path)) return true
+        found.push(path)
+      }
+      if (budget.left < 0) return true
+    }
     at = found
   }
   return false
 }
 
-function namesIn(dir: string): string[] {
+/** 그 아래 어딘가에 이름이 맞고 밖을 가리키는 링크가 있는지. 다 볼 수 없으면 참 */
+function hasLinkOut(projectPath: string, top: string, name: string, budget: Budget): boolean {
+  const waiting = [top]
+  for (let dir = waiting.pop(); dir !== undefined; dir = waiting.pop()) {
+    for (const entry of entriesIn(dir, budget)) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) waiting.push(path)
+      else if (entry.isSymbolicLink() && matches(name, entry.name) && !isInsideProject(projectPath, path)) return true
+    }
+    if (budget.left < 0) return true
+  }
+  return false
+}
+
+function entriesIn(dir: string, budget: Budget): Dirent[] {
   try {
-    return readdirSync(dir)
+    const entries = readdirSync(dir, { withFileTypes: true })
+    budget.left -= entries.length + 1
+    return entries
   } catch {
     // 폴더가 아니거나 없다: 맞는 것도 없다
     return []

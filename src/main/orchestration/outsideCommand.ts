@@ -4,7 +4,7 @@ import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
 import { BRANCHES, givesOnlyNames, isInterpreter, isOutsideCall, LEADS, SHELLS, WRAPPERS } from './outsideNames'
-import { globLeaves, isInsideProject, landsInside, pathOf } from './projectBounds'
+import { globLeaves, isInsideProject, landsInside, MAX_ENTRIES, pathOf, type Budget } from './projectBounds'
 import { readShellLine, type Simple, type Step, type Word } from './shellLine'
 
 /** 이보다 긴 명령은 보지 않고 묻는다 (판정하는 동안 앱이 멈추지 않게) */
@@ -15,6 +15,11 @@ const MAX_FOLDERS = 16
 const MAX_DEPTH = 3
 const MOVES: ReadonlySet<string> = new Set(['cd', 'chdir', 'pushd'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
+const LOOPS: ReadonlySet<string> = new Set(['for', 'foreach', 'while', 'until', 'repeat', 'select'])
+/** 셸을 옮기지 않거나, 옮기는지 셸마다 다르다 */
+const APART: readonly string[] = ['|', '|&', '&', '&|', '&!']
+/** 글을 나누고 잇는 데 쓰는 '/' */
+const SLASH_JOINS = /(?:split|join)\(\s*(['"`])\/\1\s*\)|(['"])\/\2\.join/g
 /** 코드가 경로를 만들어 내거나 홈 폴더를 찾거나 다른 명령을 부르는 모양 */
 const BLIND_CODE = /homedir|expanduser|Path\.home|environ|getenv|process\.env\.(?:HOME|USERPROFILE|TE?MP)|\$ENV|fromCharCode|b64|base64|atob|\\x|\\u|\\[0-7]{2}|child_process|subprocess|system\s*\(|popen|getline/i
 /** 뒤의 값이 글인 옵션: 커밋 글, 제목, 찾을 글 */
@@ -52,10 +57,22 @@ const nameOf = (text: string): string => (text.split(/[\\/]/).at(-1) ?? '').toLo
 /** 실행되는 명령들: 앞의 이름=값과 if·then을 건너뛰고, env·xargs·find -exec 뒤의 것도 찾는다 */
 function callsIn(words: readonly Word[]): Call[] {
   let at = 0
-  while (at < words.length && (LEADS.has(first(words[at])) || ASSIGNMENT.test(first(words[at])))) at += 1
+  while (at < words.length) {
+    const text = first(words[at])
+    // function 이름 {, repeat 3
+    if (text === 'function') at = Math.max(at + 1, words.findIndex((word) => first(word) === '{') + 1)
+    else if (text === 'repeat') at += 2
+    else if (LEADS.has(text) || ASSIGNMENT.test(text)) at += 1
+    else break
+  }
+  // [[ 조건 ]] 명령
+  const test = words.findLastIndex((word) => first(word) === ']]')
+  if (test >= 0 && test < words.length - 1) return callsIn(words.slice(test + 1))
   if (at >= words.length) return []
   const calls: Call[] = words[at].alts.map((alt) => ({ name: nameOf(alt), args: words.slice(at + 1) }))
   const args = words.slice(at + 1)
+  // command -v 는 있는지 알아볼 뿐이다
+  if (calls[0].name === 'command' && /^-[vV]$/.test(args[0] ? first(args[0]) : '')) return [{ name: ':', args: [] }]
   if (calls.some(({ name }) => WRAPPERS.has(name))) {
     for (const [index, word] of args.entries()) {
       const text = first(word)
@@ -65,17 +82,20 @@ function callsIn(words: readonly Word[]): Call[] {
       if (!(index > 0 && first(args[index - 1]).startsWith('-')) && !/^\d+[smh]?$/.test(text)) break
     }
   }
-  const runs = args.findIndex((word) => /^-(?:exec|execdir|ok|okdir)$/.test(first(word)))
-  return runs >= 0 && calls[0].name === 'find' ? [...calls, ...callsIn(args.slice(runs + 1))] : calls
+  if (calls[0].name !== 'find') return calls
+  return [...calls, ...args.flatMap((word, index) => (/^-(?:exec|execdir|ok|okdir)$/.test(first(word)) ? callsIn(args.slice(index + 1)) : []))]
 }
 
 /** 글 속에 섞인 경로 조각. 나눗셈(/)과 주석(//)은 뺀다 */
 const bitsOf = (text: string): string[] => text.split(/[\s"'`;|&(){}<>=,]+/).filter((bit) => bit && !/^\/{1,2}$/.test(bit))
 
 export class CommandWalk {
+  private readonly seen = new Map<string, boolean>()
+
   constructor(
     private readonly place: Place,
-    private readonly depth = 0
+    private readonly depth = 0,
+    private readonly budget: Budget = { left: MAX_ENTRIES }
   ) {}
 
   run(command: string, start: readonly string[]): Reach {
@@ -90,28 +110,39 @@ export class CommandWalk {
 
   private walk(steps: readonly Step[], start: readonly string[]): Reach {
     let now = [...start]
+    /** && 와 || 로 이은 줄이 시작될 때의 폴더: bash는 줄 끝에 &가 있으면 줄 전체를 따로 돌린다 */
+    let begin = now
     /** && 로 이은 줄이 중간에 멈추면 남아 있을 폴더 */
     let left: string[] = []
     let pipe: Call[] = []
     let [mark, hasRun, isOutside] = [';', false, false]
     const outer: string[][] = []
-    const isBranching = steps.some((step) => step.kind === 'run' && step.command.words.some((word) => BRANCHES.has(first(word))))
-    for (const step of steps) {
+    // 이름() { ... } 은 언제 몇 번 불릴지 모른다
+    const isLooping = steps.some((step, index) => (step.kind === 'run' ? step.command.words.some((word) => LOOPS.has(first(word)) || first(word) === 'function') : step.mark === '(' && isMark(steps[index + 1], ')')))
+    const isBranching = isLooping || steps.some((step) => step.kind === 'run' && step.command.words.some((word) => BRANCHES.has(first(word))))
+    for (const [index, step] of steps.entries()) {
       if (step.kind === 'mark') {
         mark = step.mark
         if (mark === '(') outer.push([...now, ...left])
         if (mark === ')') now = outer.pop() ?? now
         if (mark !== '&&' && mark !== '(') [now, left] = [unique([...now, ...left]), []]
+        if (['&', '&|', '&!'].includes(mark)) now = unique([...now, ...begin])
+        if (mark !== '&&' && mark !== '||') begin = now
         if (!mark.startsWith('|') || mark === '||') pipe = []
         continue
       }
       const calls = callsIn(step.command.words)
-      const move = calls.find(({ name }) => MOVES.has(name))
-      if (move) {
-        const next = this.moved(move.args, now)
+      const moveAt = calls.findIndex(({ name }) => MOVES.has(name))
+      if (moveAt >= 0) {
+        const move = calls[moveAt]
+        const isPlain = moveAt === 0 || (moveAt === 1 && calls[0].name === 'builtin')
+        const isUphill = isLooping && move.args.some((arg) => arg.alts.some((alt) => alt.includes('..')))
+        const next = isPlain && calls.length === moveAt + 1 && !isUphill ? this.moved(move.args, now) : null
         if (!next || step.command.files.some((file) => this.wordLeaves(file, now))) return { isOutside: true, folders: unique([...now, ...left]) }
         const isSure = !isBranching && !hasRun && !['&&', '||', '|', '&'].includes(mark) && next.every(isFolder)
-        if (isBranching || mark === '||') now = unique([...now, ...next])
+        const after = steps[index + 1]
+        const isApart = APART.includes(mark) || (after?.kind === 'mark' && APART.includes(after.mark))
+        if (isBranching || isApart || mark === '||') now = unique([...now, ...next])
         else [now, left] = [next, isSure ? left : [...left, ...now]]
       } else {
         isOutside ||= now.some((folder) => !isInsideProject(this.place.projectPath, folder)) || this.commandLeaves(step.command, calls, now, pipe)
@@ -125,10 +156,10 @@ export class CommandWalk {
 
   /** cd가 옮겨 갈 폴더들. 프로젝트 밖이거나 알 수 없으면 null (인자가 없으면 홈 폴더, -는 앞의 폴더) */
   private moved(args: readonly Word[], folders: readonly string[]): string[] | null {
-    const targets = args.filter((arg) => !/^-(?:-|[A-Za-z]+)$/.test(first(arg)))
+    const targets = args.filter((arg) => !/^-(?:-|[Lq]+)$/.test(first(arg)))
     if (targets.length !== 1 || targets[0].isGlob) return null
     const found = targets[0].alts.flatMap((alt) => {
-      const path = /^$|^[-+]\d*$/.test(alt) ? null : pathOf(alt, this.place.shell)
+      const path = /^$|^[-+]/.test(alt) ? null : pathOf(alt, this.place.shell)
       return path === null ? [null] : folders.map((folder) => (landsInside(this.place.projectPath, folder, path) ? hostPath.resolve(folder, path) : null))
     })
     return found.includes(null) ? null : unique(found as string[])
@@ -137,7 +168,9 @@ export class CommandWalk {
   private commandLeaves({ words, files, input }: Simple, calls: readonly Call[], folders: readonly string[], pipe: readonly Call[]): boolean {
     if (files.some((file) => this.wordLeaves(file, folders))) return true
     if (words.some((word) => word.alts.some((alt) => /^(?:npm_config_|(?:HOME|CDPATH|ZDOTDIR|BASH_ENV|ENV)=)/i.test(alt)))) return true
-    if (calls.some(({ name, args }) => this.callLeaves(name, args, input, folders, pipe))) return true
+    if (calls.some(({ name }) => name.startsWith('{')) || words.some((word) => word.alts.length > 1 && calls[0]?.name === nameOf(first(word)))) return true
+    const isVenvPip = /^pip[\d.]*$/.test(calls[0]?.name ?? '') && this.isVenvProgram(words[words.length - calls[0].args.length - 1], folders)
+    if (!isVenvPip && calls.some(({ name, args }) => this.callLeaves(name, args, input, folders, pipe))) return true
     const [main] = calls
     const at = main ? words.length - main.args.length - 1 : words.length
     if (words.slice(0, at).some((word) => this.wordLeaves(word, folders))) return true
@@ -154,20 +187,27 @@ export class CommandWalk {
       return !isStopping && !givesOnlyNames(pipe.map((call) => ({ name: call.name, args: call.args.map(first) })))
     }
     if (SHELLS.has(name)) return this.shellLeaves(name, args, input, folders)
-    if (PROGRAMS.has(name)) return texts.some((text) => BLIND_CODE.test(text))
+    if (PROGRAMS.has(name)) return texts.some((text) => BLIND_CODE.test(text) || (name.endsWith('awk') && /\|&?\s*"/.test(text)))
     if (!isInterpreter(name)) return false
     const code = args.findIndex((arg) => /^(?:-[A-Za-z]*[ecpr]|--eval|--print)$/.test(first(arg)))
-    if (code >= 0) return texts.some((text) => BLIND_CODE.test(text))
-    const hasFile = texts.some((text) => !text.startsWith('-')) || texts.includes('-m') || /^-(?:v|V|h)$|^--(?:version|help)$/.test(texts[0] ?? '')
+    if (texts.some((text) => code >= 0 && this.codeIsBlind(text))) return true
+    if (input !== null && (this.codeIsBlind(input) || this.textLeaves(input, folders))) return true
+    if (code >= 0) return false
+    const hasFile = texts.some((text) => !text.startsWith('-')) || texts.includes('-m') || /^-(?:v|V|h)$|^--(?:version|help|test)$/.test(texts[0] ?? '')
     if (hasFile) return false
     // 표준 입력을 코드로 실행한다
-    return input === null || BLIND_CODE.test(input) || this.textLeaves(input, folders)
+    return input === null
+  }
+
+  /** 코드가 어디를 여는지 알 수 없거나 맨 위 폴더를 여는지 */
+  private codeIsBlind(code: string): boolean {
+    return BLIND_CODE.test(code) || /(['"`])\/+\1/.test(code.replace(SLASH_JOINS, ''))
   }
 
   /** sh -c '...' 와 sh <<EOF 는 그 안의 명령을 본다 */
   private shellLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[]): boolean {
     if (!/^(?:ba|z|da|k)?sh$/.test(name)) return true
-    const inner = new CommandWalk(this.place, this.depth + 1)
+    const inner = new CommandWalk(this.place, this.depth + 1, this.budget)
     const code = args.findIndex((arg) => /^-[A-Za-z]*c$/.test(first(arg)))
     if (code >= 0) return !args[code + 1] || args[code + 1].alts.some((alt) => inner.run(alt, folders).isOutside)
     if (args.some((arg) => !first(arg).startsWith('-'))) return false
@@ -176,7 +216,8 @@ export class CommandWalk {
 
   /** 경로일 수 있는 인자들: 글임을 아는 것(커밋 글, 찾을 글)은 뺀다 */
   private pathArgs(name: string, args: readonly Word[]): readonly Word[] {
-    if (TALKERS.has(name)) return []
+    // 별표는 밖의 파일 이름을 보여 준다
+    if (TALKERS.has(name)) return args.filter((arg) => arg.isGlob)
     const option = TEXT_OPTIONS[name === 'gawk' ? 'awk' : name]
     const isText = (arg: Word, index: number): boolean =>
       !!option && ((index > 0 && option.test(first(args[index - 1]))) || /^(?:--(?:message|grep|author|format|pretty|body|title|notes)=|-[dFt][^A-Za-z]$)/.test(first(arg)))
@@ -209,7 +250,7 @@ export class CommandWalk {
       const alt = this.shorten(given, folders)
       if (word.isGlob) {
         const path = pathOf(alt, this.place.shell)
-        if (path !== null && folders.some((folder) => globLeaves(this.place.projectPath, folder, path))) return true
+        if (path !== null && folders.some((folder) => globLeaves(this.place.projectPath, folder, path, this.budget))) return true
       }
       // 빈칸이 든 이름은 그 폴더가 있으면 경로 하나로 본다
       const isMixed = /[\s"'`;|&(){}<>]/.test(alt)
@@ -227,12 +268,24 @@ export class CommandWalk {
     // 맥에서는 : 로도 경로를 잇는다 (-v /a:/b)
     const parts = IS_MAC && !isUrl && !/^file:/i.test(bit) ? bit.split(':') : [bit]
     const pieces = parts.length > 1 && parts[0].startsWith('/') ? parts : [bit, ...parts]
-    return pieces.some((piece) => {
-      const path = pathOf(piece, this.place.shell)
-      return path !== null && folders.some((folder) => !landsInside(this.place.projectPath, folder, path))
-    })
+    return pieces.some((piece) => folders.some((folder) => this.pieceLeaves(piece, folder)))
+  }
+
+  /** 같은 글은 한 번만 확인하고, 확인할 것이 너무 많으면 묻는다 (판정하는 동안 앱이 멈춘다) */
+  private pieceLeaves(piece: string, folder: string): boolean {
+    const key = `${folder}\0${piece}`
+    const known = this.seen.get(key)
+    if (known !== undefined) return known
+    this.budget.left -= 1
+    if (this.budget.left < 0) return true
+    const path = pathOf(piece, this.place.shell)
+    const isOutside = path !== null && !landsInside(this.place.projectPath, folder, path)
+    this.seen.set(key, isOutside)
+    return isOutside
   }
 }
+
+const isMark = (step: Step | undefined, mark: string): boolean => step?.kind === 'mark' && step.mark === mark
 
 function isFolder(path: string): boolean {
   try {

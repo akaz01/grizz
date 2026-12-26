@@ -7,7 +7,6 @@ import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
 import { spawnChatChild } from './chatChild'
 import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild } from './claudeChat'
-import { commandReach } from '../orchestration/outsideProject'
 import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
 import type { ScriptConcern, ScriptGuard } from '../orchestration/scriptGuard'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
@@ -49,7 +48,7 @@ export interface ChatHubDeps {
   spawnChild?(file: string, args: string[], options: { cwd: string; env: Record<string, string> }): ChatChild
   loadTranscript?(sessionId: string): ChatEvent[]
   /** 자동 수락에서, 대화를 시작한 뒤 바뀐 스크립트를 실행하는지 본다 (없으면 보지 않는다) */
-  scripts?: Pick<ScriptGuard, 'check' | 'checkSearch' | 'follow' | 'allow' | 'foldersOf' | 'moveTo'>
+  scripts?: Pick<ScriptGuard, 'check' | 'checkSearch' | 'follow' | 'allow' | 'foldersOf'>
   /** 지휘자가 하던 답을 마쳤거나 꺼졌다 */
   onSettled?(tabId: string): void
   /** 사용자가 멈췄거나 오류로 끝났다(true) · 사용자가 다시 말했다(false) */
@@ -154,11 +153,7 @@ export class ChatHub {
     if (scripts && runId && isAccepted && mode === 'auto' && toolName === 'Grep') return scripts.checkSearch(runId, input, projectPath).then(settle)
     if (!scripts || !runId || !shell) return { isAccepted }
     const question = { ...shell, projectPath }
-    if (isAccepted && mode === 'all') {
-      scripts.moveTo(runId, commandReach(shell.command, shell.shell, projectPath, folders).folders)
-      return { isAccepted }
-    }
-    if (!isAccepted) {
+    if (!isAccepted || mode === 'all') {
       scripts.follow(runId, question).catch(() => {})
       return { isAccepted }
     }

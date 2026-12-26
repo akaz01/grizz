@@ -284,11 +284,6 @@ export class ScriptGuard {
     return this.visited.get(runId) ?? [projectPath]
   }
 
-  /** 셸이 지금 있을 수 있는 폴더를 정확히 알 때: 앞의 기록을 바꾼다 */
-  moveTo(runId: string, folders: readonly string[]): void {
-    if (RUN_ID.test(runId)) this.visited.set(runId, unique(folders).slice(0, MAX_FOLDERS))
-  }
-
   private remember(runId: string, projectPath: string, folders: readonly string[]): void {
     this.visited.set(runId, unique([projectPath, ...folders, ...this.foldersOf(runId, projectPath)]).slice(0, MAX_FOLDERS))
   }

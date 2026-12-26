@@ -1,5 +1,6 @@
 // "모두 자동 수락"에서도 프로젝트 폴더 밖을 건드리는 일은 묻는다. (매번 묻기와 자동 수락은 원래 묻는다)
 // 명령은 글에 적힌 것만 볼 수 있다: 명령이 실행하는 프로그램이 스스로 여는 파일은 알 수 없다.
+import { existsSync } from 'node:fs'
 import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
@@ -10,6 +11,8 @@ import { globLeaves, isInsideProject, landsInside, pathOf } from './projectBound
 
 export { isInsideProject } from './projectBounds'
 
+/** cd가 든 명령에서 셸이 있을 수 있는 폴더가 이보다 많으면 묻는다 */
+const MAX_PLACES = 40
 /** 모르는 도구의 입력을 이보다 깊이 보지 않는다 */
 const MAX_INPUT_DEPTH = 40
 /** 낱말이 이보다 많은 명령은 다 보지 않고 묻는다 */
@@ -68,11 +71,14 @@ function windowsLineLeaves(command: string, shell: ShellKind, projectPath: strin
   if (forms.some((form) => [OUTSIDE_COMMAND, VARIABLE_PATH, BLIND_MOVE, BLIND_COMMAND].some((rule) => rule.test(form)) || hasUnknownVariable(form))) return true
   const words = [...new Set(forms.flatMap((form) => form.split(/[\s"'`;|&(){}=,<>]+/)))].filter(Boolean)
   if (words.length > MAX_WORDS) return true
+  const mayMove = /(?:^|[^\w-])(?:cd|chdir|pushd|sl|set-location|push-location)(?:$|[^\w-])/i.test(command)
+  const places = mayMove ? [...folders, ...words.flatMap((word) => folders.map((folder) => hostPath.resolve(folder, word))).filter((path) => isInsideProject(projectPath, path) && existsSync(path))] : folders
+  if (places.length > MAX_PLACES) return true
   return words.some((word) => {
     // C:이름 은 그 드라이브의 지금 폴더이고, D: 는 드라이브를 옮긴다
     if (/^[A-Za-z]:(?![\\/])/.test(word)) return true
     const path = pathOf(word, shell)
-    return path !== null && folders.some((folder) => (/[*?[]/.test(path) ? globLeaves(projectPath, folder, path) : !landsInside(projectPath, folder, path)))
+    return path !== null && places.some((folder) => (/[*?[]/.test(path) ? globLeaves(projectPath, folder, path) : !landsInside(projectPath, folder, path)))
   })
 }
 
@@ -146,19 +152,21 @@ export function toolLeavesProject(toolName: string, input: unknown, projectPath:
 
 /** Gemini(agy)의 규칙은 켤 때 정해져 파일을 볼 수 없다: 글자로만 고른다 (Go 정규식, 앞뒤를 볼 수 없다). 밖일 수 있으면 agy가 묻는다 */
 export const OUTSIDE_LINE_BODY = [
-  String.raw`(?:^|[\s"'\x60=(,<>@;|&{]|\s-[A-Za-z]+)(?:~|\.["'*?[]|\.\.(?:[\\/\s"']|$)|[\\/](?:[A-Za-z\\/"'*?[\s]|$)|[A-Za-z]:[\\/])`,
+  String.raw`(?:^|[\s"'\x60=(,<>@;|&{]|\s-[A-Za-z]+)(?:~|\.["'*?[]|\.\.(?:[\\/\s"';&|)]|$)|[\\/](?:[A-Za-z\\/"'*?[\s]|$)|[A-Za-z]:[\\/])`,
   String.raw`:(?:~|[\\/][A-Za-z])`,
   String.raw`[\\/]\.\.(?:[\\/\s"']|$)`,
   String.raw`\$(?:env:)?\{?\w+|%\w+%`,
   String.raw`(?:^|[;&|\s])(?:cd|chdir|pushd|sl|set-location)\s*(?:$|[;&|$\x60-])`,
   // 이름만으로 묻는 명령 (따옴표로 묶은 것까지). at·batch는 글에 흔해 뺀다
   String.raw`(?:^|[;&|(\s"'])(?:${[...OUTSIDE_NAMES].filter((name) => !['at', 'batch'].includes(name)).join('|')})(?:["'\s]|$)`,
-  String.raw`(?:npm|pnpm|yarn|bun)\S*\s+(?:config|set|login|logout|adduser|setup|unlink)(?:\s|$)|npm_config_|["']-g|--(?:glob|sys)`,
+  String.raw`(?:npm|pnpm|yarn|bun)\S*\s(?:.*\s)?(?:config|set|login|logout|adduser|setup|unlink)(?:\s|$)|npm_config_|["']-g|--(?:glob|sys)`,
   String.raw`pip[\d.]*\s.*(?:install|config)|["'](?:cd|pushd)["']|cd\s+["']{2}`,
   // 셸이 펼친 뒤에야 경로가 되는 글
-  String.raw`\$['{]|\.[\\{][.\n,]|\s=[A-Za-z]|[A-Za-z]\\[A-Za-z]+\s`,
+  String.raw`\$['{=~^+]|\.[\\{][.\n,]|\s=[A-Za-z]|[A-Za-z]\\[A-Za-z]+\s`,
   String.raw`\|\s*(?:xargs|env|node|python[\d.]*|perl|ruby)(?:\s|$)|file:`,
-  String.raw`install-extension|gh\s+(?:auth|config|extension|alias)|git\s+(?:credential|maintenance)|=\(|rsync\s.*\s[A-Za-z0-9_.@-]+:`,
+  // {.../} 같은 글자 범위
+  String.raw`\{[^\s{},]*\.\.[^\s{},\d]`,
+  String.raw`install-extension|gh\s+(?:auth|config|extension|alias)|git\s(?:.*\s)?(?:credential|maintenance)|=\(|rsync\s.*\s[A-Za-z0-9_.@-]+:`,
   OUTSIDE_COMMAND.source,
   BLIND_COMMAND.source
 ].join('|')
