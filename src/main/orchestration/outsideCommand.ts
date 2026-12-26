@@ -3,6 +3,8 @@ import { existsSync, statSync } from 'node:fs'
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
+import { CommandEffects, type Effect } from './commandEffects'
+import { runsInput } from './commandWords'
 import { BRANCHES, givesOnlyNames, isInterpreter, isOutsideCall, LEADS, SHELLS, WRAPPERS } from './outsideNames'
 import { globLeaves, isInsideProject, landsInside, MAX_ENTRIES, pathOf, type Budget } from './projectBounds'
 import { readShellLine, type Simple, type Step, type Word } from './shellLine'
@@ -91,12 +93,15 @@ const bitsOf = (text: string): string[] => text.split(/[\s"'`;|&(){}<>=,]+/).fil
 
 export class CommandWalk {
   private readonly seen = new Map<string, boolean>()
+  private readonly effects: CommandEffects
 
   constructor(
     private readonly place: Place,
     private readonly depth = 0,
     private readonly budget: Budget = { left: MAX_ENTRIES }
-  ) {}
+  ) {
+    this.effects = new CommandEffects(place.projectPath)
+  }
 
   run(command: string, start: readonly string[]): Reach {
     const outside: Reach = { isOutside: true, folders: start }
@@ -115,6 +120,7 @@ export class CommandWalk {
     /** && 로 이은 줄이 중간에 멈추면 남아 있을 폴더 */
     let left: string[] = []
     let pipe: Call[] = []
+    let effects: Effect[] = []
     let [mark, hasRun, isOutside] = [';', false, false]
     const outer: string[][] = []
     // 이름() { ... } 은 언제 몇 번 불릴지 모른다
@@ -128,10 +134,11 @@ export class CommandWalk {
         if (mark !== '&&' && mark !== '(') [now, left] = [unique([...now, ...left]), []]
         if (['&', '&|', '&!'].includes(mark)) now = unique([...now, ...begin])
         if (mark !== '&&' && mark !== '||') begin = now
-        if (!mark.startsWith('|') || mark === '||') pipe = []
+        if (!mark.startsWith('|') || mark === '||') [pipe, effects] = [[], []]
         continue
       }
       const calls = callsIn(step.command.words)
+      const doing = this.effectsOf(step.command, calls)
       const moveAt = calls.findIndex(({ name }) => MOVES.has(name))
       if (moveAt >= 0) {
         const move = calls[moveAt]
@@ -145,11 +152,11 @@ export class CommandWalk {
         if (isBranching || isApart || mark === '||') now = unique([...now, ...next])
         else [now, left] = [next, isSure ? left : [...left, ...now]]
       } else {
-        isOutside ||= now.some((folder) => !isInsideProject(this.place.projectPath, folder)) || this.commandLeaves(step.command, calls, now, pipe)
+        isOutside ||= now.some((folder) => !isInsideProject(this.place.projectPath, folder)) || this.commandLeaves(step.command, calls, now, pipe) || this.effects.mustAsk(doing, step.command.files, now, effects)
         hasRun = true
       }
       if (now.length + left.length > MAX_FOLDERS) isOutside = true
-      if (calls[0]) pipe = [...pipe, calls[0]]
+      if (calls[0]) [pipe, effects] = [[...pipe, calls[0]], [...effects, doing[0]]]
     }
     return { isOutside, folders: unique([...now, ...left]) }
   }
@@ -179,6 +186,11 @@ export class CommandWalk {
     return this.pathArgs(calls.length > 1 ? '' : main.name, main.args).some((word) => this.wordLeaves(word, folders))
   }
 
+  /** 프로젝트 안의 경로만 적었어도 물어야 하는지 볼 것들 (commandEffects.ts) */
+  private effectsOf({ files, input }: Simple, calls: readonly Call[]): Effect[] {
+    return calls.map(({ name, args }) => ({ name, args, paths: this.pathArgs(name, args), files, code: isInterpreter(name) && input !== null ? [input] : [], input }))
+  }
+
   private callLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[], pipe: readonly Call[]): boolean {
     const texts = args.flatMap((arg) => arg.alts)
     if (isOutsideCall(name, texts)) return true
@@ -193,6 +205,7 @@ export class CommandWalk {
     if (texts.some((text) => code >= 0 && this.codeIsBlind(text))) return true
     if (input !== null && (this.codeIsBlind(input) || this.textLeaves(input, folders))) return true
     if (code >= 0) return false
+    if (runsInput(name, texts)) return input === null
     const hasFile = texts.some((text) => !text.startsWith('-')) || texts.includes('-m') || /^-(?:v|V|h)$|^--(?:version|help|test)$/.test(texts[0] ?? '')
     if (hasFile) return false
     // 표준 입력을 코드로 실행한다
@@ -210,7 +223,7 @@ export class CommandWalk {
     const inner = new CommandWalk(this.place, this.depth + 1, this.budget)
     const code = args.findIndex((arg) => /^-[A-Za-z]*c$/.test(first(arg)))
     if (code >= 0) return !args[code + 1] || args[code + 1].alts.some((alt) => inner.run(alt, folders).isOutside)
-    if (args.some((arg) => !first(arg).startsWith('-'))) return false
+    if (!runsInput(name, args.map(first)) && args.some((arg) => !first(arg).startsWith('-'))) return false
     return input === null || inner.run(input, folders).isOutside
   }
 

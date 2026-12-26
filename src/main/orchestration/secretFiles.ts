@@ -16,8 +16,12 @@ export interface SecretReach {
  * 견본(.env.example)과, 이름에 token이 들었을 뿐인 파일(design-tokens.json)까지 물으면 늘 묻게 된다.
  */
 const SECRET_FILE =
-  /^(?:\.env(?:\..+)?|\.npmrc|\.netrc|.*\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx|tfvars|env)|id_(?:rsa|dsa|ecdsa|ed25519)|(?:secret|credential)s?|.*(?:credential|secret|service[-_ ]?account).*\.(?:json|ya?ml|toml|ini|txt|conf|cfg|properties))$/i
+  /^(?:\.env(?:\..+)?|\.npmrc|\.netrc|.*\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx|tfvars|env)|id_(?:rsa|dsa|ecdsa|ed25519)|(?:secret|credential)s?|.*(?:credential|secret|service[-_ ]?account).*\.(?:json|ya?ml|toml|ini|txt|conf|cfg|properties|xml|csv))$/i
 const SAMPLE_FILE = /\.(?:example|sample|template|dist|defaults?)$/i
+/** 이름부터 비밀을 넣는 폴더. 그 속의 코드 파일(src/secrets/page.tsx)은 보통 화면이나 기능이다 */
+const SECRET_FOLDER = /^(?:(?:secret|credential)s?|\.ssh|\.aws|\.gnupg)$/i
+/** 비밀을 담지 않는 코드와 글의 확장자. (sh·sql·py에는 값이 바로 적혀 있을 때가 많아 뺀다) */
+export const CODE = /^(?:[cm]?[jt]sx?|vue|svelte|go|rs|java|kt|swift|cs|c|h|cc|cpp|hpp|rb|php|css|scss|less|html?|mdx?)$/i
 const MAX_FOLDERS = 3_000
 /** 한꺼번에 여는 폴더 수 */
 const BATCH = 64
@@ -25,6 +29,13 @@ const MAX_READ_BYTES = 256 * 1024
 
 export const isSecretFile = (name: string): boolean => SECRET_FILE.test(foldName(name)) && !SAMPLE_FILE.test(name)
 export const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+/** 이름이 비밀 파일이거나, 비밀 폴더에 든 파일인지 */
+export function isSecretPath(path: string): boolean {
+  const name = baseName(path)
+  if (isSecretFile(name)) return true
+  const isKept = path.split('/').slice(0, -1).some((part) => SECRET_FOLDER.test(foldName(part)))
+  return isKept && !SAMPLE_FILE.test(name) && !(name.includes('.') && CODE.test(name.slice(name.lastIndexOf('.') + 1)))
+}
 export const isFolder = (path: string): Promise<boolean> => stat(path).then((info) => info.isDirectory(), () => false)
 
 /** rg가 .gitignore보다 먼저 따르는 파일: 무시하던 것을 다시 찾게 할 수 있다 */
@@ -45,7 +56,7 @@ export async function secretsUnder(folder: string, isSkipped: (name: string, pat
         const path = batch[index] ? `${batch[index]}/${entry.name}` : entry.name
         if (entry.isDirectory()) {
           if (!isSkipped(entry.name, path)) folders.push(path)
-        } else if (isSecretFile(entry.name)) found.push(path)
+        } else if (isSecretPath(path)) found.push(path)
         else if (RG_IGNORE_FILES.includes(entry.name)) hasIgnoreFile = true
       }
     })

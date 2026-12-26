@@ -7,6 +7,7 @@ import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
 import { OUTSIDE_NAMES } from './outsideNames'
 import { CommandWalk, MAX_COMMAND, type Reach } from './outsideCommand'
+import { isSettingsPath } from './settingsPlaces'
 import { globLeaves, isInsideProject, landsInside, pathOf } from './projectBounds'
 
 export { isInsideProject } from './projectBounds'
@@ -19,6 +20,7 @@ const MAX_INPUT_DEPTH = 40
 const MAX_WORDS = 2_000
 /** 경로가 든 칸을 아는 파일 도구 */
 const PATH_FIELDS: Readonly<Record<string, string>> = { Read: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path', Glob: 'path', Grep: 'path', LS: 'path' }
+const EDIT_TOOLS: readonly string[] = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit']
 /** 경로를 적지 않아도 프로젝트 밖을 바꾸는 명령: 컴퓨터 전체에 설치하거나, 사용자·시스템 설정을 고친다 */
 const OUTSIDE_COMMAND = new RegExp(
   [
@@ -96,21 +98,26 @@ export function commandReach(command: string, shell: ShellKind, projectPath: str
 export const commandLeavesProject = (command: string, shell: ShellKind, projectPath: string, folders?: readonly string[]): boolean =>
   commandReach(command, shell, projectPath, folders).isOutside
 
+/** shell_command, commandLine, commands 처럼 명령이 든 칸의 이름 */
+const isCommandField = (key: string): boolean => /^code$/i.test(key) || key.split(/[_\-\s]+|(?<=[a-z])(?=[A-Z])/).some((part) => /^(?:commands?|cmds?|scripts?|cmdline|commandline)$/i.test(part))
+/** 이름부터 명령을 돌리는 도구 (mcp__shell__run) */
+const RUNS_COMMANDS = /(?:^|_)(?:run|exec|execute|shell|bash|terminal)(?:_|$)/i
+
 /** 모르는 도구(MCP 등)의 입력에 프로젝트 밖의 경로나, 밖을 건드리는 명령이 있는지 */
-function inputLeaves(value: unknown, projectPath: string, shell: ShellKind, key = '', depth = 0): boolean {
+function inputLeaves(value: unknown, projectPath: string, shell: ShellKind, isRunner: boolean, key = '', depth = 0): boolean {
   if (depth > MAX_INPUT_DEPTH) return true
   if (typeof value === 'string') {
-    if (/^(?:command|cmd|script|code)$/i.test(key)) return commandLeavesProject(value, shell, projectPath)
+    if (isCommandField(key) || (isRunner && /^input$/i.test(key))) return commandLeavesProject(value, shell, projectPath)
     const text = value.trim()
     if (/^[$%]\w/.test(text)) return true
     // 여러 낱말로 된 글은 경로로 시작할 때만 본다
     if (/\s/.test(text) && !/^(?:[~/\\]|\.\.|file:|[A-Za-z]:[\\/])/.test(text)) return false
     return [text, text.replace(/^[^=/\\]*=/, '')].some((part) => {
       const path = pathOf(part, shell)
-      return path !== null && !landsInside(projectPath, projectPath, path)
+      return path !== null && (!landsInside(projectPath, projectPath, path) || isSettingsPath(projectPath, projectPath, path))
     })
   }
-  return typeof value === 'object' && value !== null && Object.entries(value).some(([name, item]) => inputLeaves(item, projectPath, shell, name, depth + 1))
+  return typeof value === 'object' && value !== null && Object.entries(value).some(([name, item]) => inputLeaves(item, projectPath, shell, isRunner, Array.isArray(value) ? key : name, depth + 1))
 }
 
 /** 이름을 찾는 무늬가 프로젝트 밖으로 나가는지 */
@@ -131,13 +138,15 @@ function requestLeaves(toolName: string, input: unknown, projectPath: string, sh
   if (CLAUDE_COMMAND_TOOLS.includes(toolName)) return true
   if (toolName === 'WebSearch') return false
   if (toolName === 'WebFetch') return !/^https?:\/\//i.test(String(fields.url))
-  if (!Object.hasOwn(PATH_FIELDS, toolName)) return inputLeaves(input, projectPath, shell)
+  if (!Object.hasOwn(PATH_FIELDS, toolName)) return inputLeaves(input, projectPath, shell, RUNS_COMMANDS.test(toolName))
   const isSearch = ['Glob', 'Grep', 'LS'].includes(toolName)
   const given = fields[PATH_FIELDS[toolName]]
   // 찾는 도구는 경로를 적지 않으면 프로젝트 폴더를 본다
   if (given === undefined ? !isSearch : typeof given !== 'string') return true
   const path = pathOf(String(given ?? '.').trim(), shell)
   if (path === null || !landsInside(projectPath, projectPath, path)) return true
+  // 묻는 규칙을 정하는 설정은 프로젝트 안에 있어도 묻고 고친다
+  if (EDIT_TOOLS.includes(toolName) && isSettingsPath(projectPath, projectPath, path)) return true
   return toolName === 'Glob' && patternLeaves(fields.pattern, hostPath.resolve(projectPath, path), projectPath)
 }
 

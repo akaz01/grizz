@@ -34,7 +34,8 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 | Tests, builds, lint, `git status`, `git commit` | Yes | No | No |
 | Run a script or `npm run` that changed after the chat started | Yes | **Yes**, with the reason. You can allow it for the whole chat | No |
 | Delete, push, install, send out | Yes | Yes | No |
-| Anything outside the project folder | Yes | Yes | **Yes** |
+| Anything outside the project folder, including through links inside a copied folder | Yes | Yes | **Yes** |
+| Changing settings that decide what gets asked or runs by itself (`.claude`, `.codex`, `.gemini`, `.mcp.json`, `.npmrc`, git config and hooks) | Yes | Yes | **Yes** (reading them doesn't ask) |
 | Start a worker | Once per run | No, unless the project's git runs commands on its own | No |
 | Use a tab you opened, or run more than five workers | Yes | Yes | No |
 | Commands Grizz does not know | Yes | Yes | No |
@@ -46,7 +47,8 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 - **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
 - **Programs that leave the project on their own.** Grizz reads the command, so it asks when the command names a place outside the project, moves there, installs for the whole computer, or hides where it goes (for example behind a variable or `$(...)`). It cannot see which files a program opens by itself, and it knows commands that change the whole computer by name, so a tool it has never heard of, or a command deliberately written in unusual shell syntax, can slip through. With agy it reads only the text of the command, so it does not notice a link inside the project that points outside.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
-- **Secrets under ordinary names.** Auto-accept asks before a folder search or `git diff` that would show a secret file such as `.env`. It recognizes these files by name, so a password inside a file like `notes.txt` is not noticed.
+- **Settings that arrive through git.** Writing to `.claude` and the other settings above asks, but `git pull`, `git merge`, `git checkout` and `git stash pop` don't, even when the commits they bring in change those files. Look at the changes before you pull from someone you don't know.
+- **Secrets under ordinary names.** Auto-accept asks before a folder search or `git diff` that would show a secret file such as `.env` or anything kept in a `secrets` folder, and before showing a git object by its number. It recognizes these files by name, so a password inside a file like `notes.txt` is not noticed.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
@@ -94,7 +96,8 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 | 시험, 빌드, 검사, `git status`, `git commit` | 물음 | 묻지 않음 | 묻지 않음 |
 | 대화를 시작한 뒤 바뀐 스크립트나 `npm run` 실행 | 물음 | 까닭과 함께 **물음**. 그 대화 동안 허용할 수 있음 | 묻지 않음 |
 | 지우기, 올리기, 설치, 외부로 보내기 | 물음 | 물음 | 묻지 않음 |
-| 프로젝트 폴더 밖의 일 | 물음 | 물음 | **물음** |
+| 프로젝트 폴더 밖의 일 (베끼는 폴더 속 링크가 밖을 가리킬 때도) | 물음 | 물음 | **물음** |
+| 묻는 규칙이나 저절로 도는 명령을 정하는 설정 고치기 (`.claude`, `.codex`, `.gemini`, `.mcp.json`, `.npmrc`, git의 설정과 hook) | 물음 | 물음 | **물음** (읽기는 묻지 않음) |
 | 일꾼 띄우기 | 지휘마다 처음 한 번 | 묻지 않음 (프로젝트의 git이 스스로 명령을 실행하면 물음) | 묻지 않음 |
 | 내가 열어 둔 탭 맡기기, 일꾼을 다섯보다 늘리기 | 물음 | 물음 | 묻지 않음 |
 | Grizz가 모르는 명령 | 물음 | 물음 | 묻지 않음 |
@@ -106,7 +109,8 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 - **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
 - **프로그램이 스스로 여는 프로젝트 밖의 파일.** Grizz는 명령을 읽고, 프로젝트 밖의 곳이 적혀 있거나 그리로 옮기거나 컴퓨터 전체에 설치하거나, 변수나 `$(...)`처럼 어디로 가는지 알 수 없게 적혀 있으면 묻습니다. 실행된 프로그램이 스스로 어떤 파일을 여는지는 볼 수 없습니다. 컴퓨터 전체를 바꾸는 명령은 이름으로 알아보므로, 처음 보는 도구나 일부러 꾸민 드문 셸 문법은 놓칠 수 있습니다. agy에서는 명령의 글자만 보므로, 프로젝트 안에 있지만 밖을 가리키는 링크는 알아채지 못합니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
-- **평범한 이름의 파일에 든 비밀.** 폴더 전체 찾기나 `git diff`에 `.env` 같은 비밀 파일이 나오면 자동 수락에서도 묻습니다. 이름으로 알아보므로 `notes.txt` 같은 파일에 적은 비밀번호는 알지 못합니다.
+- **git으로 들어오는 설정.** 위의 `.claude` 같은 설정을 고치는 명령은 묻지만, `git pull`, `git merge`, `git checkout`, `git stash pop`으로 받아 온 커밋이 그 파일을 바꾸는 것은 묻지 않습니다. 모르는 사람의 저장소에서 받을 때는 바뀐 내용을 먼저 보세요.
+- **평범한 이름의 파일에 든 비밀.** 폴더 전체 찾기나 `git diff`에 `.env` 같은 비밀 파일이나 `secrets` 폴더 속 파일이 나오면 자동 수락에서도 묻습니다. 파일 이름 대신 git의 내용 번호로 적어도 묻습니다. 이름으로 알아보므로 `notes.txt` 같은 파일에 적은 비밀번호는 알지 못합니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.

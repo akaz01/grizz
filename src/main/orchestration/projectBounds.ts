@@ -69,7 +69,7 @@ export function pathOf(word: string, shell: ShellKind): string | null {
 }
 
 /** * 와 ? 만 있는 무늬. (정규식으로 바꾸면 별표가 많을 때 아주 느려진다) [ ] 묶음은 맞는 것으로 본다 */
-function matches(pattern: string, name: string): boolean {
+export function matches(pattern: string, name: string): boolean {
   if (pattern.includes('[')) return true
   const [wanted, given] = [pattern.toLowerCase(), name.toLowerCase()]
   let [p, n, star, mark] = [0, 0, -1, 0]

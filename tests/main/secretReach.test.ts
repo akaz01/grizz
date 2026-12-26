@@ -70,6 +70,35 @@ describe('비밀 파일이 나올 수 있는 찾기와 git', () => {
     expect([(await search({ glob: '**/*.json' })).length, (await search({ type: 'json' })).length, (await search({ glob: '*.ts' })).length]).toEqual([1, 1, 0])
   })
 
+  it('비밀 폴더 속의 파일과 표로 받은 열쇠도 비밀로 본다', async () => {
+    write('config/secrets/db.txt')
+    expect([await run('grep -rn KEY config'), await search({ path: 'config' })]).toEqual([['secrets/db.txt'], ['secrets/db.txt']])
+    write('data/credentials.csv')
+    expect(await run('grep -rn KEY data')).toEqual(['credentials.csv'])
+    write('src/secrets/page.tsx')
+    expect(await run('grep -rn KEY src')).toEqual([])
+    git('init')
+    git('add', '-A')
+    git('commit', '-m', 'a')
+    expect(await run('git show')).toEqual(['config/secrets/db.txt', 'data/credentials.csv'])
+    expect(await run('git grep KEY')).toEqual(['config/secrets/db.txt', 'data/credentials.csv'])
+  })
+
+  it('파일 내용의 번호로 적으면 어느 파일인지 모르니 묻는다', async () => {
+    git('init')
+    write('web/.env')
+    git('add', '-A', '-f')
+    git('commit', '-m', 'a')
+    const idOf = (name: string): string => execFileSync('git', ['rev-parse', name], { cwd: project, encoding: 'utf8' }).trim()
+    const blob = idOf('HEAD:web/.env')
+    const other = idOf('HEAD:src/a.ts')
+    git('tag', 'v1', blob)
+    for (const command of [`git show ${blob}`, `git show ${blob.slice(0, 7)}`, `git diff ${other} ${blob}`, `git diff ${other}..${blob}`, `git show v1`, `git grep KEY ${blob}`, `git --no-pager show ${blob}`, ...['--stat', '-s', '--name-only', '--no-patch', '--numstat', '--summary'].flatMap((flag) => [`git show ${blob} ${flag}`, `git show v1 ${flag}`]), `git show ${blob} --`, `git diff ${Array.from({ length: 40 }, (_, index) => `HEAD~${index}`).join(' ')}`, `cd src && git show ${blob}`]) expect((await run(command)).length, command).toBeGreaterThan(0)
+    write('src/a.ts', 'b')
+    git('commit', '-am', 'b')
+    for (const command of ['git show HEAD', 'git show HEAD:src/a.ts', 'git diff HEAD~1 HEAD', 'git diff HEAD~1..HEAD', `git show ${idOf('HEAD').slice(0, 7)}`, 'git diff src/a.ts']) expect(await run(command), command).toEqual([])
+  })
+
   it('무시하는 폴더를 콕 집거나, 안에 다른 저장소가 있어도 찾는다', async () => {
     git('init')
     write('.gitignore', 'private/\n')

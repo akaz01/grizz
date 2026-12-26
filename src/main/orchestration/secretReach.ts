@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { zshCommands } from '../../shared/zshCommand'
 import { runSafeGit } from '../git/safeGit'
 import { hostPath } from '../hostPath'
-import { baseName, isFolder, mayContain, RG_IGNORE_FILES, secretsUnder, type SecretReach } from './secretFiles'
+import { baseName, CODE, isFolder, mayContain, RG_IGNORE_FILES, secretsUnder, type SecretReach } from './secretFiles'
 import { secretsInGit } from './secretGit'
 
 type PathIn = (folder: string, path: string) => string
@@ -26,12 +26,10 @@ interface Search {
 const GIT_OPTIONS = { timeoutMs: 4_000, maxBuffer: 32 * 1024 * 1024 }
 /** 남의 꾸러미와 git의 속 */
 const SKIPPED: readonly string[] = ['node_modules', '.git']
-/** 비밀을 담지 않는 코드와 글의 확장자 */
-const CODE = /^(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|c|h|cc|cpp|hpp|rb|php|css|scss|less|html?|mdx?|sql|sh)$/i
 
 /** 코드 파일만 고르는 rg의 종류. 다른 종류는 이름과 확장자가 다르다 (java에는 *.properties, yaml에는 *.yml도 있다) */
-const CODE_TYPES: readonly string[] = ['ts', 'js', 'py', 'go', 'rust', 'css', 'html', 'md', 'swift', 'c', 'cpp']
-const globOfType = (type: string): string => (CODE_TYPES.includes(type) ? '*.ts' : '*')
+const CODE_TYPES: readonly string[] = ['ts', 'js', 'go', 'rust', 'css', 'html', 'md', 'swift', 'c', 'cpp']
+const globOfType = (type: string): string => (CODE_TYPES.includes(type) ? '*.ts' : type === 'py' ? '*.py' : '*')
 
 /** *.ts, src/**\/*.{ts,tsx} 가 고르는 확장자들. 알 수 없으면 null */
 function extensionsOf(glob: string): string[] | null {
