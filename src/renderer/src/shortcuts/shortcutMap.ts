@@ -57,7 +57,7 @@ export const SHORTCUT_HELP: { keys: string; /** 말로 적는 키 ({0}은 설정
   { keys: 'F2', keysText: '{0} (누른 채로)', action: IS_MAC ? '말로 입력: 손을 떼면 받아써서 입력칸에 넣어요 (맥북에서는 fn을 함께)' : '말로 입력: 손을 떼면 받아써서 입력칸에 넣어요 (키는 설정에서 바꿀 수 있어요)' },
   { keys: 'Ctrl+V', action: '화면 캡처 등 그림도 붙여넣기: 파일로 저장하고 @경로를 입력칸에 넣어요' },
   { keys: 'Ctrl+,', action: '설정 (기본 터미널·글자 크기·Orchestrator)' },
-  { keys: IS_MAC ? '⌘/ / F1' : 'F1', action: '이 도움말 열기·닫기' }
+  { keys: IS_MAC ? '⌘/ · F1' : 'F1', action: '이 도움말 열기·닫기' }
 ]
 
 function plain(input: KeyInput): boolean {

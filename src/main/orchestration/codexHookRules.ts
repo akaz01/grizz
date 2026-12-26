@@ -5,6 +5,7 @@
 // - 그 밖의 도구: 모두 막는다. (Codex는 hook의 "ask"를 지원하지 않아 사용자 확인은 Grizz의 [실행] 막대가 맡는다)
 // 프로젝트 폴더는 hook 입력의 cwd(명령이 돌 폴더)를 믿지 않고, Grizz가 탭 환경 변수로 정해 준 값만 쓴다.
 import { posix, win32 } from 'node:path'
+import { isGuardedEdit, SETTINGS_NAME } from '../../shared/autoAccept'
 import { isControlCommandLine } from '../../shared/controlCommandLine'
 import type { HostPlatform } from '../../shared/platform'
 import { foldName, nameForm, nearestRealPath } from '../hostPath'
@@ -29,13 +30,14 @@ const ALLOW_REASON = 'Grizz: mterm or a read-only command'
 const UNKNOWN_TOOL_REASON = 'Grizz does not allow this tool for the Codex orchestrator.'
 const PATCH_REASON =
   'Grizz blocks this patch: the orchestrator may only edit files inside the project, not in .codex, .git or .multiterm ' +
-  '(except .multiterm/runs), and every file header must be a plain path.'
+  '(except .multiterm/runs), and every file header must be a plain path. AI instruction and settings files (AGENTS.md, CLAUDE.md, .claude, ' +
+  '.vscode, .husky, .npmrc and the like) need the user: write the change as a command in your run folder and run mterm exec --cmd-file <file>.'
 
 /** 패치 머리 줄: 파일 대상(줄 안에 어떤 글자가 있어도 놓치지 않게 . 대신 [^])과, 대상이 없는 알려진 줄 */
 const PATCH_TARGET = /^\*\*\* (?:Add File|Update File|Delete File|Move to): ?([^]*)$/
 const PATCH_MARKERS: readonly string[] = ['*** Begin Patch', '*** End Patch', '*** End of File']
-/** 고칠 수 없는 폴더 (프로젝트 안 어느 깊이든) */
-const GIT_DIR = '.git'
+/** 고칠 수 없는 이름 (프로젝트 안 어느 깊이든): 다른 AI나 git이 읽어 Codex의 보안 상자 밖에서 명령을 돌릴 수 있는 것 */
+const isGuardedPath = (inside: readonly string[]): boolean => inside.some((name) => SETTINGS_NAME.test(name)) || isGuardedEdit(inside)
 
 export interface CodexHookVerdict {
   decision: 'allow' | 'deny'
@@ -87,7 +89,7 @@ export function patchTargets(patch: string): string[] | null {
   return targets.length > 0 ? targets : null
 }
 
-/** 고쳐도 되는 곳인지: 프로젝트 안(글자 그대로·실제 경로 모두), 막는 곳(.codex·.git·.multiterm 중 runs 밖)이 아님 */
+/** 고쳐도 되는 곳인지: 프로젝트 안(글자 그대로·실제 경로 모두), 막는 곳(.codex·.git·.multiterm 중 runs 밖, AI와 도구의 설정)이 아님 */
 function isWritablePlace(full: string, root: string, { platform, realPath }: HookContext): boolean {
   const { path: rules, isInside } = PLACES[platform]
   const sameForm = (path: string): string => nameForm(path, platform === 'darwin')
@@ -96,7 +98,7 @@ function isWritablePlace(full: string, root: string, { platform, realPath }: Hoo
   return [full, real].every((path) => {
     if (!isInside(root, path)) return false
     const inside = rules.relative(sameForm(root), sameForm(path)).split(/[\\/]/).filter((part) => part.length > 0).map(platform === 'darwin' ? foldName : (part) => part.toLowerCase())
-    return inside.length > 0 && !isGuardedInside(inside) && !inside.includes(GIT_DIR)
+    return inside.length > 0 && !isGuardedInside(inside) && !isGuardedPath(inside)
   })
 }
 

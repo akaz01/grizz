@@ -30,6 +30,10 @@ module.exports = {
   mac: {
     // 가장자리에 맥의 여백을 둔 그림 (scripts/render-icons.cjs)
     icon: 'build/icon-mac.png',
+    // Finder에 보이는 이름 (Windows는 소문자 그대로)
+    executableName: 'Grizz',
+    // 받아쓰기 엔진이 쓰는 계산 기능(Accelerate의 새 LAPACK)이 13.3부터 있다
+    minimumSystemVersion: '13.3',
     category: 'public.app-category.developer-tools',
     // zip은 업데이트용이다 (앱이 스스로 바꿀 때 dmg가 아니라 zip을 받는다)
     target: (canNotarize ? ['dmg', 'zip'] : ['dmg']).map((target) => ({ target, arch: ['arm64'] })),

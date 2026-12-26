@@ -24,7 +24,7 @@ Grizz is a terminal workspace: the shells and AI tools inside it run as you, wit
 
 ### When it asks
 
-This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking.
+This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking. As Orchestrator it cannot edit AI settings and instruction files such as `.claude` and `CLAUDE.md`; it has to ask you to run a command instead.
 
 | | Ask every time (default) | Auto-accept | Accept everything |
 |---|---|---|---|
@@ -44,6 +44,7 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 
 - **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
+- **Secrets under ordinary names.** Auto-accept asks before a folder search or `git diff` that would show a secret file such as `.env`. It recognizes these files by name, so a password inside a file like `notes.txt` is not noticed.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
@@ -81,7 +82,7 @@ Grizz는 터미널 작업 공간입니다. 그 안의 셸과 AI 도구는 내 �
 
 ### 묻는 때
 
-Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다.
+Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다. Orchestrator일 때는 `.claude`, `CLAUDE.md` 같은 AI 설정과 지시 파일을 고치지 못하고, 명령으로 적어 실행해도 되는지 물어야 합니다.
 
 | | 매번 묻기 (처음 값) | 자동 수락 | 모두 자동 수락 |
 |---|---|---|---|
@@ -101,6 +102,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 
 - **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
+- **평범한 이름의 파일에 든 비밀.** 폴더 전체 찾기나 `git diff`에 `.env` 같은 비밀 파일이 나오면 자동 수락에서도 묻습니다. 이름으로 알아보므로 `notes.txt` 같은 파일에 적은 비밀번호는 알지 못합니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.

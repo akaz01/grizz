@@ -2,6 +2,7 @@
 // - 끊기면 받은 데까지 .part로 남겨 두고, 다음에 이어받는다.
 // - 다 받으면 크기와 지문(SHA256)이 맞는지 확인한 뒤에야 모델 자리로 옮긴다. (깨진·바뀐 파일은 쓰지 않는다)
 // - 어떤 실패에도 멈춰 있지 않고 결과(쉬운 안내)를 돌려준다.
+import { IS_MAC } from '../../shared/platform'
 import { createHash, type Hash } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { mkdir, open, rename, rm, statfs } from 'node:fs/promises'
@@ -61,7 +62,7 @@ function fileErrorCode(error: unknown): string | null {
 function fileErrorText(code: string): string {
   if (code === 'ENOSPC') return t('디스크 공간이 모자라서 멈췄어요. 공간을 비운 뒤 다시 누르면 이어서 받아요.')
   if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
-    return t('모델 파일에 쓸 수 없어요. 백신 프로그램이 막고 있지 않은지 확인하고 다시 눌러 주세요.')
+    return IS_MAC ? t('모델 파일에 쓸 수 없어요. 잠시 뒤 다시 눌러 주세요.') : t('모델 파일에 쓸 수 없어요. 백신 프로그램이 막고 있지 않은지 확인하고 다시 눌러 주세요.')
   }
   return t('모델 파일을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.')
 }
@@ -268,7 +269,7 @@ export class ModelDownloader {
           const code = fileErrorCode(error)
           return fail(
             code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'
-              ? t('받은 모델을 제자리에 두지 못했어요. 백신 프로그램이 검사 중일 수 있어요. 잠시 뒤 다시 눌러 주세요.')
+              ? IS_MAC ? t('모델 파일에 쓸 수 없어요. 잠시 뒤 다시 눌러 주세요.') : t('받은 모델을 제자리에 두지 못했어요. 백신 프로그램이 검사 중일 수 있어요. 잠시 뒤 다시 눌러 주세요.')
               : t('받은 모델을 제자리에 두지 못했어요. 잠시 뒤 다시 눌러 주세요.')
           )
         }

@@ -76,7 +76,7 @@ function StartChoices({ projectId, projectName }: { projectId: string; projectNa
         </button>
         <button type="button" className="choice choice--shell" onClick={() => void run({ type: 'createTab', projectId, kind: 'shell' })}>
           <span className="choice__title">{t('터미널 추가')}</span>
-          <span className="choice__desc">{t('명령어를 직접 입력하는 일반 터미널')}</span>
+          <span className="choice__desc">{t('열고 claude 나 codex 를 입력하면 AI가 켜져요')}</span>
         </button>
       </div>
     </div>

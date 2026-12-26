@@ -3,7 +3,7 @@ export const EN_MAIN = {
   '켜기 전에 꺼서 켜지 않았어요.': 'It was turned off before it could start.',
   '지휘 탭을 찾을 수 없어요.': 'Couldn’t find the Orchestrator tab.',
   '지난 대화를 이어서 해요.': 'Continuing the last conversation.',
-  'Claude Code를 찾지 못했어요. 설치했는지 확인하거나, 위쪽의 [터미널로 보기]를 써 주세요.': 'Couldn’t find Claude Code. Check that it’s installed, or use [View as terminal].',
+  'Claude Code를 찾지 못했어요. claude.com/claude-code 에서 설치한 뒤 [다시 켜기]를 눌러 주세요.': 'Couldn’t find Claude Code. Install it from claude.com/claude-code, then press [Restart].',
   '지난 대화를 찾지 못해 새 대화로 시작해요.': 'Couldn’t find the last conversation, so a new one is starting.',
   '보낼 글이 없어요.': 'There’s nothing to send.',
   '글이 너무 길어요. 파일로 나눠 주세요.': 'That’s too long. Please split it into files.',
@@ -165,5 +165,9 @@ export const EN_MAIN = {
   '모두 고르기': 'Select All',
   '창': 'Window',
   '창 내리기': 'Minimize',
-  '전체 화면': 'Full Screen'
+  '전체 화면': 'Full Screen',
+  '비밀번호나 API 키가 든 파일이 나오는지 다 확인하지 못했어요: {0}': 'Couldn’t fully check whether this shows files with passwords or API keys: {0}',
+  '비밀번호나 API 키가 든 파일을 AI가 보게 될 수 있어요: {0}': 'The AI may see a file with passwords or API keys: {0}',
+  '모델 파일에 쓸 수 없어요. 잠시 뒤 다시 눌러 주세요.': 'Can’t write the model file. Please try again shortly.',
+  '맥이 이 폴더를 막았어요. 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 Grizz를 켜 주세요.': 'macOS blocked this folder. Turn on Grizz in System Settings › Privacy & Security › Files & Folders.'
 } as const

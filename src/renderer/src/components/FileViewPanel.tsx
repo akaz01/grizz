@@ -1,4 +1,5 @@
 // 파일 보기: 한 파일을 읽기 전용으로. 마지막 커밋과 비교해 더한 줄은 초록, 뺀 줄은 빨강.
+import { IS_MAC } from '../../../shared/platform'
 import { createContext, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FileView } from '../../../shared/ipc'
 import { canOpenOutside, hasSource, previewKindOf } from '../../../shared/previewKind'
@@ -72,6 +73,12 @@ interface FileViewPanelProps {
   path: string
   /** 바뀐 부분만(끝난 일·파일 찾기에서) 또는 종류에 맞는 보기([파일] 목록에서) */
   initialMode: FileViewMode
+}
+
+/** 폴더 단추의 설명 */
+function revealHint(path: string): string {
+  if (IS_MAC) return isShortcutFile(path) ? t('바로가기 파일은 안전을 위해 Finder로 열지 않아요') : t('Finder에서 이 파일을 골라 보여 줘요 (실행하지 않아요)')
+  return isShortcutFile(path) ? t('바로가기 파일은 안전을 위해 탐색기로 열지 않아요') : t('탐색기에서 이 파일을 골라 보여 줘요 (실행하지 않아요)')
 }
 
 export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelProps) {
@@ -201,7 +208,7 @@ export function FileViewPanel({ projectId, path, initialMode }: FileViewPanelPro
           className="fileview__btn fileview__btn--icon"
           disabled={isShortcutFile(path)}
           aria-label={t('폴더에서 보기')}
-          title={isShortcutFile(path) ? t('바로가기 파일은 안전을 위해 탐색기로 열지 않아요') : t('탐색기에서 이 파일을 골라 보여 줘요 (실행하지 않아요)')}
+          title={revealHint(path)}
           onClick={() => window.multiterm.files.reveal(projectId, path)}
         >
           <FolderIcon size={15} />

@@ -2,12 +2,18 @@
 // 누가 고쳤는지는 보지 않고 시작할 때와 지금을 비교한다: 일꾼이 고친 것도, 사용자가 고친 것도 똑같이 본다.
 //
 // 한계: 스크립트가 불러오는 다른 파일(import)과, 시험·빌드가 실행하는 코드의 속은 보지 않는다. (docs/security-model.md)
+import { statSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
 import type { ShellKind } from '../../shared/ipc'
+import { IS_MAC } from '../../shared/platform'
 import { definitionActions, isOrdinaryScript, stepsOf, type Joint, type ScriptAction, type ScriptStep } from '../../shared/scriptRuns'
 import { hostPath } from '../hostPath'
+import { expandGlob } from './macPlaces'
+import type { SecretReach } from './secretFiles'
+import { secretsInCommand, secretsInSearch } from './secretReach'
 import { writeWithRetry } from '../safeFile'
 import { cleanLine } from './runModel'
 import { captureFiles, capturePackages, fingerprint, keyOf, mainsOf, nearestPackage, newBaseline, packageFolders, packageName, parseBaseline, readScripts, touchedAt, type ScriptBaseline } from './scriptBaseline'
@@ -113,6 +119,39 @@ async function walk(steps: readonly ScriptStep[], start: Folders, shell: ShellKi
   return unique([...ok, ...bad])
 }
 
+function isFolderNow(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    // 없거나, 이름이 너무 길어 폴더일 수 없다
+    return false
+  }
+}
+
+/** 그 폴더에서 셸이 읽는 경로들: ~/ 는 홈 폴더, 별표는 맞는 이름들 */
+function pathsNamed(name: string, folder: string): string[] {
+  const path = name === '~' || name.startsWith('~/') ? join(homedir(), name.slice(1)) : name
+  if (/[*?]/.test(path) && !path.startsWith('/')) return (expandGlob(path, folder) ?? []).map((found) => resolve(folder, found))
+  return [resolve(folder, path)]
+}
+
+/** 폴더를 옮길 수 있는 낱말이 든 명령 */
+const MAY_MOVE = /(?:^|[^\w-])(?:cd|chdir|pushd)(?:$|[^\w-])/
+
+/**
+ * 맥: 사용자가 수락한 명령은 어떤 모양이든 될 수 있어(eval "cd src", cd "$PWD/src", if cd src; then) 다 읽지 못한다.
+ * 그래서 글 속에 이름이 나온 프로젝트 안의 폴더는 모두 옮겨 갔을 수 있다고 본다. (이름을 계산해 만드는 것은 알 수 없다)
+ */
+function namedFolders(command: string, start: Folders, projectPath: string): string[] {
+  if (!IS_MAC || !MAY_MOVE.test(command)) return []
+  const names = unique(command.replace(/\$(?:PWD|\{PWD\})\//g, './').split(/[\s"'`;|&(){}=<>]+/).filter((name) => name && !name.startsWith('-')))
+  const isWithin = (path: string): boolean => path === projectPath || path.startsWith(`${projectPath}/`)
+  const step = (folders: Folders): string[] => folders.flatMap((folder) => names.flatMap((name) => pathsNamed(name, folder))).filter((path) => isWithin(path) && isFolderNow(path))
+  // cd a; cd b 처럼 이어서 옮긴 것까지
+  const first = unique(step(start))
+  return unique([...first, ...step(first.slice(0, MAX_FOLDERS))])
+}
+
 export class ScriptGuard {
   private readonly baselines = new Map<string, ScriptBaseline>()
   private readonly captures = new Map<string, Promise<void>>()
@@ -175,6 +214,30 @@ export class ScriptGuard {
       if (action.kind === 'script') found.push(...(await this.checkScript(look, action, at)))
     })
     if (!folder) this.remember(runId, projectPath, folders)
+    found.push(...this.secretConcerns(look, await secretsInCommand(command, start, (from, path) => pathIn(from, path, shell))))
+    return this.concernOf(found)
+  }
+
+  /** 묻지 않고 실행하려는 찾기(Claude의 Grep)에 비밀 파일이 나올 수 있는지. 아니면 null */
+  async checkSearch(runId: string, input: unknown, projectPath: string): Promise<ScriptConcern | null> {
+    const look: Look = { baseline: await this.load(runId), projectPath, seen: new Set() }
+    return this.concernOf(this.secretConcerns(look, await secretsInSearch(input, projectPath)))
+  }
+
+  /** 이 대화에서 허용하지 않은 비밀 파일마다 하나 */
+  private secretConcerns({ baseline, projectPath }: Look, reached: readonly SecretReach[]): Found[] {
+    return reached
+      .map(({ name, key, isUnsure }) => {
+        // 프로젝트 안의 파일은 프로젝트에서 시작하는 경로로 보인다
+        const path = isUnsure ? name : key
+        const shown = cleanLine(path.startsWith(`${projectPath}${hostPath.sep}`) ? path.slice(projectPath.length + 1).replaceAll('\\', '/') : name, MAX_NAME)
+        const text = isUnsure ? t('비밀번호나 API 키가 든 파일이 나오는지 다 확인하지 못했어요: {0}', shown) : t('비밀번호나 API 키가 든 파일을 AI가 보게 될 수 있어요: {0}', shown)
+        return { text, key: `secret:${key}` }
+      })
+      .filter(({ key }) => !baseline?.allowed.includes(key))
+  }
+
+  private concernOf(found: readonly Found[]): ScriptConcern | null {
     if (found.length === 0) return null
     const texts = unique(found.map(({ text }) => text))
     const more = texts.length - MAX_SHOWN
@@ -187,7 +250,8 @@ export class ScriptGuard {
   /** 사용자에게 물은 명령이 폴더를 옮겼을 수 있으니 따라가 둔다. (대화창만) */
   async follow(runId: string, { command, shell, ...question }: ScriptQuestion): Promise<void> {
     const projectPath = await realFolder(question.projectPath)
-    this.remember(runId, projectPath, await walk(stepsOf(command, shell), this.foldersOf(runId, projectPath), shell, async () => {}))
+    const start = this.foldersOf(runId, projectPath)
+    this.remember(runId, projectPath, [...(await walk(stepsOf(command, shell), start, shell, async () => {})), ...namedFolders(command, start, projectPath)])
   }
 
   /** 이 대화 동안은 다시 고쳐도 묻지 않는다. */

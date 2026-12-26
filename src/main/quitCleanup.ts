@@ -17,13 +17,13 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 /**
  * stops: 바로 끝나는 멈추기. 하나가 오류를 내도 나머지와 저장은 그대로 한다.
  * save: 저장처럼 기다려야 하는 일 (다 멈춘 뒤에 시작한다: 멈추면서 생긴 변경까지 저장하게)
- * finish: 정리가 끝난 뒤 실제로 끄는 일 (새 버전으로 바꾸기로 했으면 설치를 시작하고 끈다)
+ * finish: 정리가 끝난 뒤 실제로 끄는 일 (새 버전으로 바꾸기로 했으면 설치를 시작하고 끈다). 더 오래 걸리는 일이면 기다릴 한도(ms)를 돌려준다
  */
 export function quitAfterCleanup(
   app: QuittingApp,
   stops: readonly (() => void)[],
   save: () => Promise<unknown>[],
-  finish: () => void = () => app.quit()
+  finish: () => number | void = () => app.quit()
 ): void {
   let isStarted = false
   let isCleanedUp = false
@@ -39,9 +39,13 @@ export function quitAfterCleanup(
       await Promise.race([Promise.allSettled(save()), wait(CLEANUP_LIMIT_MS)])
     } finally {
       isCleanedUp = true
-      // 마무리가 오류를 내거나 앱을 끄지 못해도 꺼지게, 먼저 걸어 둔다.
-      setTimeout(() => app.exit(0), FORCE_EXIT_AFTER_MS)
-      finish()
+      let limit = FORCE_EXIT_AFTER_MS
+      try {
+        limit = finish() ?? FORCE_EXIT_AFTER_MS
+      } finally {
+        // 마무리가 오류를 내거나 앱을 끄지 못해도 꺼지게 한다.
+        setTimeout(() => app.exit(0), limit)
+      }
     }
   }
   app.on('before-quit', (event) => {

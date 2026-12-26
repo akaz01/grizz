@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { acceptsCommand, acceptsPrompt, acceptsTool } from '../../src/main/orchestration/acceptRules'
 import { codexHookVerdict } from '../../src/main/orchestration/codexHookRules'
 import { isMacReadOnlyCommand } from '../../src/main/orchestration/macReadOnly'
+import { ScriptGuard } from '../../src/main/orchestration/scriptGuard'
 import { realPathOf } from '../../src/main/hostPath'
 import { isPlainCommand } from '../../src/shared/autoAccept'
 import { zshCommands } from '../../src/shared/zshCommand'
@@ -13,11 +14,11 @@ import { zshCommands } from '../../src/shared/zshCommand'
 const isMac = process.platform === 'darwin'
 
 describe('zsh에서만 위험한 모양', () => {
-  it.each(['grep -rO env API', 'grep -rn -O env API', 'grep -Rn API src', 'grep -rn "a|b" src | grep -S x', 'rg -L API src', 'CD sub && node evil.js', 'npm test && CD sub', 'node a.js\r', 'node a.js\r\ntrue'])('묻는다: %j', (command) => {
+  it.each(['grep -rO env API', 'grep -rn -O env API', 'grep -Rn API src', 'grep -rn "a|b" src | grep -S x', 'rg -L API src', 'CD sub && node evil.js', 'ls -L src', 'ls -RL .', 'ls -lH src', 'git -c core.fsmonitor status', 'npm test && CD sub', 'node a.js\r', 'node a.js\r\ntrue'])('묻는다: %j', (command) => {
     expect(isPlainCommand(command, '/Users/me/shop', 'zsh')).toBe(false)
   })
 
-  it.each(['grep -rnE "a|-O b" src', 'grep -rn -A3 -B2 total src', 'rg -n API src', 'git diff -U2 src', 'ls -R src', 'npm test 2>&1 | tail -5'])('묻지 않는다: %s', (command) => {
+  it.each(['grep -rnE "a|-O b" src', 'grep -rn -A3 -B2 total src', 'rg -n API src', 'git diff -U2 src', 'ls -R src', 'ls -laR src', 'git -C src status', 'npm test 2>&1 | tail -5'])('묻지 않는다: %s', (command) => {
     expect(isPlainCommand(command, '/Users/me/shop', 'zsh')).toBe(true)
   })
 
@@ -115,8 +116,46 @@ describe.runIf(isMac)('디스크에서 가리키는 곳', () => {
   })
 
   it('이상한 이름의 파일과, 가리키는 곳이 없는 링크에는 묻지 않고 쓰지 않는다', () => {
-    expect(['src/c.ts', 'new/deep/c.ts', 'src/my-file.ts'].filter((path) => !acceptsWrite(path))).toEqual([])
+    expect(acceptsWrite('sub/HEAD')).toBe(false)
+    expect(['src/c.ts', 'src/Head/index.tsx', 'new/deep/c.ts', 'src/my-file.ts'].filter((path) => !acceptsWrite(path))).toEqual([])
     for (const path of ['-Otouch PWNED;.ts', 'src/--output=b.ts', 'a.js\r', 'notes.md', 'link.md', 'src/out/new.md']) expect(acceptsWrite(path), path).toBe(false)
+  })
+
+  it('AI 도구가 홈 폴더나 다른 파일로 바꿔 읽을 수 있는 경로는 묻는다', () => {
+    const paths = ['~/.zshenv', '~', '~/x.ts', ' /etc/hosts', '/etc/hosts ', 'src/a.ts\n', '\tsrc/a.ts']
+    for (const path of paths) {
+      for (const [tool, field] of [['Read', 'file_path'], ['Write', 'file_path'], ['Edit', 'file_path'], ['MultiEdit', 'file_path'], ['NotebookEdit', 'notebook_path'], ['Grep', 'path'], ['Glob', 'path'], ['LS', 'path']]) {
+        const fields = { [field]: path, ...(tool === 'Grep' || tool === 'Glob' ? { pattern: 'a' } : {}) }
+        expect(acceptsTool('auto', tool, fields, project), `${tool} ${JSON.stringify(path)}`).toBe(false)
+      }
+    }
+    expect(acceptsTool('auto', 'Read', { file_path: 'src/a.ts' }, project)).toBe(true)
+  })
+
+  it('만들지 못한 폴더로 옮긴 셈 치지 않는다', () => {
+    for (const command of ['mkdir nodir/a; cd nodir/a; cat link.md', 'mkdir nodir/a\ncd nodir/a\ncat *.md']) expect(accepts(command), command).toBe(false)
+    expect(accepts('mkdir out; cd out; ls')).toBe(true)
+  })
+
+  it('git 저장소처럼 꾸민 보통 폴더에서는 git을 묻는다 (설정에 적힌 명령이 돈다)', () => {
+    for (const path of ['sub/HEAD', 'sub/config', 'sub/objects/x', 'sub/refs/x', 'sub/in/a.ts']) write(path)
+    for (const command of ['git -C sub status', 'git -C sub/in status', 'cd sub && git status', 'cd sub/in && git log --oneline']) expect(accepts(command), command).toBe(false)
+    expect([accepts('git status'), accepts('git -C src status'), accepts('ls sub')]).toEqual([true, true, true])
+    symlinkSync(join(project, 'sub', 'in'), join(project, 'jump'))
+    for (const path of ['split/HEAD', 'split/commondir']) write(path)
+    for (const command of ['git -C jump status', 'cd jump && git status', 'git -C split status']) expect(accepts(command), command).toBe(false)
+  })
+
+  it('사용자가 수락한 명령이 옮겨 갔을 수 있는 폴더를 놓치지 않는다', async () => {
+    write('src/deep/c.ts')
+    for (const command of ['cd "$PWD/src"', 'builtin cd src', 'cd -q src', 'eval "cd src"', 'if cd src; then ls; fi', 'd=src; cd $d', 'cd src; cd deep', `cd src && echo ${'a'.repeat(300)}`, 'eval "cd src>/dev/null"', 'cd sr* && ls']) {
+      const guard = new ScriptGuard({ dir: join(base, 'scripts') })
+      await guard.follow('r-1', { command, shell: 'zsh', projectPath: project })
+      expect(guard.foldersOf('r-1', project), command).toEqual(expect.arrayContaining([project, join(project, 'src')]))
+    }
+    const guard = new ScriptGuard({ dir: join(base, 'scripts') })
+    await guard.follow('r-2', { command: 'rm -r src', shell: 'zsh', projectPath: project })
+    expect(guard.foldersOf('r-2', project)).toEqual([project])
   })
 
   it('Codex의 패치와 읽기도 같다', () => {

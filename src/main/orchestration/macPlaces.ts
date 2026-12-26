@@ -1,8 +1,8 @@
 // 맥: 자동 수락할 명령에 적힌 경로와 별표가 디스크에서 실제로 가리키는 곳을 본다. (글자만 보는 규칙은 shared/autoAccept.ts)
 // 글자로는 프로젝트 안이어도 링크를 따라가면 밖일 수 있고, 별표가 펼친 이름이 -로 시작하면 옵션이 된다.
 import { lstatSync, readdirSync, statSync, type Dirent } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { nameForm } from '../hostPath'
+import { dirname, join, resolve } from 'node:path'
+import { nameForm, realPathOf } from '../hostPath'
 import { SEARCH_TOOL, zshCommands, type ZshCommand, type ZshWord } from '../../shared/zshCommand'
 
 const MOVES: readonly string[] = ['cd', 'chdir', 'pushd']
@@ -54,7 +54,7 @@ function foldersUnder(folder: string, start: string): string[] | null {
 }
 
 /** 별표 낱말을 셸처럼 펼친다. (점으로 시작하는 이름도 넣는다: globdots를 켠 사람도 있다) 너무 많으면 null */
-function expand(pattern: string, folder: string): string[] | null {
+export function expandGlob(pattern: string, folder: string): string[] | null {
   if (pattern.startsWith('/')) return null
   let found = ['']
   for (const part of nameForm(pattern).split('/')) {
@@ -72,11 +72,34 @@ function expand(pattern: string, folder: string): string[] | null {
   return found.filter((path) => hasEntry(resolve(folder, path)))
 }
 
+/** git이 저장소로 여기는 폴더인지. objects와 refs는 commondir에 적힌 다른 폴더에 있을 수도 있다 */
+const looksLikeRepo = (folder: string): boolean => {
+  const has = (name: string): boolean => hasEntry(join(folder, name))
+  return has('HEAD') && (has('commondir') || (has('objects') && has('refs')))
+}
+
+/** 프로젝트 안에 git 저장소처럼 꾸민 보통 폴더에 있는지. git은 그 폴더의 config에 적힌 명령을 돌린다 (git은 링크를 따라간 실제 위치에서 위로 찾는다) */
+const isInFakeRepo = (folder: string, rules: PlaceRules): boolean => [folder, realPathOf(folder)].some((path) => path !== null && isUnderFakeRepo(path, rules))
+
+function isUnderFakeRepo(folder: string, { isPlace }: PlaceRules): boolean {
+  for (let at = folder; isPlace(at); at = dirname(at)) {
+    if (looksLikeRepo(at)) return true
+    if (at === dirname(at)) return false
+  }
+  return false
+}
+
+/** git이 도는 폴더: -C 로 적은 곳이나 지금 폴더 */
+function gitFolder(rest: readonly ZshWord[], folder: string): string {
+  const at = rest.findIndex(({ text }) => text === '-C')
+  return at < 0 ? folder : resolve(folder, rest[at + 1]?.text ?? '.')
+}
+
 /** 낱말 하나가 그 폴더에서 안전한지. mustMatch: 별표에 맞는 것이 꼭 있어야 하는지 */
 function isWordSafe({ text, isGlob }: ZshWord, folder: string, mustMatch: boolean, { isPlace, isInside }: PlaceRules): boolean {
   if (/^(?:[12]?>)?\/dev\/null$/.test(text)) return true
   if (isGlob && !text.startsWith('-')) {
-    const matches = expand(text, folder)
+    const matches = expandGlob(text, folder)
     return matches !== null && (matches.length > 0 || !mustMatch) && matches.every((path) => !path.startsWith('-') && isPlace(resolve(folder, path)))
   }
   const path = resolve(folder, text.startsWith('-') ? text.slice(text.indexOf('=') + 1) : text)
@@ -99,6 +122,7 @@ export function areMacPlacesPlain(command: string, starts: readonly string[], ru
       if (head.text === 'mkdir') made = [...made, ...folders.flatMap((folder) => rest.map(({ text }) => resolve(folder, text)))]
       // 찾을 곳으로 적은 별표가 사라지면(nullglob) 폴더 전체를 찾는다
       const mustMatch = SEARCH_TOOL.test(head.text)
+      if (/^(?:git|gh)$/.test(head.text) && folders.some((folder) => isInFakeRepo(gitFolder(rest, folder), rules))) return false
       return folders.every((folder) => rest.every((word) => isWordSafe(word, folder, mustMatch, rules)))
     }
     // | 안에서는 옮겨졌는지 알 수 없다
@@ -108,7 +132,8 @@ export function areMacPlacesPlain(command: string, starts: readonly string[], ru
     const moved = moves.filter(isThere)
     // 어디에도 없는 폴더면 cdpath 설정에 따라 다른 곳으로 갈 수 있다
     if (moved.length === 0 || !moved.every(({ to }) => (hasEntry(to) ? rules.isPlace(to) : rules.isInside(to)))) return false
-    const stayed = isConditional ? moves : moves.filter((move) => !isThere(move))
+    // mkdir가 실패했을 수도 있으니, 지금 있는 폴더로 옮길 때만 옮겨졌다고 믿는다
+    const stayed = isConditional ? moves : moves.filter(({ to }) => !isFolder(to))
     folders = [...new Set([...moved.map(({ to }) => to), ...stayed.map(({ from }) => from)])]
     return true
   }

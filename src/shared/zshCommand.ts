@@ -65,12 +65,16 @@ const PLAIN_FLAGS = /^-[a-zABCEFHI0-9]*$/
 /**
  * zsh에서만 위험한 모양인지.
  * - 줄 끝의 \r: zsh는 낱말의 글자로 읽는다. (a.js 가 아니라 이름이 "a.js\r"인 파일)
+ * - ls의 -L과 -H: 링크 너머의 폴더를 보여 준다
+ * - git의 -c: 설정을 바꾼다 (규칙은 -C 폴더로 읽는다)
  * - 대문자가 든 명령 이름: 디스크가 대소문자를 가리지 않아 CD는 폴더를 옮기지 않는 다른 프로그램(/usr/bin/cd)이 된다
  */
 export function isRiskyInZsh(command: string): boolean {
   if (command.includes('\r')) return true
   return zshCommands(command).some(({ words: [head, ...rest] }) => {
     if (/[A-Z]/.test(head.text)) return true
+    if (head.text === 'ls' && rest.some(({ text }) => /^-[a-zA-Z0-9]*[LH]/.test(text))) return true
+    if (head.text === 'git' && rest.some(({ text }) => text === '-c')) return true
     return SEARCH_TOOL.test(head.text) && rest.some(({ text }) => /^-[a-z0-9]*[A-Z]/.test(text) && !PLAIN_FLAGS.test(head.text === 'rg' ? text : text.replaceAll('L', '')))
   })
 }

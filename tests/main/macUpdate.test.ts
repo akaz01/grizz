@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
@@ -12,6 +12,14 @@ describe('스스로 업데이트할 수 있는지', () => {
     expect(canSelfUpdate(true, dir)).toBe(false)
     writeFileSync(join(dir, 'app-update.yml'), 'provider: github')
     expect(canSelfUpdate(true, dir)).toBe(true)
+  })
+
+  test('설치하지 않고 켠 앱(dmg, 맥이 옮긴 임시 자리)은 바꿀 수 없으니 확인하지 않는다', () => {
+    const moved = join(dir, 'AppTranslocation', 'x')
+    mkdirSync(moved, { recursive: true })
+    writeFileSync(join(moved, 'app-update.yml'), 'provider: github')
+    expect(canSelfUpdate(true, moved)).toBe(false)
+    expect(canSelfUpdate(true, '/Volumes/Grizz/Grizz.app/Contents/Resources')).toBe(false)
   })
 
   test('Windows 설치판은 늘 확인한다', () => {

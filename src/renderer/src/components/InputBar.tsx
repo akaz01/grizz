@@ -45,7 +45,7 @@ function placeholderOf(target: InputTarget | undefined, isDisabled: boolean): st
 /** 마우스를 올리면 보이는 쓰는 법 */
 function fieldHint(target: InputTarget | undefined, talkKey: string): string {
   const place = [target?.project, target?.name].filter(Boolean).join(' › ')
-  return t('{0}\nEnter 보내기 · Shift+Enter 줄바꿈 · {1} 누른 채로 말하기', place, talkKey)
+  return t('{0}\nEnter 보내기 · Shift+Enter 줄바꿈 · {1} 누른 채로 말하기', place, IS_MAC && talkKey === 'F2' ? 'fn+F2' : talkKey)
 }
 
 /** Windows 마이크 설정을 열고 안내를 닫는다. */

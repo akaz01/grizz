@@ -8,7 +8,7 @@ import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } fr
 import { spawnChatChild } from './chatChild'
 import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild } from './claudeChat'
 import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
-import type { ScriptGuard } from '../orchestration/scriptGuard'
+import type { ScriptConcern, ScriptGuard } from '../orchestration/scriptGuard'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
 import { t } from '../../shared/i18n'
 
@@ -48,7 +48,7 @@ export interface ChatHubDeps {
   spawnChild?(file: string, args: string[], options: { cwd: string; env: Record<string, string> }): ChatChild
   loadTranscript?(sessionId: string): ChatEvent[]
   /** 자동 수락에서, 대화를 시작한 뒤 바뀐 스크립트를 실행하는지 본다 (없으면 보지 않는다) */
-  scripts?: Pick<ScriptGuard, 'check' | 'follow' | 'allow' | 'foldersOf'>
+  scripts?: Pick<ScriptGuard, 'check' | 'checkSearch' | 'follow' | 'allow' | 'foldersOf'>
   /** 지휘자가 하던 답을 마쳤거나 꺼졌다 */
   onSettled?(tabId: string): void
   /** 사용자가 멈췄거나 오류로 끝났다(true) · 사용자가 다시 말했다(false) */
@@ -147,15 +147,16 @@ export class ChatHub {
     const folders = IS_MAC && runId ? scripts?.foldersOf(runId, projectPath) : undefined
     const isAccepted = acceptsTool(mode, toolName, input, projectPath, folders)
     const shell = shellCommandOf(toolName, input)
+    const settle = (concern: ScriptConcern | null): AcceptVerdict =>
+      concern && runId ? { isAccepted: false, concern: { reason: concern.reason, allowForChat: () => void scripts?.allow(runId, concern.keys) } } : { isAccepted: true }
+    if (scripts && runId && isAccepted && mode === 'auto' && toolName === 'Grep') return scripts.checkSearch(runId, input, projectPath).then(settle)
     if (!scripts || !runId || !shell) return { isAccepted }
     const question = { ...shell, projectPath }
     if (!isAccepted || mode === 'all') {
-      void scripts.follow(runId, question)
+      scripts.follow(runId, question).catch(() => {})
       return { isAccepted }
     }
-    return scripts.check(runId, question).then((concern) =>
-      concern ? { isAccepted: false, concern: { reason: concern.reason, allowForChat: () => void scripts.allow(runId, concern.keys) } } : { isAccepted: true }
-    )
+    return scripts.check(runId, question).then(settle)
   }
 
   private entryOf(tabId: string, model: ChatModel): Entry {
@@ -170,7 +171,7 @@ export class ChatHub {
   private launch(tabId: string, entry: Entry, tab: TerminalTab, cwd: string): ChatResult {
     const claude = this.deps.findClaude()
     if (!claude) {
-      const message = t('Claude Code를 찾지 못했어요. 설치했는지 확인하거나, 위쪽의 [터미널로 보기]를 써 주세요.')
+      const message = t('Claude Code를 찾지 못했어요. claude.com/claude-code 에서 설치한 뒤 [다시 켜기]를 눌러 주세요.')
       this.record(tabId, { type: 'status', status: 'error', message })
       return { ok: false, error: message }
     }

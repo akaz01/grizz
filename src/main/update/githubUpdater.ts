@@ -1,7 +1,9 @@
 // 새 버전을 찾아 받고 설치하는 실제 도구 (electron-updater). 받을 곳은 electron-builder.yml의 publish가 정한다.
 // 켤 때 메모리를 쓰지 않도록 처음 확인할 때만 불러온다.
 import { existsSync } from 'node:fs'
+import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'
+import { IS_MAC } from '../../shared/platform'
 import { stallGuard } from './stallGuard'
 import type { Updater } from './updateManager'
 
@@ -60,6 +62,15 @@ export function createGithubUpdater(): Updater {
     },
     isDownloaded: () => installer !== null && existsSync(installer),
     // 창 없이 설치하고, 끝나면 다시 켠다
-    install: () => loaded?.quitAndInstall(true, true)
+    install: () => {
+      // 맥은 이때부터 새 버전을 풀고 서명을 확인한다. 실패하면 꺼진 채 남지 않게 지금 버전을 다시 켠다.
+      if (IS_MAC) {
+        loaded?.once('error', () => {
+          app.relaunch()
+          app.exit(0)
+        })
+      }
+      loaded?.quitAndInstall(true, true)
+    }
   }
 }

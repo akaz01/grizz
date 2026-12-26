@@ -1,7 +1,7 @@
 // 탭 안의 `mterm` 명령이 접속하는 통로(Windows named pipe, 맥은 Unix 소켓). 요청 한 줄을 받고 응답 한 줄을 돌려준 뒤 닫는다.
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, utimes } from 'node:fs/promises'
 import { createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -99,6 +99,20 @@ export function createControlAnswerer(tokens: ControlTokens, context: () => Cont
   }
 }
 
+/** 맥은 임시 폴더에서 며칠 동안 쓰지 않은 것을 지운다. 앱을 오래 켜 두어도 통로가 남게 이만큼마다 쓴 것으로 표시한다. */
+const SOCKET_REFRESH_MS = 6 * 60 * 60_000
+
+function keepSocket(pipePath: string): () => void {
+  if (!IS_MAC) return () => {}
+  const refresh = (): void => {
+    const now = new Date()
+    for (const path of [dirname(pipePath), pipePath]) utimes(path, now, now).catch(() => {})
+  }
+  const timer = setInterval(refresh, SOCKET_REFRESH_MS)
+  timer.unref()
+  return () => clearInterval(timer)
+}
+
 /** 맥: 닫은 소켓의 임시 폴더를 지운다. (우리가 만든 모양의 경로만) */
 async function removeSocketDir(pipePath: string): Promise<void> {
   if (IS_MAC && isControlPipe(pipePath)) await rm(dirname(pipePath), { recursive: true, force: true }).catch(() => {})
@@ -157,11 +171,13 @@ export function startControlServer(options: { pipePath: string; answer: ControlA
       server.off('error', fail)
       // 열린 뒤에 생기는 오류로 앱 전체가 멈추지 않게 받아 둔다. (통로만 못 쓰게 될 뿐)
       server.on('error', () => {})
+      const stopKeeping = keepSocket(options.pipePath)
       resolve({
         pipePath: options.pipePath,
         // 답을 기다리는 연결까지 끊는다. (그대로 두면 앱을 끌 때 답이 올 때까지 몇 분을 붙잡힌다)
         close: () =>
           new Promise<void>((done) => {
+            stopKeeping()
             server.close(() => void removeSocketDir(options.pipePath).then(done))
             for (const socket of sockets) socket.destroy()
           })

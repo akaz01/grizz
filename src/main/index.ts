@@ -37,6 +37,7 @@ import { codexHomeDir } from './orchestration/codexModels'
 import { registerNotifyIpc } from './notifyIpc'
 import { useUserPath } from './macPath'
 import { chatChildrenEnded } from './chat/chatChild'
+import { keepRunningOnClose } from './macWindow'
 import { quitAfterCleanup } from './quitCleanup'
 import { WINDOW_COLORS, type Theme } from '../shared/theme'
 import { MODEL_BYTES, ModelDownloader } from './speech/modelDownload'
@@ -50,7 +51,7 @@ import { isAgentInstalled } from './orchestration/agentInstalled'
 import { broadcastWorkspace, registerWorkspaceIpc } from './workspace/workspaceIpc'
 import { carryOverUserData, isInUse, legacyUserDataDir, storeUserDataDir, type CarryOver } from './userDataFolder'
 import { createGithubUpdater } from './update/githubUpdater'
-import { canSelfUpdate } from './update/macUpdate'
+import { canSelfUpdate, MAC_INSTALL_LIMIT_MS } from './update/macUpdate'
 import { broadcastUpdate, registerUpdateIpc } from './update/updateIpc'
 import { UpdateManager, type Updater } from './update/updateManager'
 import { WorkspaceStore } from './workspace/workspaceStore'
@@ -161,6 +162,7 @@ function createWindow(theme: Theme): BrowserWindow {
   })
 
   win.once('ready-to-show', () => win.show())
+  if (IS_MAC) keepRunningOnClose(app, win)
 
   // 새 창 열기는 막고, 웹 주소는 기본 브라우저로 연다.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -299,6 +301,7 @@ if (!app.requestSingleInstanceLock()) {
     const [win] = BrowserWindow.getAllWindows()
     if (win) {
       if (win.isMinimized()) win.restore()
+      win.show()
       win.focus()
     }
   })
@@ -552,6 +555,8 @@ if (!app.requestSingleInstanceLock()) {
       () => [store.flush(), orchestrator.flush(), orchestrator.stopExecs(), settings.flush(), manager.killAll(), chatChildrenEnded(), controlServer?.close() ?? Promise.resolve()],
       () => {
         if (!updates.finishQuit()) app.quit()
+        else if (IS_MAC) return MAC_INSTALL_LIMIT_MS
+        return undefined
       }
     )
     // Windows 로그오프·종료 때는 before-quit이 오지 않으므로 저장만이라도 바로 한다.

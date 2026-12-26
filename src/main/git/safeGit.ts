@@ -25,6 +25,10 @@ export interface GitRunOptions {
   maxBuffer: number
   /** 이 신호가 오면 git을 바로 끈다 (기다리기만 멈추고 git은 뒤에서 계속 도는 일이 없게) */
   signal?: AbortSignal
+  /** 적은 경로가 git의 무늬(*.ts, :!파일)일 수 있는지. 보통은 글자 그대로의 이름으로 읽는다 */
+  hasPathPatterns?: boolean
+  /** 1로 끝나면 "맞는 것이 없다"는 뜻인 명령(grep, check-ignore)인지: 실패가 아니라 빈 글로 돌려준다 */
+  isOneEmpty?: boolean
 }
 
 export interface RawResult {
@@ -130,6 +134,7 @@ export async function runSafeGit(cwd: string, args: string[], options: GitRunOpt
   if (keys.some((key) => PARTIAL_CLONE_KEY.test(key)) && !(await hasLazyFetchGuard(cwd))) return null
 
   const command = args[0] === 'status' ? ['status', '--ignore-submodules=dirty', ...args.slice(1)] : args
-  const result = await runGitRaw(cwd, ['--no-optional-locks', '--literal-pathspecs', ...BASE_GIT_ARGS, ...neutral, ...command], options)
+  const result = await runGitRaw(cwd, ['--no-optional-locks', ...(options.hasPathPatterns ? [] : ['--literal-pathspecs']), ...BASE_GIT_ARGS, ...neutral, ...command], options)
+  if (options.isOneEmpty && result.code === 1) return ''
   return result.code === 0 ? result.stdout.toString('utf8') : null
 }

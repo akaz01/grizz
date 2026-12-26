@@ -59,6 +59,16 @@ describe('quitAfterCleanup', () => {
     expect(app.exit).toHaveBeenCalledWith(0)
   })
 
+  it('마무리가 더 기다려 달라고 하면 그만큼 기다린 뒤에만 강제로 끈다 (맥의 업데이트)', async () => {
+    const { app, pressQuit } = fakeApp()
+    quitAfterCleanup(app, [], () => [], () => FORCE_EXIT_AFTER_MS * 6)
+    pressQuit()
+    await vi.advanceTimersByTimeAsync(FORCE_EXIT_AFTER_MS * 6 - 1)
+    expect(app.exit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(app.exit).toHaveBeenCalledWith(0)
+  })
+
   it('정리 하나가 실패해도 나머지를 기다린 뒤 끈다', async () => {
     const { app, pressQuit } = fakeApp()
     quitAfterCleanup(app, [], () => [Promise.reject(new Error('x')), new Promise<void>((resolve) => setTimeout(resolve, 500))])

@@ -2,7 +2,7 @@
 // 일꾼이 스스로 묻는 것은 여기로 오지 않는다. (일꾼 탭의 AI가 그 탭에서 직접 묻는다)
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { GUARDED_EDIT_NAME, GUARDED_NAME, isPlainCommand, npxToolsOf, type AutoAcceptMode } from '../../shared/autoAccept'
+import { GUARDED_NAME, isGuardedEdit, isPlainCommand, npxToolsOf, type AutoAcceptMode } from '../../shared/autoAccept'
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
 import { foldName, hostPath, nameForm, nearestRealPath, realPathOf } from '../hostPath'
@@ -71,7 +71,7 @@ export function isPlainProjectFile(projectPath: string, file: unknown, isReading
   // Windows는 이름 끝의 점과 빈칸을 무시하고, 콜론 뒤는 같은 파일의 다른 흐름이다.
   const parts = relative.split(/[\\/]/).map((part) => (IS_MAC ? foldName(part) : part).replace(/:.*$/, '').replace(/[. ]+$/, ''))
   if (relative.split(/[\\/]/)[0] === '..' || parts.some((part) => GUARDED_NAME.test(part))) return false
-  if (!isReading && (parts.some((part) => GUARDED_EDIT_NAME.test(part)) || relative.split('/').some(isTrickyName))) return false
+  if (!isReading && (isGuardedEdit(parts) || relative.split('/').some(isTrickyName))) return false
   return parts[0].toLowerCase() !== APP_FOLDER || parts[1]?.toLowerCase() === APP_RUNS
 }
 
@@ -111,10 +111,16 @@ export function acceptsCommand(command: unknown, projectPath: string, shell: She
   return npxToolsOf(command as string)?.every((name) => homes.every((tools) => toolFiles(name).every((file) => existsSync(join(tools, file))))) ?? false
 }
 
+/**
+ * AI 도구가 적힌 글자와 다른 파일을 열 수 있는 경로인지: ~ 는 홈 폴더로 펼치고, 앞뒤 빈칸은 떼고 연다. (Claude Code에서 확인)
+ * 우리는 글자 그대로 프로젝트 안의 파일로 읽으므로, 이런 경로는 묻는다.
+ */
+const isRewrittenPath = (path: unknown): boolean => typeof path === 'string' && (path.startsWith('~') || path !== path.trim() || /\p{Cc}/u.test(path))
+
 /** 그 도구의 칸만 있고 경로가 프로젝트의 보통 파일인지 */
 function acceptsFileTool(tool: FileTool, fields: Record<string, unknown>, projectPath: string, isReading: boolean): boolean {
   if (!Object.keys(fields).every((key) => key === tool.path || tool.others.includes(key))) return false
-  return isPlainProjectFile(projectPath, fields[tool.path], isReading)
+  return !isRewrittenPath(fields[tool.path]) && isPlainProjectFile(projectPath, fields[tool.path], isReading)
 }
 
 /** 셸 도구의 요청이면 그 명령과 셸 (아니면 null) */

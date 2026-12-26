@@ -218,15 +218,16 @@ export function npxToolsOf(command: string): string[] | null {
   return tools.length > 0 && new RegExp(MOVES_BODY, 'i').test(command) ? null : tools
 }
 
-/** 고치면 다른 프로그램이 저절로 돌거나 AI의 허락 설정이 바뀌는 곳, 비밀이 든 곳: 자동 수락에서도 늘 묻는다 */
-export const GUARDED_NAME = new RegExp(
-  String.raw`^(?:\.git|\.claude|\.codex|\.gemini|[._]agents?|\.ssh|\.aws|\.husky|\.githooks|\.vscode|\.cursor|\.mcp\.json|\.npmrc|\.yarnrc.*|\.pnpmfile\.cjs|\.netrc|${SECRET_NAME_BODY})$`,
-  'i'
-)
+/** 고치면 다른 프로그램이 저절로 돌거나 AI의 허락 설정이 바뀌는 곳 */
+const SETTINGS_NAME_BODY = String.raw`\.git|\.claude|\.codex|\.gemini|[._]agents?|\.ssh|\.aws|\.husky|\.githooks|\.vscode|\.cursor|\.mcp\.json|\.npmrc|\.yarnrc.*|\.pnpmfile\.cjs|\.netrc`
+export const SETTINGS_NAME = new RegExp(`^(?:${SETTINGS_NAME_BODY})$`, 'i')
+/** 위의 곳과 비밀이 든 곳: 자동 수락에서도 늘 묻는다 */
+export const GUARDED_NAME = new RegExp(`^(?:${SETTINGS_NAME_BODY}|${SECRET_NAME_BODY})$`, 'i')
 
 /**
  * 고치면 AI의 지시나 저절로 도는 명령이 바뀌는 파일: 읽기는 되지만 고칠 때는 자동 수락에서도 묻는다.
- * HEAD: 보통 폴더를 git 저장소로 보이게 만들어, git status만 해도 설정에 적힌 명령이 돌게 할 수 있다
+ * HEAD(파일 이름일 때만. Head라는 폴더는 흔하다): 보통 폴더를 git 저장소로 보이게 만들어, git status만 해도 설정에 적힌 명령이 돌게 할 수 있다
  */
-export const GUARDED_EDIT_NAME =
-  /^((claude|agents|gemini)(\..+)?\.md|\.cursorrules|\.windsurfrules|lefthook\.ya?ml|\.pre-commit-config\.yaml|node_modules|head)$/i
+const GUARDED_EDIT_NAME =
+  /^((claude|agents|gemini)(\..+)?\.md|\.cursorrules|\.windsurfrules|lefthook\.ya?ml|\.pre-commit-config\.yaml|node_modules)$/i
+export const isGuardedEdit = (parts: readonly string[]): boolean => parts.some((part) => GUARDED_EDIT_NAME.test(part)) || /^head$/i.test(parts.at(-1) ?? '')

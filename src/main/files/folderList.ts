@@ -1,4 +1,5 @@
 // 왼쪽 [파일] 목록: 폴더 하나의 내용(펼칠 때마다 그 폴더만 읽는다)과, 마지막 커밋 뒤로 바뀐 파일.
+import { IS_MAC } from '../../shared/platform'
 import { readdir } from 'node:fs/promises'
 import type { ChangedFiles, FolderEntry, FolderList, Result } from '../../shared/ipc'
 import { hasUnsafeChar } from '../../shared/unsafeText'
@@ -23,8 +24,9 @@ export async function listFolder(root: string, raw: unknown): Promise<Result<Fol
   const located = path ? await locateInside(root, path) : ({ kind: 'found', path: root } as const)
   if (located.kind === 'missing') return { ok: false, error: t('폴더를 찾을 수 없어요: {0}', path) }
   if (located.kind === 'outside') return { ok: false, error: t('프로젝트 폴더 밖은 볼 수 없어요.') }
-  const found = await readdir(located.path, { withFileTypes: true }).catch(() => null)
-  if (!found) return { ok: false, error: t('폴더를 읽지 못했어요.') }
+  const found = await readdir(located.path, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => error)
+  // 맥이 폴더 허락을 막으면 EPERM이다
+  if (found instanceof Error) return { ok: false, error: IS_MAC && found.code === 'EPERM' ? t('맥이 이 폴더를 막았어요. 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 Grizz를 켜 주세요.') : t('폴더를 읽지 못했어요.') }
   const entries = found
     .filter((entry) => (entry.isDirectory() ? !HIDDEN_FOLDERS.has(entry.name) : entry.isFile()) && !hasUnsafeChar(entry.name))
     .map((entry): FolderEntry => ({ name: entry.name, isFolder: entry.isDirectory() }))

@@ -102,6 +102,14 @@ describe('파일 고치기 (apply_patch)', () => {
     expect(decide(applyPatch(patch('*** Update File: a.ts', '*** Move to: ../a.ts')))).toBe('deny')
   })
 
+  it('다른 AI의 설정·지시문과 저절로 도는 파일은 막는다 (Codex의 보안 상자 밖에서 돌 수 있다)', () => {
+    const names = ['.claude/settings.json', '.claude/settings.local.json', '.mcp.json', '.husky/pre-commit', '.vscode/tasks.json', '.npmrc', 'CLAUDE.md', 'docs/AGENTS.md', '.agents/skills/x/SKILL.md', 'node_modules/.bin/tsc', 'sub/HEAD', 'sub/head']
+    for (const name of names) expect(decide(applyPatch(patch(`*** Add File: ${name}`))), name).toBe('deny')
+    expect(decide(applyPatch(patch('*** Update File: a.md', '*** Move to: CLAUDE.md')))).toBe('deny')
+    // 이름에 비밀 낱말이 들었을 뿐인 보통 파일은 그대로 고친다
+    for (const name of ['src/design-tokens.json', 'src/header.ts', 'src/components/Head/Head.tsx', 'package.json']) expect(decide(applyPatch(patch(`*** Update File: ${name}`))), name).toBe('none')
+  })
+
   it('공백이 아주 긴 줄이 있어도 곧바로 판정한다', () => {
     const startedAt = performance.now()
     expect(decide(applyPatch(patch('*** Add File: a.md') + `\n+${' '.repeat(900_000)}x`))).toBe('none')

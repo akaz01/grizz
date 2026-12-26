@@ -175,7 +175,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
         <fieldset className="settings__group">
           <legend>{t('알림')}</legend>
-          <label className="settings__check">
+          <label className="settings__check" title={IS_MAC ? t('알림이 안 뜨면 시스템 설정 › 알림에서 Grizz를 켜 주세요') : undefined}>
             <input
               type="checkbox"
               checked={settings.notifyWhenDone}
