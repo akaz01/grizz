@@ -7,7 +7,7 @@ import type { ControlGrant } from '../control/controlTokens'
 import { acceptsTool, isPlainProjectFile, shellCommandOf } from './acceptRules'
 import type { ApprovalOutcome, ApprovalRequest } from './approvalQueue'
 import { hostPath } from '../hostPath'
-import { ASK_REASON, AUTO_REASON } from './hookReasons'
+import { ASK_REASON, AUTO_REASON, OUTSIDE_REASON } from './hookReasons'
 import type { ScriptGuard } from './scriptGuard'
 import type { ApprovalPrompter } from './tabBridge'
 
@@ -61,6 +61,8 @@ export class ScriptApproval {
     const hook = parseHookInput(args.input)
     if (!tab?.runId || !project || !hook || !hostPath.isAbsolute(hook.cwd)) return { ok: false, error: 'malformed hook check' }
     const { tool, input, cwd } = hook
+    // 모두 자동 수락으로 켠 셸: 프로젝트 밖의 일만 Claude의 허락 창이 묻는다
+    if (args.mode === 'all') return acceptsTool('all', tool, input, project.path, [cwd]) ? hookAnswer('allow', AUTO_REASON) : hookAnswer('ask', OUTSIDE_REASON)
     const shell = shellCommandOf(tool, input)
     // 셸이 프로젝트 밖에 있으면 상대 경로도 밖을 가리킨다
     const isPlain = isPlainProjectFile(project.path, cwd, true) && acceptsTool('auto', tool, input, project.path, [cwd])

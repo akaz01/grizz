@@ -22,7 +22,7 @@ export function AcceptAllDialog({ before, onAccept, onClose }: AcceptAllDialogPr
     <div className="help-backdrop" role="presentation" onMouseDown={(event) => closeOnBackdrop(event, onClose)}>
       <div ref={dialogRef} tabIndex={-1} className="acceptall" role="dialog" aria-modal="true" aria-label={title}>
         <div className="help__title">{title}</div>
-        <p>{t('지우기, 올리기, 외부로 보내기도 묻지 않고 바로 해요. 언제든 같은 단추에서 다시 바꿀 수 있어요.')}</p>
+        <p>{t('프로젝트 폴더 밖의 일만 묻고, 지우기, 올리기, 외부로 보내기도 바로 해요. 언제든 같은 단추에서 다시 바꿀 수 있어요.')}</p>
         <label className="acceptall__keep">
           <input type="checkbox" checked={isKept} onChange={(event) => setKept(event.target.checked)} />
           <span>

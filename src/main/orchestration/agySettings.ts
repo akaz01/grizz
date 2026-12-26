@@ -15,6 +15,7 @@ import { CLI_NAME } from '../../shared/control'
 import { CONTROL_LINE_BODY } from '../../shared/controlCommandLine'
 import { t, type TextKey } from '../../shared/i18n'
 import { writeIfChanged } from '../control/cliInstall'
+import { OUTSIDE_LINE_BODY } from './outsideProject'
 import { AGY_CONFIG_FOLDERS } from './agyProject'
 
 export type AgyRole = 'orchestrator' | 'worker'
@@ -49,6 +50,8 @@ export const RISKY_LINE = `(?is).*${toGoPattern(`(?:${RISKY_COMMAND_BODY}|${SECR
 /** 안전하다고 아는 명령만으로 된 줄 */
 export const KNOWN_LINE = `(?i)${toGoPattern(KNOWN_COMMAND_BODY_ANY_SHELL)}`
 const ANY_COMMAND = '(?s).*'
+/** 프로젝트 밖을 건드릴 수 있는 줄 */
+export const OUTSIDE_LINE = `(?is).*(?:${OUTSIDE_LINE_BODY}).*`
 
 /** 명령·파일 쓰기 규칙이 닿지 않는 것: 사용자가 전에 허락해 둔 MCP 도구와 브라우저 */
 const OTHER_TOOLS = ['mcp(*)', 'execute_url(*)'] as const
@@ -79,7 +82,7 @@ export function agySettings(role: AgyRole, tempDirs: readonly string[], mode: Au
  * 자동 수락을 고른 지휘자의 설정. 어느 규칙에도 맞지 않는 것은 agy가 묻는다(request-review).
  * auto: 안전하다고 아는 명령만 더 허락하고, 되돌리기 어려운 말이 들었으면 다시 묻는다(ask가 allow보다 먼저다).
  *       파일 쓰기는 매번 묻기와 같다: 규칙이 폴더 단위라 비밀·설정 파일을 하나하나 뺄 수 없다.
- * all: 묻지 않는다.
+ * all: 프로젝트 밖일 수 있는 것만 묻는다. MCP 도구는 무엇을 여는지 규칙으로 볼 수 없어 묻는다.
  */
 function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: readonly string[]): string {
   const isAll = mode === 'all'
@@ -90,9 +93,9 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
     allowNonWorkspaceAccess: false,
     permissions: {
       allow: isAll
-        ? [`command(regex:${ANY_COMMAND})`, 'write_file(*)', ...OTHER_TOOLS]
+        ? [`command(regex:${ANY_COMMAND})`, 'write_file(.)', 'execute_url(*)']
         : [controlLine, `command(regex:${KNOWN_LINE})`, 'write_file(.multiterm/runs)'],
-      ask: isAll ? [] : [`command(regex:${RISKY_LINE})`, ...['.git', ...AGY_CONFIG_FOLDERS, ...tempDirs].map((path) => `write_file(${path})`), ...OTHER_TOOLS],
+      ask: isAll ? [`command(regex:${OUTSIDE_LINE})`, ...tempDirs.map((path) => `write_file(${path})`), 'mcp(*)'] : [`command(regex:${RISKY_LINE})`, ...['.git', ...AGY_CONFIG_FOLDERS, ...tempDirs].map((path) => `write_file(${path})`), ...OTHER_TOOLS],
       deny: []
     }
   }

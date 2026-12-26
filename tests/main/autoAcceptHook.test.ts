@@ -30,8 +30,8 @@ describe('hook 내용', () => {
 
   it('앱의 막대에서 답할 시간을 넉넉히 준다 (자동 수락만)', () => {
     const timeoutOf = (mode: 'ask' | 'auto' | 'all'): unknown => JSON.parse(hookSettings(POWERSHELL, 'orchestrator', mode)).hooks.PreToolUse[0].hooks[0].timeout
-    expect(timeoutOf('auto')).toBeGreaterThan(240)
-    expect([timeoutOf('ask'), timeoutOf('all')]).toEqual([undefined, undefined])
+    expect([timeoutOf('auto'), timeoutOf('all')].every((seconds) => Number(seconds) > 240)).toBe(true)
+    expect(timeoutOf('ask')).toBeUndefined()
   })
 
   it('어느 값을 골라도 Claude Code가 받는 길이 안이다 (넘으면 셸 도구가 모두 막힌다)', () => {
@@ -141,7 +141,11 @@ describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
       [auto, payload('Bash', { command: `echo ${'a'.repeat(5000)}` }), 'ask'],
       [auto, '{', 'ask'],
       [all, payload('Bash', { command: 'git push' }), 'allow'],
-      [all, payload('Write', { file_path: 'a.ts' }), 'allow']
+      [all, payload('Write', { file_path: 'a.ts' }), 'allow'],
+      [all, payload('Write', { file_path: '~/a.ts' }), 'ask'],
+      [all, payload('Bash', { command: 'cat ~/.bashrc' }), 'ask'],
+      [all, payload('PowerShell', { command: 'cat $env:USERPROFILE\\a' }), 'ask'],
+      [all, payload('Bash', { command: 'ls' }, tmpdir()), 'ask']
     ]
     const answers = await Promise.all(cases.map(([args, input]) => runHookOnce(POWERSHELL, args, input)))
     expect(cases.map(([, input], index) => [input, answers[index]])).toEqual(cases.map(([, input, answer]) => [input, answer]))
@@ -151,13 +155,14 @@ describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
 describe('agy 권한 설정', () => {
   const read = (mode: 'ask' | 'auto' | 'all') => JSON.parse(agySettings('orchestrator', ['C:\\Temp'], mode)).permissions
 
-  it('자동 수락은 되돌리기 어려운 명령과 지키는 폴더를 묻고, 모두 자동 수락은 묻지 않는다', () => {
+  it('자동 수락은 되돌리기 어려운 명령과 지키는 폴더를 묻고, 모두 자동 수락은 프로젝트 밖일 수 있는 것만 묻는다', () => {
     expect(read('auto').ask[0]).toMatch(/^command\(regex:\(\?is\)\.\*/)
     expect(read('auto').ask).toEqual(expect.arrayContaining(['write_file(.git)', 'write_file(C:\\Temp)', 'mcp(*)']))
-    expect(read('all').ask).toEqual([])
+    expect(read('all').ask).toEqual([expect.stringMatching(/^command\(regex:/), 'write_file(C:\\Temp)', 'mcp(*)'])
     // 파일 쓰기는 지시문 폴더만: 나머지는 agy가 묻는다
     expect(read('auto').allow.filter((rule: string) => rule.startsWith('write_file'))).toEqual(['write_file(.multiterm/runs)'])
-    expect(read('all').allow).toContain('write_file(*)')
+    expect(read('all').allow).toContain('write_file(.)')
+    expect(read('all').allow).not.toContain('write_file(*)')
   })
 
   it('일꾼에게는 적용하지 않고, 파일 이름은 고른 값마다 다르다', () => {

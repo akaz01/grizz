@@ -6,6 +6,7 @@ import { GUARDED_NAME, isGuardedEdit, isPlainCommand, npxToolsOf, type AutoAccep
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
 import { foldName, hostPath, nameForm, nearestRealPath, realPathOf } from '../hostPath'
+import { commandLeavesProject, isInsideProject, toolLeavesProject } from './outsideProject'
 import { areMacPlacesPlain } from './macPlaces'
 import { PLAIN_GLOB } from '../../shared/plainCommand'
 import { CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
@@ -133,10 +134,11 @@ export function shellCommandOf(toolName: string, input: unknown): { command: str
 /** 대화창 Orchestrator의 도구 요청을 묻지 않고 수락할지 (모르는 도구는 묻는다). folders: 셸이 있을 수 있는 폴더를 알면 */
 export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folders?: readonly string[]): boolean {
   if (mode === 'ask' || USER_TOOLS.includes(toolName)) return false
-  if (mode === 'all') return true
+  const shell = toolName === 'PowerShell' ? 'powershell' : BASH_TOOL_SHELL
+  if (mode === 'all') return !toolLeavesProject(toolName, input, projectPath, shell, folders)
   const fields = isRecord(input) ? input : {}
   if (CLAUDE_SHELL_TOOLS.includes(toolName)) {
-    return Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) && acceptsCommand(fields.command, projectPath, toolName === 'PowerShell' ? 'powershell' : BASH_TOOL_SHELL, folders)
+    return Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) && acceptsCommand(fields.command, projectPath, shell, folders)
   }
   if (SEARCH_TOOLS.includes(toolName)) return true
   if (Object.hasOwn(READ_TOOLS, toolName)) {
@@ -155,7 +157,8 @@ export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unkno
  */
 export function acceptsPrompt(mode: AutoAcceptMode, request: ApprovalRequest, projectPath: string): boolean {
   if (mode === 'ask') return false
-  if (mode === 'all') return true
+  if (request.kind === 'command' && !isInsideProject(projectPath, request.cwd)) return false
+  if (mode === 'all') return request.kind !== 'command' || !commandLeavesProject(request.command, request.shell, projectPath, [request.cwd])
   switch (request.kind) {
     case 'command':
       return acceptsCommand(request.command, projectPath, request.shell, IS_MAC ? [request.cwd] : undefined)

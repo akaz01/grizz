@@ -14,7 +14,7 @@ import type { AutoAcceptMode } from '../../shared/autoAccept'
 import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
 import { writeIfChanged, type CliPaths } from '../control/cliInstall'
 import { t, type TextKey } from '../../shared/i18n'
-import { ALLOW_REASON, ASK_REASON, AUTO_REASON, type HookRole } from './hookReasons'
+import { ALLOW_REASON, ASK_REASON, type HookRole } from './hookReasons'
 import { MAC_HOOK_SHELL, macClaudeHookArgs } from './macHooks'
 
 export const HOOK_SETTINGS_NAME = 'orchestrator-settings.json'
@@ -97,19 +97,18 @@ export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode
 }
 
 /**
- * 자동 수락일 때 hook에 더하는 줄. all: 모두 통과. auto: 앱에 물어 앱의 답을 그대로 낸다.
+ * 자동 수락일 때 hook에 더하는 줄: 앱에 물어 앱의 답을 그대로 낸다. (all: 앱이 프로젝트 밖인지만 본다)
  * 규칙을 hook 안에 넣지 않는다: Claude Code는 약 8천 자가 넘는 hook 명령줄을 막고 그 도구 호출도 막는다(2.1.358에서 확인). 앱만 판단하면 규칙도 한곳에만 있다.
  * (파일 고치기는 auto에서도 Claude가 묻는다: 이 hook은 셸 도구에만 건다)
  * 통로가 없거나 답이 이상하면 오류가 나고, 바깥의 catch가 ask로 되돌린다.
  */
 function autoAcceptLines(mode: AutoAcceptMode): string[] {
   if (mode === 'ask') return []
-  if (mode === 'all') return [`  $json = ${hookOutput('allow', AUTO_REASON)}`]
   return [
     '  else {',
     `    $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $env:${CONTROL_ENV_PIPE}.Substring(${PIPE_ROOT_LENGTH}), 'InOut')`,
     `    $pipe.Connect(${PIPE_CONNECT_MS})`,
-    `    $line = ConvertTo-Json -Compress @{ token = $env:${CONTROL_ENV_TOKEN}; command = '${HOOK_CHECK_COMMAND}'; args = @{ input = [Text.Encoding]::UTF8.GetString($buffer.ToArray()) } }`,
+    `    $line = ConvertTo-Json -Compress @{ token = $env:${CONTROL_ENV_TOKEN}; command = '${HOOK_CHECK_COMMAND}'; args = @{ input = [Text.Encoding]::UTF8.GetString($buffer.ToArray()); mode = '${mode}' } }`,
     '    $bytes = [Text.Encoding]::UTF8.GetBytes($line + [char]10)',
     '    $pipe.Write($bytes, 0, $bytes.Length)',
     '    $answer = (New-Object IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json',
@@ -131,7 +130,7 @@ export function hookArgs(role: HookRole = 'orchestrator', mode: AutoAcceptMode =
  * 일꾼은 mterm으로 시작하는 명령일 때만 돌린다(if): 다른 명령마다 PowerShell을 띄워 느려지지 않게.
  */
 export function hookSettings(program: string, role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask', args: readonly string[] = hookArgs(role, mode)): string {
-  const isAsking = role === 'orchestrator' && mode === 'auto'
+  const isAsking = role === 'orchestrator' && mode !== 'ask'
   const run = { type: 'command', command: program, args, ...(isAsking ? { timeout: AUTO_HOOK_TIMEOUT_SECONDS } : {}) }
   const askedTools = mode === 'all' ? ALL_MODE_TOOLS : CLAUDE_COMMAND_TOOLS
   const entry =
@@ -184,18 +183,17 @@ function decisionOf(output: string): string | null {
 const sampleInput = (command: string): string =>
   JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command } })
 
-/** 표본 두 개(mterm 명령 → allow, 되돌리기 어려운 명령 → 지휘자는 ask·일꾼은 결정 없음. 모두 자동 수락이면 둘 다 allow)로 이 컴퓨터에서 hook이 제대로 도는지 확인한다. */
+/** 표본 두 개(mterm 명령 → allow, 되돌리기 어려운 명령 → 지휘자는 ask·일꾼은 결정 없음. 자동 수락은 앱에 물어야 하므로 여기서는 ask)로 이 컴퓨터에서 hook이 제대로 도는지 확인한다. */
 export async function selfTestHook(
   powershellPath: string,
   args: readonly string[],
-  role: HookRole = 'orchestrator',
-  mode: AutoAcceptMode = 'ask'
+  role: HookRole = 'orchestrator'
 ): Promise<boolean> {
   const [allowed, asked] = await Promise.all([
     runHookOnce(powershellPath, args, sampleInput('mterm status')),
     runHookOnce(powershellPath, args, sampleInput('git push'))
   ])
-  return allowed === 'allow' && asked === (role === 'worker' ? null : mode === 'all' ? 'allow' : 'ask')
+  return allowed === 'allow' && asked === (role === 'worker' ? null : 'ask')
 }
 
 const HOOK_BROKEN: TextKey =

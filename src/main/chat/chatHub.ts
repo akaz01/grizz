@@ -144,7 +144,8 @@ export class ChatHub {
     const mode = autoAcceptOf(this.deps.store.get(), id)
     const { scripts } = this.deps
     // 맥: 앞의 명령이 옮겨 간 폴더에서도 안전해야 한다 (같은 이름이 거기서는 밖을 가리키는 링크일 수 있다)
-    const folders = IS_MAC && runId ? scripts?.foldersOf(runId, projectPath) : undefined
+    // 모두 자동 수락은 프로젝트 밖인지를 셸이 있는 폴더에서 본다
+    const folders = (IS_MAC || mode === 'all') && runId ? scripts?.foldersOf(runId, projectPath) : undefined
     const isAccepted = acceptsTool(mode, toolName, input, projectPath, folders)
     const shell = shellCommandOf(toolName, input)
     const settle = (concern: ScriptConcern | null): AcceptVerdict =>

@@ -14,7 +14,7 @@ import { useLanguage } from '../state/language'
 const MODE_TEXT: Record<AutoAcceptMode, { name: TextKey; hint: TextKey }> = {
   ask: { name: '매번 묻기', hint: '하나하나 물어봐요' },
   auto: { name: '자동 수락', hint: '시험·빌드·읽기·파일 고치기는 바로 하고, 나머지는 물어봐요. 시험과 빌드를 돌리면 AI가 고친 코드도 함께 실행돼요' },
-  all: { name: '모두 자동 수락', hint: '아무것도 묻지 않아요. 지우기·올리기도 바로 해요' }
+  all: { name: '모두 자동 수락', hint: '프로젝트 폴더 밖의 일만 물어봐요. 지우기·올리기도 바로 해요' }
 }
 
 /** 지금 도는 셸이 켜질 때의 값 (켠 뒤에 바꾼 탭만). startCount가 다르면 그 뒤에 다시 켠 것이라 지난 이야기다 */
