@@ -40,6 +40,8 @@ module.exports = {
     artifactName: 'Grizz-${version}-${arch}.${ext}',
     ...(hasCertificate ? {} : { identity: '-' }),
     hardenedRuntime: hasCertificate,
+    // 문서 보기 부품은 실행 파일이 아닌 자료 수백 개다. 하나씩 서명하지 않아도 앱 전체의 봉인에 들어간다 (하나씩 하면 몇 분이 더 걸린다)
+    signIgnore: ['/Contents/Resources/(?:pdf|rhwp)/'],
     gatekeeperAssess: false,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
