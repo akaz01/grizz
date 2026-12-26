@@ -1,4 +1,5 @@
 // 실제 앱에서 언어 바꾸기를 확인한다: 설정에서 고르면 켜 둔 창이 곧바로 바뀌고, 다시 켜도 남는다.
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -58,7 +59,7 @@ test.afterAll(async () => {
 
 test('설정 맨 위에서 English를 누르면 창이 곧바로 영어가 되고, 쓰던 글은 남는다', async () => {
   await page.getByLabel('터미널에 보낼 글').fill('npm run dev')
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(appKey('Control+,'))
   const settings = page.locator('.settings')
   await expect(settings.locator('legend').first()).toHaveText('언어 · Language')
   await expect(settings.getByRole('radio', { name: '한국어' })).toBeChecked()
@@ -75,14 +76,14 @@ test('도움말·격자·접은 목록에도 한글이 남지 않는다', async 
   await expect(page.getByRole('dialog', { name: 'Shortcut help' })).toBeVisible()
   expect(await koreanOnScreen()).toEqual([])
   await page.keyboard.press('Escape')
-  await page.keyboard.press('Control+Shift+G')
+  await page.keyboard.press(appKey('Control+Shift+G'))
   await expect(page.locator('.cell').first()).toBeVisible()
   expect(await koreanOnScreen()).toEqual([])
-  await page.keyboard.press('Control+Shift+G')
-  await page.keyboard.press('Control+Shift+B') // 목록을 접어 위쪽 탭이 나온 모습
+  await page.keyboard.press(appKey('Control+Shift+G'))
+  await page.keyboard.press(appKey('Control+Shift+B')) // 목록을 접어 위쪽 탭이 나온 모습
   await expect(page.getByRole('tab').first()).toBeVisible()
   expect(await koreanOnScreen()).toEqual([])
-  await page.keyboard.press('Control+Shift+B')
+  await page.keyboard.press(appKey('Control+Shift+B'))
 })
 
 test('영어 글이 목록과 입력칸을 넘치게 하지 않는다', async () => {
@@ -94,7 +95,7 @@ test('영어 글이 목록과 입력칸을 넘치게 하지 않는다', async ()
 })
 
 test('새로 여는 터미널 이름과 메인이 알려 주는 글도 영어다', async () => {
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(page.locator('.session__name').filter({ hasText: 'Terminal 1' })).toBeVisible()
   const bad = await page.evaluate(() =>
     (window as unknown as { multiterm: { settings: { update: (patch: unknown) => Promise<{ error?: string }> } } }).multiterm.settings.update({ language: 'fr' })
@@ -108,7 +109,7 @@ test('다시 켜도 영어로 시작하고, 한국어로 되돌릴 수 있다', 
   await launch()
   await expect(page.getByLabel('Text to send to the terminal')).toBeEnabled({ timeout: 20_000 })
   expect(await koreanOnScreen()).toEqual([])
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(appKey('Control+,'))
   await page.getByRole('radio', { name: '한국어' }).check()
   await expect(page.locator('.settings .help__title')).toHaveText('설정')
   await page.keyboard.press('Escape')
@@ -123,7 +124,7 @@ test('Orchestrator 패널: 허락 카드와 모델 고르기도 언어를 바꾸
   await field.fill('허락 시험')
   await field.press('Enter')
   await expect(page.getByText('허락이 필요해요')).toBeVisible({ timeout: 20_000 })
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(appKey('Control+,'))
   await page.getByRole('radio', { name: 'English' }).check()
   await page.keyboard.press('Escape')
   await expect(page.getByText('Needs your OK')).toBeVisible()

@@ -1,3 +1,4 @@
+import { tKeys } from '../shortcuts/macKeys'
 // 왼쪽 목록을 접었을 때 위쪽 줄에 나오는 탭들 (목록을 펴면 목록이 이 일을 대신한다)
 import { useState, type KeyboardEvent } from 'react'
 import type { ContextUse } from '../../../shared/context'
@@ -86,7 +87,7 @@ function GlobalShellTab() {
       role="tab"
       aria-selected={isActive}
       tabIndex={isActive ? 0 : -1}
-      title={IS_MAC ? t('터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`') : t('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
+      title={IS_MAC ? tKeys('터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`') : tKeys('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
       onClick={showGlobalShell}
       onKeyDown={(event) => handleTabKey(event, showGlobalShell)}
     >
@@ -149,7 +150,7 @@ function TabItem({ tab, context, isActive, onReorder }: TabItemProps) {
       role="tab"
       aria-selected={isActive}
       tabIndex={isActive ? 0 : -1}
-      title={[title, use && contextText(use), t('더블클릭: 이름 바꾸기 · 끌기: 순서 바꾸기 · Ctrl+숫자: 바로 가기')].filter(Boolean).join('\n')}
+      title={[title, use && contextText(use), tKeys('더블클릭: 이름 바꾸기 · 끌기: 순서 바꾸기 · Ctrl+숫자: 바로 가기')].filter(Boolean).join('\n')}
       // 탭의 어디를 눌러도(점·빈 곳 포함) 그 탭으로 바뀐다. 닫기 버튼은 제외.
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('.tab__close') || isEditing) return
@@ -180,7 +181,7 @@ function TabItem({ tab, context, isActive, onReorder }: TabItemProps) {
       <button
         type="button"
         className="tab__close"
-        title={t('닫기 (Ctrl+Shift+W)')}
+        title={tKeys('닫기 (Ctrl+Shift+W)')}
         aria-label={t('{0} 닫기', title)}
         onClick={() => void run({ type: 'closeTab', tabId: tab.id })}
       >

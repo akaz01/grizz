@@ -1,6 +1,7 @@
 // 터미널 하나(화면의 xterm + 메인의 셸)를 묶어 관리한다.
 // 화면 요소(host)를 한 번만 만들고 필요한 곳에 옮겨 붙이므로,
 // 탭 보기 ↔ 전체 보기를 오가도 내용이 사라지지 않는다.
+import { IS_MAC } from '../../../shared/platform'
 import { Terminal, type IMarker } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -704,8 +705,18 @@ export class TerminalSession implements WebglHolder {
     for (const canvas of canvases) canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
+  /** 맥: ⌘C만 복사로 쓰고, Ctrl+C·Ctrl+V 등은 모두 터미널 속 프로그램에 넘긴다. (⌘V는 브라우저의 붙여넣기 동작이 한다) */
+  private handleMacKey(event: KeyboardEvent): boolean {
+    const isCopy = event.type === 'keydown' && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'KeyC'
+    if (!isCopy || !this.term.hasSelection()) return true
+    event.preventDefault()
+    void navigator.clipboard.writeText(this.term.getSelection())
+    return false
+  }
+
   /** Windows Terminal처럼: 선택된 글이 있으면 Ctrl+C는 복사, Ctrl+V는 붙여넣기 */
   private handleKey(event: KeyboardEvent): boolean {
+    if (IS_MAC) return this.handleMacKey(event)
     if (event.type !== 'keydown' || !event.ctrlKey || event.altKey) return true
     const key = event.key.toLowerCase()
     if (key === 'c' && !event.shiftKey && this.term.hasSelection() && !this.search?.ownsSelection) {

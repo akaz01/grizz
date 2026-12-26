@@ -1,3 +1,4 @@
+import { tKeys } from '../shortcuts/macKeys'
 // 왼쪽 목록의 부품: 지난 시간 글자와, 접은 모습(좁은 막대).
 import type { Project } from '../../../shared/workspace'
 import { openTab } from '../state/openTab'
@@ -37,7 +38,7 @@ export function ProjectRail({ entries, onToggle, onOpenSettings }: RailProps) {
     <aside className="rail" aria-label={t('프로젝트 목록')}>
       {/* 펴기 단추는 접기 단추처럼 맨 위 제목줄 칸에 둔다. (접었다 펴도 같은 줄에서 누를 수 있게) */}
       <div className="rail__head titlebar-drag">
-        <button type="button" className="rail__btn" aria-label={t('프로젝트 목록 펴기')} title={t('프로젝트 목록 펴기 (Ctrl+Shift+B)')} onClick={onToggle}>
+        <button type="button" className="rail__btn" aria-label={t('프로젝트 목록 펴기')} title={tKeys('프로젝트 목록 펴기 (Ctrl+Shift+B)')} onClick={onToggle}>
           <PanelIcon side="left" />
         </button>
       </div>
@@ -46,7 +47,7 @@ export function ProjectRail({ entries, onToggle, onOpenSettings }: RailProps) {
           type="button"
           className="rail__ask"
           aria-label={t('허락 필요 {0}개, 누르면 그 탭으로', asks.length)}
-          title={t('허락을 기다리는 탭으로 가요 (Ctrl+.)')}
+          title={tKeys('허락을 기다리는 탭으로 가요 (Ctrl+.)')}
           onClick={() => openTab(asks[0].tab)}
         >
           ! {asks.length}
@@ -71,7 +72,7 @@ export function ProjectRail({ entries, onToggle, onOpenSettings }: RailProps) {
       <span className="rail__spacer" />
       <UpdateButton isCompact />
       <PcStatus isCompact />
-      <button type="button" className="rail__btn" aria-label={t('설정')} title={t('설정 (Ctrl+,)')} onClick={onOpenSettings}>
+      <button type="button" className="rail__btn" aria-label={t('설정')} title={tKeys('설정 (Ctrl+,)')} onClick={onOpenSettings}>
         <SettingsIcon />
       </button>
     </aside>

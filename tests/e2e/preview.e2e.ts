@@ -212,6 +212,24 @@ test('웹 페이지: 바깥 링크를 누르면 빈 화면이 되지 않고 알�
   await web.getByRole('heading').click()
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
   // page.keyboard는 메인의 before-input-event를 거치지 않으므로, 진짜 자판과 같은 길로 누른다
+  // Ctrl(맥은 ⌘)만 누른 것은 앱 화면에 알리지 않는다: 뗀 것을 알릴 길이 없어 왼쪽 목록의 번호가 켜진 채 남는다
+  const told = await app.evaluate(async ({ BrowserWindow }, isMac) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0]
+    const send = webContents.send.bind(webContents)
+    const keys: string[] = []
+    webContents.send = (channel, ...args) => {
+      const key = (args[0] as { key?: string } | undefined)?.key
+      if (key) keys.push(key)
+      send(channel, ...args)
+    }
+    webContents.sendInputEvent({ type: 'keyDown', keyCode: isMac ? 'Meta' : 'Control', modifiers: [isMac ? 'meta' : 'control'] })
+    webContents.sendInputEvent({ type: 'keyUp', keyCode: isMac ? 'Meta' : 'Control' })
+    webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F9' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    webContents.send = send
+    return keys
+  }, process.platform === 'darwin')
+  expect(told).toEqual(['F9'])
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
   await expect(page.locator('.fileview')).toHaveCount(0)
 })

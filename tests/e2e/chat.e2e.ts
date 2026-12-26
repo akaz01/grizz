@@ -1,4 +1,5 @@
 // 실제 앱에서 지휘 채팅창을 확인한다. Claude 대신 가짜 Claude(fixtures/fakeClaude.mjs)를 쓴다. (구독 사용량을 쓰지 않음)
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -98,9 +99,9 @@ test('Orchestrator 패널은 완전히 닫을 수 있고, 위쪽 줄의 단추�
 
   // 쓰던 글은 패널을 닫았다 열어도 남는다
   await chatInput().fill('쓰다 만 긴 지시')
-  await page.keyboard.press('Control+Shift+KeyO')
+  await page.keyboard.press(appKey('Control+Shift+KeyO'))
   await expect(panel()).toHaveCount(0)
-  await page.keyboard.press('Control+Shift+KeyO')
+  await page.keyboard.press(appKey('Control+Shift+KeyO'))
   await expect(panel()).toBeVisible()
   await expect(chatInput()).toHaveValue('쓰다 만 긴 지시')
   await chatInput().fill('')

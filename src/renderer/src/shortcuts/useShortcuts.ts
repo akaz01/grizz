@@ -1,5 +1,6 @@
 // 창 전체에서 키를 가장 먼저(capture) 받아, 앱 단축키면 처리하고 터미널로는 넘기지 않는다.
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { IS_MAC } from '../../../shared/platform'
 import { useChat } from '../state/chatStore'
 import { shortcutTargetTabs } from '../state/gridLayout'
 import { centerTabOf, chatTabOf } from '../state/layout'
@@ -134,7 +135,11 @@ function runAction(action: ShortcutAction, handlers: ShortcutHandlers): void {
   }
 }
 
-/** Ctrl만 잠깐 누르고 있으면 왼쪽 목록에 번호를 보여 준다. (Ctrl+C처럼 바로 다른 키를 누르면 보이지 않게 조금 기다린다) */
+/** 번호를 부르는 키: 맥은 ⌘, Windows는 Ctrl */
+const HOLD_KEY = IS_MAC ? 'Meta' : 'Control'
+const isHeld = (event: KeyboardEvent): boolean => (IS_MAC ? event.metaKey : event.ctrlKey)
+const hasOtherModifier = (event: KeyboardEvent): boolean => event.shiftKey || event.altKey || (IS_MAC ? event.ctrlKey : event.metaKey)
+/** Ctrl(맥은 ⌘)만 잠깐 누르고 있으면 왼쪽 목록에 번호를 보여 준다. (Ctrl+C처럼 바로 다른 키를 누르면 보이지 않게 조금 기다린다) */
 const CTRL_HOLD_MS = 450
 /** Ctrl을 누른 채 이어서 눌러도 번호를 그대로 두는 키: 탭 이동(숫자·Tab)과 다음 확인할 것(.) */
 const KEEPS_NUMBERS = /^(Digit[1-9]|Tab|Period)$/
@@ -148,17 +153,17 @@ export function useCtrlHold(): void {
       useUi.getState().setCtrlHeld(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.shiftKey || event.altKey || event.metaKey) return stop()
-      if (event.key === 'Control') {
+      if (hasOtherModifier(event)) return stop()
+      if (event.key === HOLD_KEY) {
         if (!event.repeat && !timer) timer = setTimeout(() => useUi.getState().setCtrlHeld(true), CTRL_HOLD_MS)
         return
       }
       // 번호가 이미 떠 있으면 Ctrl+숫자로 여러 번 옮겨 다녀도 그대로 둔다.
-      if (event.ctrlKey && KEEPS_NUMBERS.test(event.code) && useUi.getState().isCtrlHeld) return
+      if (isHeld(event) && KEEPS_NUMBERS.test(event.code) && useUi.getState().isCtrlHeld) return
       stop()
     }
     const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.key === 'Control' || !event.ctrlKey) stop()
+      if (event.key === HOLD_KEY || !isHeld(event)) stop()
     }
     // Ctrl+휠(글자 크기)·Ctrl+클릭에서는 번호를 띄우지 않는다.
     const events: [keyof WindowEventMap, EventListener][] = [

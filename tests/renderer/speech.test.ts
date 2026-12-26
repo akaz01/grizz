@@ -25,8 +25,8 @@ describe('녹음 소리를 16비트로 바꾸기', () => {
 })
 
 describe('마이크 오류 안내', () => {
-  test('Windows에서 마이크를 막았으면 켜는 곳을 알려 준다', () => {
-    expect(micErrorText(new DOMException('denied', 'NotAllowedError'))).toContain('개인 정보 및 보안')
+  test('마이크를 막았으면 켜는 곳을 알려 준다', () => {
+    expect(micErrorText(new DOMException('denied', 'NotAllowedError'))).toContain(process.platform === 'darwin' ? '개인정보 보호 및 보안 › 마이크' : '개인 정보 및 보안')
   })
 
   test('Windows 설정이 막은 경우만 "설정 열기" 대상으로 본다', () => {

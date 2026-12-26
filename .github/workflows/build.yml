@@ -33,6 +33,22 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  # 맥 코드도 함께 검사한다. (맥용 배포 파일은 아직 만들지 않는다: docs/release.md)
+  check-mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   installer:
     needs: check
     if: github.event_name != 'pull_request'

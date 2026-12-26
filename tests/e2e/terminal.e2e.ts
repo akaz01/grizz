@@ -3,7 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { byHost, FIRST_SHELL, IS_WINDOWS } from './host'
+import { byHost, FIRST_SHELL, IS_WINDOWS, appKey } from './host'
 
 interface TestHooks {
   __multitermTest: {
@@ -82,7 +82,7 @@ test('맨 앞의 PowerShell 탭은 누를 때 시작되고 System32에서 열리
   await expectFirstShellReady()
   expect(await isGlobalShellRunning()).toBe(true)
 
-  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.press(appKey('Control+Backquote'))
   await expect(view).toHaveCount(0)
   expect(await isGlobalShellRunning()).toBe(true) // 화면만 바뀌고 셸은 계속 돈다
 })
@@ -103,7 +103,7 @@ test('PowerShell 탭의 "다시 열기"를 누르면 새 PowerShell로 바뀐다
   expect(await isGlobalShellRunning()).toBe(true)
 
   // 안 보고 있을 때는 "다시 열기"가 없다. (잘못 눌러 돌던 작업이 꺼지지 않게)
-  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.press(appKey('Control+Backquote'))
   await expect(page.getByRole('region', { name: FIRST_SHELL })).toHaveCount(0)
   await expect(page.getByRole('button', { name: `${FIRST_SHELL} 다시 열기` })).toHaveCount(0)
 })
@@ -165,15 +165,15 @@ test('탭을 하나 더 열고 오가도 이전 탭의 셸은 계속 돈다', as
 test('터미널에 초점이 있어도 단축키로 탭을 오가고, 탭의 점을 눌러도 바뀐다', async () => {
   await page.locator('.terminal-area').click()
   const selected = (title: string) => expect(tab(title)).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Control+Digit2')
+  await page.keyboard.press(appKey('Control+Digit2'))
   await selected('터미널 2')
-  await page.keyboard.press('Control+Digit1')
+  await page.keyboard.press(appKey('Control+Digit1'))
   await selected('터미널 1')
-  await page.keyboard.press('Control+Tab')
+  await page.keyboard.press(appKey('Control+Tab'))
   await selected('터미널 2')
-  await page.keyboard.press('Control+Shift+Tab')
+  await page.keyboard.press(appKey('Control+Shift+Tab'))
   await selected('터미널 1')
-  await page.keyboard.press('Control+Digit9')
+  await page.keyboard.press(appKey('Control+Digit9'))
   await selected('터미널 2')
   await tab('터미널 1').locator('.tab__dot').click()
   await selected('터미널 1')
@@ -209,20 +209,20 @@ test('탭을 닫으면 그 탭의 셸도 끝난다', async () => {
 })
 
 test('Ctrl+Shift+1로 새 터미널을 열고 Ctrl+Shift+W로 닫는다', async () => {
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
   await expect.poll(countShells, { timeout: 10_000 }).toBe(2)
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await expect(tab('터미널 2')).toHaveCount(0)
   await expect.poll(countShells, { timeout: 5_000 }).toBe(1)
 })
 
 test('격자 보기: 시작 안 한 탭은 자동으로 켜지 않고, 칸을 고르면 입력창이 그 칸으로 보낸다', async () => {
   const cells = page.locator('.cell')
-  await page.keyboard.press('Control+Shift+KeyG')
+  await page.keyboard.press(appKey('Control+Shift+KeyG'))
   await expect(cells).toHaveCount(1)
 
-  await page.keyboard.press('Control+Shift+Digit1') // 격자에서 새 터미널
+  await page.keyboard.press(appKey('Control+Shift+Digit1')) // 격자에서 새 터미널
   await expect(cells).toHaveCount(2)
   const startButton = page.getByRole('button', { name: '▶ 시작' })
   await expect(startButton).toBeVisible()
@@ -241,7 +241,7 @@ test('격자 보기: 시작 안 한 탭은 자동으로 켜지 않고, 칸을 �
   expect(upper!.width).toBe(lower!.width)
 
   // 3개면 새 터미널이 위쪽을 좌우로 나누고, 아래(두 번째 터미널)는 줄 전체 너비 그대로
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(cells).toHaveCount(3)
   const grid = await page.locator('.grid').boundingBox()
   const top = await cells.nth(0).boundingBox()
@@ -272,7 +272,7 @@ test('터미널이 끝나면 나오는 "다시 시작" 버튼을 실제로 누�
 })
 
 test('Claude·Codex처럼 터미널 이름을 정하면 탭 이름이 따라 바뀌고, 직접 바꾼 이름은 그대로 둔다', async () => {
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
   // 진짜 Claude Code가 보내는 것과 같은 신호(OSC 0)를 보낸다. 끝나면 화면에 표시 글자가 찍힌다.
   const setTitle = async (title: string, sum: number): Promise<void> => {
@@ -306,7 +306,7 @@ test('Claude·Codex처럼 터미널 이름을 정하면 탭 이름이 따라 바
   await expect(tab('다른 일')).toHaveCount(0)
   await expect(tab('내 탭')).toHaveCount(1)
 
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await expect.poll(countShells, { timeout: 5_000 }).toBe(1)
 })
 
@@ -314,7 +314,7 @@ test('설정: 기본 터미널을 명령 프롬프트로 바꾸면 새 탭이 cm
   test.skip(!IS_WINDOWS, '맥의 셸은 zsh 하나다')
   const dialog = page.getByRole('dialog', { name: '설정' })
   const chooseShell = async (label: string): Promise<void> => {
-    await page.keyboard.press('Control+Comma')
+    await page.keyboard.press(appKey('Control+Comma'))
     await expect(dialog).toBeVisible()
     await dialog.getByLabel(label).check()
     await page.keyboard.press('Escape')
@@ -322,24 +322,24 @@ test('설정: 기본 터미널을 명령 프롬프트로 바꾸면 새 탭이 cm
   }
 
   await chooseShell('명령 프롬프트 (cmd)')
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
   await runInTerminal('echo %OS%') // cmd에서만 Windows_NT로 바뀐다
   await expect.poll(screenText, { timeout: 15_000 }).toContain('Windows_NT')
   // cmd에서도 mterm 명령이 된다 (mterm.cmd). 파이프로 받으면 ASCII JSON 한 줄
   await runInTerminal('mterm ping | findstr grizz')
   await expect.poll(screenText, { timeout: 15_000 }).toContain('"app":"grizz"')
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await expect.poll(countShells, { timeout: 5_000 }).toBe(1)
 
   // Git Bash가 깔린 컴퓨터면 Git Bash에서도 mterm 명령이 된다 (mterm 셸 스크립트)
   if (existsSync('C:\\Program Files\\Git\\bin\\bash.exe')) {
     await chooseShell('Git Bash')
-    await page.keyboard.press('Control+Shift+Digit1')
+    await page.keyboard.press(appKey('Control+Shift+Digit1'))
     await runInTerminal(`echo "bash-$((6*7))"; mterm ping | grep -o '"app":"[a-z]*"'`)
     await expect.poll(screenText, { timeout: 20_000 }).toContain('bash-42')
     await expect.poll(screenText, { timeout: 15_000 }).toContain('"app":"grizz"')
-    await page.keyboard.press('Control+Shift+KeyW')
+    await page.keyboard.press(appKey('Control+Shift+KeyW'))
     await expect.poll(countShells, { timeout: 5_000 }).toBe(1)
   }
 
@@ -347,28 +347,28 @@ test('설정: 기본 터미널을 명령 프롬프트로 바꾸면 새 탭이 cm
 })
 
 test('안 보는 탭에서 오래 걸린 명령이 끝나면 확인 표시가 붙고, 그 탭을 보면 사라진다', async () => {
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
   // 9초 동안 계속 출력하는 명령 (일반 터미널은 8초 넘게 걸린 명령만 알림)
   await runInTerminal(byHost('1..10 | % { echo "진행-$_"; Start-Sleep -Milliseconds 900 }', 'for i in {1..10}; do echo "진행-$i"; sleep 0.9; done'))
   await expect(tab('터미널 2').locator('.tab__dot--busy')).toBeVisible({ timeout: 10_000 })
-  await page.keyboard.press('Control+Digit1') // 다른 탭을 보는 사이에 끝나게 한다
+  await page.keyboard.press(appKey('Control+Digit1')) // 다른 탭을 보는 사이에 끝나게 한다
   const badge = tab('터미널 2').getByLabel('안 보는 사이 작업이 끝났어요')
   await expect(badge).toBeVisible({ timeout: 20_000 })
   // 접은 목록은 프로젝트 첫 글자의 배지로, 펴면 그 터미널 줄에 글자로 알려 준다
   const list = page.getByRole('complementary', { name: '프로젝트 목록' })
   await expect(list.getByRole('button', { name: /작업이 끝났어요/ })).toBeVisible()
-  await page.keyboard.press('Control+Shift+KeyB')
+  await page.keyboard.press(appKey('Control+Shift+KeyB'))
   await expect(list.locator('.session').filter({ hasText: '터미널 2' })).toContainText('끝남')
-  await page.keyboard.press('Control+Shift+KeyB')
+  await page.keyboard.press(appKey('Control+Shift+KeyB'))
   // Ctrl+. : 나를 기다리는 탭으로 간다
-  await page.keyboard.press('Control+Period')
+  await page.keyboard.press(appKey('Control+Period'))
   await expect(badge).toHaveCount(0)
-  await page.keyboard.press('Control+Digit1')
+  await page.keyboard.press(appKey('Control+Digit1'))
 
-  await page.keyboard.press('Control+Digit2')
+  await page.keyboard.press(appKey('Control+Digit2'))
   await expect(badge).toHaveCount(0)
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await expect.poll(countShells, { timeout: 5_000 }).toBe(1)
 })
 
@@ -403,7 +403,7 @@ test('AI가 오래 일하고 끝나면 "끝난 일" 카드가 쉬운 말로 뜨�
 
 /** 설정 창에서 전문가형 스위치를 켜거나 끈다. */
 async function setExpertMode(isOn: boolean): Promise<void> {
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   const settings = page.getByRole('dialog', { name: '설정' })
   const box = settings.getByRole('checkbox', { name: /전문가형/ })
   if ((await box.isChecked()) !== isOn) await box.click()
@@ -445,7 +445,7 @@ test('자주 쓰는 부탁: 쓴 글을 저장해 두고, 고르면 보내지 않
   await expect(list).toHaveCount(0)
   await opener.click()
   await expect(list).toBeVisible()
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   const settings = page.getByRole('dialog', { name: '설정' })
   await expect(settings).toBeFocused()
   await expect(list).toHaveCount(0)
@@ -460,13 +460,13 @@ test('전문가형: 파일 찾기(Ctrl+Shift+P)로 @경로를 넣고, 바뀐 줄
   const field = page.getByLabel('터미널에 보낼 글')
 
   // 기본형에서는 단축키를 눌러도 열리지 않는다.
-  await page.keyboard.press('Control+Shift+KeyP')
+  await page.keyboard.press(appKey('Control+Shift+KeyP'))
   await page.waitForTimeout(300)
   await expect(finder).toHaveCount(0)
 
   await setExpertMode(true)
   await field.fill('')
-  await page.keyboard.press('Control+Shift+KeyP')
+  await page.keyboard.press(appKey('Control+Shift+KeyP'))
   await page.getByLabel('파일 이름으로 찾기').fill('hello-gri')
   await expect(finder.getByRole('option', { name: /hello-grizz\.txt/ })).toBeVisible()
   await page.keyboard.press('Alt+Enter')
@@ -474,7 +474,7 @@ test('전문가형: 파일 찾기(Ctrl+Shift+P)로 @경로를 넣고, 바뀐 줄
   await expect(field).toHaveValue('@hello-grizz.txt ')
   await field.fill('')
 
-  await page.keyboard.press('Control+Shift+KeyP')
+  await page.keyboard.press(appKey('Control+Shift+KeyP'))
   await page.getByLabel('파일 이름으로 찾기').fill('hello-gri')
   await expect(finder.getByRole('option', { name: /hello-grizz\.txt/ })).toBeVisible()
   await page.keyboard.press('Enter')
@@ -482,7 +482,7 @@ test('전문가형: 파일 찾기(Ctrl+Shift+P)로 @경로를 넣고, 바뀐 줄
   await expect(viewer).toContainText('안녕 Grizz')
   // 덮인 뒤의 터미널은 단축키로 닫히지 않는다
   const tabCount = await page.getByRole('tab').count()
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await page.waitForTimeout(300)
   await expect(page.getByRole('tab')).toHaveCount(tabCount)
   await expect(viewer).toBeVisible()
@@ -495,7 +495,7 @@ test('전문가형: 파일 찾기(Ctrl+Shift+P)로 @경로를 넣고, 바뀐 줄
 test('쓰던 글은 탭마다 따로 남고, 붙여넣은 그림은 파일로 저장돼 @경로로 들어간다', async () => {
   const field = page.getByLabel('터미널에 보낼 글')
   await field.fill('첫 탭에 쓰던 글')
-  await page.keyboard.press('Control+Shift+Digit1')
+  await page.keyboard.press(appKey('Control+Shift+Digit1'))
   await expect(tab('터미널 2')).toBeVisible()
   await expect(field).toHaveValue('')
   await expect(field).toBeEnabled({ timeout: 20_000 })
@@ -550,7 +550,7 @@ test('Ctrl+Shift+F로 터미널에서 글자를 찾고, 찾은 글이 골라져 
   const host = page.locator('.terminal-host')
   const before = await host.boundingBox()
 
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   const bar = page.getByRole('search', { name: '터미널에서 찾기' })
   const query = page.getByLabel('찾을 글')
   await expect(query).toBeFocused()
@@ -594,7 +594,7 @@ test('Ctrl+Shift+F로 터미널에서 글자를 찾고, 찾은 글이 골라져 
   await page.mouse.up()
   await expect.poll(screenText, { timeout: 15_000 }).toContain('늦은출력')
   await page.waitForTimeout(600) // 찾기 부품은 출력이 멎고 0.2초 뒤에 다시 찾는다
-  await page.keyboard.press('Control+C')
+  await page.keyboard.press(byHost('Control+C', 'Meta+KeyC'))
   await expect.poll(copied).toBeTruthy()
   expect(await copied()).not.toBe('찾기줄 7')
 
@@ -608,47 +608,47 @@ test('Ctrl+Shift+F로 터미널에서 글자를 찾고, 찾은 글이 골라져 
   await expect(query).toBeFocused()
 
   // Esc로 닫으면 터미널로 돌아가고, 다른 터미널에 갔다 와도 다시 뜨지 않는다.
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   await expect(query).toBeFocused()
   await query.press('Escape')
   await expect(bar).toHaveCount(0)
   await expect(host.locator('.xterm-helper-textarea')).toBeFocused()
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   await expect(bar).toBeVisible()
-  await page.keyboard.press('Control+`')
+  await page.keyboard.press(appKey('Control+`'))
   await expect(bar).toHaveCount(0)
-  await page.keyboard.press('Control+`')
+  await page.keyboard.press(appKey('Control+`'))
   await expect(tab('터미널 1')).toHaveAttribute('aria-selected', 'true')
   await expect(bar).toHaveCount(0)
 })
 
 test('격자에서는 고른 칸에서 찾고, 보기를 바꾸거나 탭을 닫으면 찾기도 닫힌다', async () => {
   const bar = page.getByRole('search', { name: '터미널에서 찾기' })
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   await expect(bar).toBeVisible()
-  await page.keyboard.press('Control+Shift+G')
+  await page.keyboard.press(appKey('Control+Shift+G'))
   await expect(page.locator('.cell--active')).toBeVisible()
   await expect(bar).toHaveCount(0)
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   await expect(page.locator('.cell--active').getByRole('search')).toBeVisible()
-  await page.keyboard.press('Control+Shift+G')
+  await page.keyboard.press(appKey('Control+Shift+G'))
   await expect(bar).toHaveCount(0)
 
   // 설정 창 뒤에서는 열리지 않는다.
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(appKey('Control+,'))
   await expect(page.getByRole('dialog', { name: '설정' })).toBeVisible()
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   await expect(bar).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: '설정' })).toHaveCount(0)
 
   // 찾기를 연 채 탭을 닫아도 남지 않는다.
   const count = await page.getByRole('tab').count()
-  await page.keyboard.press('Control+Shift+1')
+  await page.keyboard.press(appKey('Control+Shift+1'))
   await expect(page.getByRole('tab')).toHaveCount(count + 1)
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(appKey('Control+Shift+F'))
   await expect(bar).toBeVisible()
-  await page.keyboard.press('Control+Shift+W')
+  await page.keyboard.press(appKey('Control+Shift+W'))
   await expect(page.getByRole('tab')).toHaveCount(count)
   await expect(bar).toHaveCount(0)
 })
@@ -656,7 +656,7 @@ test('격자에서는 고른 칸에서 찾고, 보기를 바꾸거나 탭을 닫
 test('터미널에 초점이 있어도 설정 창은 Esc로 닫히고, 닫으면 터미널로 돌아간다', async () => {
   const typing = page.locator('.terminal-host .xterm-helper-textarea')
   await typing.focus()
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   const dialog = page.getByRole('dialog', { name: '설정' })
   await expect(dialog).toBeFocused()
   await page.keyboard.press('Escape')
@@ -664,14 +664,14 @@ test('터미널에 초점이 있어도 설정 창은 Esc로 닫히고, 닫으면
   await expect(typing).toBeFocused()
 
   // 바깥을 눌러 닫아도 터미널로 돌아간다.
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   await expect(dialog).toBeFocused()
   await page.locator('.help-backdrop').click({ position: { x: 5, y: 5 } })
   await expect(dialog).toHaveCount(0)
   await expect(typing).toBeFocused()
 
   // 그 사이 초점이 터미널로 옮겨 가도(탭 이동 등) Esc는 설정 창이 받는다. 도움말이 위에 있으면 도움말부터 닫힌다.
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   await page.keyboard.press('F1')
   const help = page.getByRole('dialog', { name: '단축키 도움말' })
   await expect(help).toBeFocused()
@@ -688,7 +688,7 @@ test('터미널에 초점이 있어도 설정 창은 Esc로 닫히고, 닫으면
   // 도움말을 연 채 설정을 열면 도움말은 닫힌다.
   await page.keyboard.press('F1')
   await expect(help).toBeFocused()
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   await expect(dialog).toBeFocused()
   await expect(help).toHaveCount(0)
   await page.keyboard.press('Escape')

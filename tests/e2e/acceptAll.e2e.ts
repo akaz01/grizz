@@ -1,4 +1,5 @@
 // 실제 앱에서 "모두 자동 수락": 처음 한 번 안내, 켜져 있다는 작은 표시, 앱을 다시 켰을 때 이전 방식으로 돌아가는지
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -82,7 +83,7 @@ test('처음 켤 때만 안내하고, 취소하면 켜지지 않는다', async (
 })
 
 test('켜져 있는 동안 대화창을 닫아도 작은 표시가 보이고, 두 번째부터는 안내 없이 켜진다', async () => {
-  await page.keyboard.press('Control+Shift+KeyO')
+  await page.keyboard.press(appKey('Control+Shift+KeyO'))
   await expect(panel()).toHaveCount(0)
   const mark = page.getByRole('img', { name: '모두 자동 수락이 켜져 있어요' })
   await expect(mark).toBeVisible()

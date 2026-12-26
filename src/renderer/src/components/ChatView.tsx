@@ -1,3 +1,4 @@
+import { tKeys } from '../shortcuts/macKeys'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ChatDecision, ChatStatus } from '../../../shared/chat'
 import type { RunTaskSummary } from '../../../shared/ipc'
@@ -220,7 +221,7 @@ export function OrchestratorPanel({ tab }: { tab: TerminalTab }) {
           type="button"
           className="icon-btn"
           aria-label={t('Orchestrator 패널 닫기')}
-          title={t('Orchestrator 패널 닫기: 위쪽 줄 오른쪽 끝 단추로 다시 열어요 (Ctrl+Shift+O)')}
+          title={tKeys('Orchestrator 패널 닫기: 위쪽 줄 오른쪽 끝 단추로 다시 열어요 (Ctrl+Shift+O)')}
           onClick={() => {
             setOrchPanelOpen(false)
             // 누른 단추가 사라지므로, 키보드 위치를 위쪽 줄의 열기 단추로 옮긴다.

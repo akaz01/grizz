@@ -8,6 +8,8 @@ const root = path.join(__dirname, '..')
 const SVG_FILE = path.join(root, 'build', 'icon.svg')
 const MASTER_SIZE = 1024
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
+/** 맥 아이콘: 그림을 이 비율로 줄여 가장자리에 여백을 둔다 (Apple의 틀은 1024 가운데 824, 우리 그림은 960) */
+const MAC_SCALE = 824 / 960
 const BRAND_SIZES = [16, 32, 64, 256]
 
 /** PNG 여러 장을 Windows 아이콘(.ico) 하나로 묶는다. (PNG를 그대로 담는 형식) */
@@ -31,7 +33,7 @@ function packIco(images) {
   return Buffer.concat([header, ...entries, ...images.map(({ png }) => png)])
 }
 
-async function renderMaster() {
+async function renderMaster(scale = 1) {
   const svg = fs.readFileSync(SVG_FILE).toString('base64')
   const win = new BrowserWindow({
     show: false,
@@ -43,7 +45,7 @@ async function renderMaster() {
     webPreferences: { offscreen: true }
   })
   const html = `<html><body style="margin:0;background:transparent;overflow:hidden">
-    <img id="icon" src="data:image/svg+xml;base64,${svg}" width="${MASTER_SIZE}" height="${MASTER_SIZE}" style="display:block">
+    <img id="icon" src="data:image/svg+xml;base64,${svg}" width="${MASTER_SIZE}" height="${MASTER_SIZE}" style="display:block;transform:scale(${scale})">
   </body></html>`
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   // 그림을 다 읽고 화면에 두 번 그릴 때까지 기다린다. (바로 찍으면 빈 화면이 찍힌다)
@@ -68,6 +70,10 @@ app.disableHardwareAcceleration()
 app.commandLine.appendSwitch('force-device-scale-factor', '1')
 app.whenReady().then(async () => {
   try {
+    if (process.platform === 'darwin') {
+      fs.writeFileSync(path.join(root, 'build', 'icon-mac.png'), (await renderMaster(MAC_SCALE)).toPNG())
+      return app.exit(0) // 다른 파일은 Windows에서 만든 것을 그대로 둔다
+    }
     const master = await renderMaster()
     const pngOf = (size) => master.resize({ width: size, height: size, quality: 'best' }).toPNG()
     fs.writeFileSync(path.join(root, 'build', 'icon.png'), master.toPNG())

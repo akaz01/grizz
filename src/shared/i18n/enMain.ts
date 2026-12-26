@@ -150,5 +150,20 @@ export const EN_MAIN = {
   '대화를 시작한 뒤 새로 생긴 스크립트예요: {0}': 'This script was created after the chat started: {0}',
   '아직 없는 스크립트예요: {0}': 'This script doesn’t exist yet: {0}',
   '대화를 시작한 뒤 package.json의 실행 내용이 바뀌었어요: {0} → {1}': 'This package.json script changed after the chat started: {0} → {1}',
-  '(그 밖에 {0}개 더)': '(and {0} more)'
+  '(그 밖에 {0}개 더)': '(and {0} more)',
+  '{0}에 관하여': 'About {0}',
+  '{0} 가리기': 'Hide {0}',
+  '다른 앱 가리기': 'Hide Others',
+  '모두 보기': 'Show All',
+  '{0} 끄기': 'Quit {0}',
+  '편집': 'Edit',
+  '되돌리기': 'Undo',
+  '다시 하기': 'Redo',
+  '잘라내기': 'Cut',
+  '복사': 'Copy',
+  '붙여넣기': 'Paste',
+  '모두 고르기': 'Select All',
+  '창': 'Window',
+  '창 내리기': 'Minimize',
+  '전체 화면': 'Full Screen'
 } as const

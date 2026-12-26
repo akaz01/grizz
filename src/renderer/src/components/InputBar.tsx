@@ -1,3 +1,4 @@
+import { IS_MAC } from '../../../shared/platform'
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useDrafts } from '../state/draftStore'
 import { mentionOf } from '../state/fileViewModel'
@@ -199,7 +200,7 @@ export function InputBar({ tabId, isDisabled, pasteTarget, onSubmit, accessory, 
         <div className="input-bar__speech input-bar__offer" role="group" aria-label={t('마이크 사용 안내')}>
           <span role="status">{speechStatus}</span>
           <button type="button" className="input-bar__offer-primary" onClick={openMicSettings}>
-            {t('Windows 마이크 설정 열기')}
+            {IS_MAC ? t('마이크 설정 열기') : t('Windows 마이크 설정 열기')}
           </button>
         </div>
       )}

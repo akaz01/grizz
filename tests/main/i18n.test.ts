@@ -132,7 +132,7 @@ function koreanTexts(file: string): Found[] {
     const record = node as unknown as Record<string, unknown>
     if (/^TS.*Type$/.test(node.type)) return
     let inside = isWrapped
-    if (node.type === 'CallExpression') inside = node.callee.type === 'Identifier' && ['t', 'boldText'].includes(node.callee.name)
+    if (node.type === 'CallExpression') inside = node.callee.type === 'Identifier' && ['t', 'tKeys', 'boldText'].includes(node.callee.name)
     if (node.type === 'VariableDeclarator' && /\bTextKey\b/.test(source.slice(node.id.start, node.id.end))) inside = true
     if (node.type === 'VariableDeclarator' && /_INFO$|_STATE$/.test(source.slice(node.id.start, node.id.end).split(':')[0])) inside = true
     const text =

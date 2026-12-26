@@ -1,3 +1,4 @@
+import { keysOf, tKeys } from '../shortcuts/macKeys'
 import type { TerminalTab } from '../../../shared/workspace'
 import { useChat } from '../state/chatStore'
 import { gridTabs, pageCount } from '../state/gridLayout'
@@ -89,7 +90,7 @@ function NewTerminalButton({ projectId }: { projectId: string }) {
       type="button"
       className="icon-btn"
       aria-label={t('새 터미널')}
-      title={t('새 터미널 (Ctrl+Shift+1)')}
+      title={tKeys('새 터미널 (Ctrl+Shift+1)')}
       onClick={() => void run({ type: 'createTab', projectId, kind: 'shell' })}
     >
       <PlusIcon />
@@ -115,7 +116,7 @@ function OrchestratorButton({ projectId, chatTabId }: { projectId: string; chatT
       type="button"
       className={`orchopen${asks > 0 ? ' orchopen--ask' : ''}`}
       aria-label={asks > 0 ? t('{0} (허락 {1})', hint, asks) : hint}
-      title={`${hint} (Ctrl+Shift+O)${isAcceptingAll ? `\n${t('모두 자동 수락이 켜져 있어요')}` : ''}`}
+      title={`${hint} (${keysOf('Ctrl+Shift+O')})${isAcceptingAll ? `\n${t('모두 자동 수락이 켜져 있어요')}` : ''}`}
       onClick={() => showOrchestrator(projectId)}
     >
       <span>Orchestrator</span>
@@ -145,7 +146,7 @@ function ViewControls() {
         className={`icon-btn viewctl__grid${isGrid ? ' icon-btn--on' : ''}`}
         aria-label={t('격자 보기')}
         aria-pressed={isGrid}
-        title={t('격자 보기: 여러 터미널을 한 화면에 (Ctrl+Shift+G)')}
+        title={tKeys('격자 보기: 여러 터미널을 한 화면에 (Ctrl+Shift+G)')}
         onClick={toggleGrid}
       >
         <GridIcon />

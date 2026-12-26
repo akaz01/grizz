@@ -508,5 +508,13 @@ export const EN_UI = {
   '터미널로 볼 때는 Orchestrator를 껐다 켜면 바뀌어요.': 'In the terminal view, restart Orchestrator to apply this.',
   'Workers가 묻는 것은 그대로예요.': 'Workers still ask as before.',
   '자동으로 수락': 'Auto-accepted',
-  '✓ 자동으로 수락 · {0}': '✓ Auto-accepted · {0}'
+  '✓ 자동으로 수락 · {0}': '✓ Auto-accepted · {0}',
+  '⌘C 복사 · ⌘V 붙여넣기 · ⌘Q 앱 끄기 · ⌃C 등 그 밖의 키는 모두 터미널로 전달돼요': '⌘C copies · ⌘V pastes · ⌘Q quits · All other keys, such as ⌃C, go to the terminal',
+  '마이크를 쓸 수 없어요. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Grizz를 켜 주세요.': 'Can’t use the microphone. In System Settings › Privacy & Security › Microphone, turn on Grizz.',
+  '마이크 설정 열기': 'Open mic settings',
+  '맥 기본 마이크': 'Mac default mic',
+  '고른 마이크가 없으면 맥 기본 마이크로 받아써요.': 'If the chosen mic is missing, the Mac default mic is used.',
+  '다른 창을 보는 동안 작업이 끝나거나 허락이 필요하면 알림 띄우기': 'Notify me when work finishes or needs my OK while I’m in another window',
+  '{0}를 누른 채로 말하고 손을 떼면 받아쓴 글이 입력칸에 들어가요. 맥북에서는 fn을 함께 눌러요.': 'Hold {0} while you talk, then let go. Your words go into the input box. On a MacBook, hold fn too.',
+  '말로 입력: 손을 떼면 받아써서 입력칸에 넣어요 (맥북에서는 fn을 함께)': 'Dictate: let go to put your words in the input box (on a MacBook, hold fn too)'
 } as const

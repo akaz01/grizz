@@ -1,5 +1,6 @@
 // 앱의 시작점: 창을 만들고 터미널 요청 처리기를 등록한다.
-import { app, BrowserWindow, dialog, Menu, net, powerMonitor, session, shell, type TitleBarOverlayOptions } from 'electron'
+import { showMacMenu } from './macMenu'
+import { app, BrowserWindow, dialog, Menu, net, powerMonitor, session, shell, systemPreferences, type TitleBarOverlayOptions } from 'electron'
 import { existsSync } from 'node:fs'
 import { availableParallelism, homedir } from 'node:os'
 import { join } from 'node:path'
@@ -49,6 +50,7 @@ import { isAgentInstalled } from './orchestration/agentInstalled'
 import { broadcastWorkspace, registerWorkspaceIpc } from './workspace/workspaceIpc'
 import { carryOverUserData, isInUse, legacyUserDataDir, storeUserDataDir, type CarryOver } from './userDataFolder'
 import { createGithubUpdater } from './update/githubUpdater'
+import { canSelfUpdate } from './update/macUpdate'
 import { broadcastUpdate, registerUpdateIpc } from './update/updateIpc'
 import { UpdateManager, type Updater } from './update/updateManager'
 import { WorkspaceStore } from './workspace/workspaceStore'
@@ -180,8 +182,10 @@ function createWindow(theme: Theme): BrowserWindow {
   // 파일 보기 안의 웹 페이지에 초점이 있으면 키가 앱 화면으로 가지 않는다. Esc와 앱 단축키가 될 수 있는 키만 화면에도 알린다.
   win.webContents.on('before-input-event', (_event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !win.webContents.focusedFrame?.parent) return
-    if (input.key !== 'Escape' && !input.control && !/^F\d+$/.test(input.key)) return
-    const key: PreviewKey = { key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt }
+    // ⌘·Ctrl만 누른 것은 알리지 않는다: 뗀 것은 알릴 길이 없어 왼쪽 목록의 번호가 켜진 채 남는다
+    if (input.key === 'Meta' || input.key === 'Control') return
+    if (input.key !== 'Escape' && !input.control && !input.meta && !/^F\d+$/.test(input.key)) return
+    const key: PreviewKey = { key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, metaKey: input.meta }
     win.webContents.send(IPC.previewKey, key)
   })
 
@@ -204,6 +208,7 @@ function createWindow(theme: Theme): BrowserWindow {
   return win
 }
 
+const CAN_SELF_UPDATE = app.isPackaged && !IS_STORE && canSelfUpdate(IS_MAC, process.resourcesPath)
 /** 켠 뒤 이만큼 지나서 새 버전을 처음 확인한다 (켜지는 동안 방해하지 않게) */
 const FIRST_UPDATE_CHECK_MS = 10_000
 
@@ -216,12 +221,12 @@ function createUpdateManager(): UpdateManager {
     : null
   const updates = new UpdateManager({
     version: app.getVersion(),
-    updater: IS_STORE ? null : app.isPackaged ? createGithubUpdater() : testUpdater,
+    updater: CAN_SELF_UPDATE ? createGithubUpdater() : app.isPackaged || IS_STORE ? null : testUpdater,
     onChange: broadcastUpdate,
     quit: () => app.quit()
   })
   registerUpdateIpc(updates)
-  if (app.isPackaged && !IS_STORE) {
+  if (CAN_SELF_UPDATE) {
     setTimeout(() => {
       updates.checkIfDue()
       app.on('browser-window-focus', () => updates.checkIfDue())
@@ -246,7 +251,10 @@ function restrictPermissions(): void {
     // 음성 받아쓰기(F2): 앱 화면 본체가 마이크 소리만 달라고 할 때만 허락한다. (카메라는 늘 거절)
     if (permission === 'media') {
       const types = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
-      callback(details.isMainFrame && types.length > 0 && types.every((type) => type === 'audio'))
+      const isAllowed = details.isMainFrame && types.length > 0 && types.every((type) => type === 'audio')
+      if (!isAllowed || !IS_MAC || IS_E2E) return callback(isAllowed)
+      // 맥은 앱마다 사용자의 허락이 있어야 한다: 처음 한 번 맥이 묻는다
+      void systemPreferences.askForMediaAccess('microphone').then(callback, () => callback(false))
       return
     }
     callback(ALLOWED_PERMISSIONS.has(permission))
@@ -300,8 +308,8 @@ if (!app.requestSingleInstanceLock()) {
   if (!IS_STORE) app.setAppUserModelId('com.grizz.app')
 
   void app.whenReady().then(async () => {
-    // 설치판에서는 새로 고침·개발자 도구 단축키가 들어 있는 기본 메뉴를 없앤다.
-    if (app.isPackaged) Menu.setApplicationMenu(null)
+    // 설치판에서는 새로 고침·개발자 도구 단축키가 들어 있는 기본 메뉴를 없앤다. (맥은 언어를 정한 뒤 맥용 메뉴를 만든다)
+    if (app.isPackaged && !IS_MAC) Menu.setApplicationMenu(null)
     restrictPermissions()
     blockNetworkFolders()
     // 저장 파일을 읽다 생긴 안내도 알맞은 언어로 나오게, 언어를 정하는 설정부터 연다. (그 전에는 컴퓨터의 언어)
@@ -309,6 +317,7 @@ if (!app.requestSingleInstanceLock()) {
     setLanguage(systemLanguage)
     const settings = await SettingsStore.open(join(app.getPath('userData'), 'settings.json'), undefined, systemLanguage)
     setLanguage(settings.get().language)
+    showMacMenu()
     const store = await WorkspaceStore.open(join(app.getPath('userData'), 'workspace.json'))
     void useUserPath()
     const shellEnv = createSystemShellEnvironment()
@@ -481,7 +490,10 @@ if (!app.requestSingleInstanceLock()) {
     registerWorkspaceIpc({ store, killTab, orchestrator })
     // 언어가 바뀌면 메인이 만들어 보낸 지휘 상황의 글도 새 언어로 다시 보낸다.
     registerSettingsIpc(settings, shellEnv, {
-      onLanguageChange: () => publishRuns(orchestrator.runSummaries()),
+      onLanguageChange: () => {
+        publishRuns(orchestrator.runSummaries())
+        showMacMenu()
+      },
       onThemeChange: applyWindowTheme
     })
     if (IS_E2E) {

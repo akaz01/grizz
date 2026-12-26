@@ -118,6 +118,7 @@ export interface PreviewKey {
   ctrlKey: boolean
   shiftKey: boolean
   altKey: boolean
+  metaKey: boolean
 }
 
 /** 지켜보던 프로젝트에서 바뀐 파일들. paths가 null이면 많이 바뀌어 하나하나 알 수 없다 */

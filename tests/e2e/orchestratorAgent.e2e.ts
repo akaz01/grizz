@@ -1,6 +1,7 @@
 // 설정의 지휘하는 AI: Codex로 바꾸면 안내 한 줄이 보이고, "+ 지휘"가 Codex 지휘자 탭(터미널)으로 열린다.
 // Codex 지휘자의 셸 명령 hook 실행 파일과, 막힌 명령을 청하는 mterm exec(확인 막대 → 창 없이 실행 → 결과)도 확인한다.
 // 지휘자 탭은 실제 AI 대신 빈 PowerShell로 띄운다. (MULTITERM_E2E_FAKE_AGENTS, 구독 사용량을 쓰지 않음)
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
@@ -53,7 +54,7 @@ test('앱이 켜지면 Claude 지휘자용 명령 확인 hook 설정을 만든�
 
 test('작업하는 AI를 자동으로 두면 접힌 한 줄이 생기고, 펼쳐서 일마다 맡는 AI를 바꾸면 저장된다', async () => {
   const dialog = page.getByRole('dialog', { name: '설정' })
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   const worker = dialog.getByRole('combobox', { name: '작업하는 AI' })
   await expect(worker.locator('option')).toHaveText(['자동', 'Claude', 'Codex', 'Gemini (agy)'])
   const jobs = dialog.getByText('일마다 맡는 AI', { exact: true })
@@ -77,7 +78,7 @@ test('작업하는 AI를 자동으로 두면 접힌 한 줄이 생기고, 펼쳐
 test('지휘하는 AI를 Codex로 바꾸면 안내 한 줄이 보이고, Orchestrator가 Codex 탭으로 열린다', async () => {
   const dialog = page.getByRole('dialog', { name: '설정' })
   const hint = dialog.getByText('Codex Orchestrator는 파일 읽기 같은 몇 가지 명령만 그냥 하고, 나머지는 Grizz 막대에서 확인받아요.')
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   await expect(dialog).toBeVisible()
   const choice = dialog.getByRole('combobox', { name: '지휘하는 AI (Orchestrator)' })
   // 고르기 칸은 이름과 같은 줄에 있다 (자리를 더 차지하지 않게)

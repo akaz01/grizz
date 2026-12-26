@@ -3,7 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FIRST_SHELL } from './host'
+import { FIRST_SHELL, appKey } from './host'
 
 const root = mkdtempSync(join(tmpdir(), 'multiterm-e2e-layout-'))
 const [userDataDir, shopDir, blogDir] = ['data', 'shop', 'blog'].map((name) => join(root, name))
@@ -124,18 +124,18 @@ test('늘 있는 PowerShell은 목록 아래에 있고, 보고 있을 때만 다
   await list().getByRole('button', { name: FIRST_SHELL, exact: true }).last().click()
   await expect(topBar().locator('.tabbar__title')).toHaveText(FIRST_SHELL)
   await expect(reopen).toHaveCount(1)
-  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.press(appKey('Control+Backquote'))
   await expect(reopen).toHaveCount(0)
 })
 
 test('PowerShell을 보거나 설정 창이 덮고 있으면 Ctrl+Shift+W가 뒤에 숨은 터미널을 닫지 않는다', async () => {
   const before = await rowNames()
   await list().getByRole('button', { name: FIRST_SHELL, exact: true }).last().click()
-  await page.keyboard.press('Control+Shift+KeyW')
-  await page.keyboard.press('Control+Backquote')
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
+  await page.keyboard.press(appKey('Control+Backquote'))
+  await page.keyboard.press(appKey('Control+Comma'))
   await expect(page.getByRole('dialog', { name: '설정' })).toBeVisible()
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: '설정' })).toHaveCount(0)
   await page.waitForTimeout(300)

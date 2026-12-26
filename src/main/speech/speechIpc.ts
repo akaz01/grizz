@@ -1,4 +1,5 @@
 // 화면의 받아쓰기 요청(F2를 누르고 말한 녹음)을 받아 엔진에 넘긴다.
+import { IS_MAC } from '../../shared/platform'
 import { BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC, type Result } from '../../shared/ipc'
@@ -28,8 +29,9 @@ export function broadcastModelProgress(progress: SpeechModelProgress | null): vo
 }
 
 const notAllowed = (): Result<never> => ({ ok: false, error: t('허용되지 않은 요청이에요.') })
-/** Windows 설정 › 개인 정보 및 보안 › 마이크 (이 주소 하나만 연다: 화면이 다른 주소를 고를 수 없다) */
-const MIC_SETTINGS_URL = 'ms-settings:privacy-microphone'
+/** Windows 설정 › 개인 정보 및 보안 › 마이크, 맥은 시스템 설정 › 개인정보 보호 및 보안 › 마이크 (이 주소 하나만 연다: 화면이 다른 주소를 고를 수 없다) */
+const MIC_SETTINGS_URL = IS_MAC ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone' : 'ms-settings:privacy-microphone'
+const ENGINE_FILE = IS_MAC ? 'whisper-server' : 'whisper-server.exe'
 
 /** 화면이 보낸 녹음이 맞는 모양(16비트, 비어 있지 않고 최대 길이 이하)인지 확인한다. */
 export function toSamples(audio: unknown): Int16Array | null {
@@ -55,7 +57,7 @@ export function speechPaths(options: SpeechPathOptions): { exePath: string; mode
     ? join(options.resourcesPath, 'whisper')
     : join(options.mainDir, '..', '..', 'vendor', 'whisper')
   return {
-    exePath: join(engineDir, 'whisper-server.exe'),
+    exePath: join(engineDir, ENGINE_FILE),
     modelPath: options.modelOverride ?? join(options.userDataDir, 'speech', SPEECH_MODEL_FILE)
   }
 }

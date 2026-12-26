@@ -1,5 +1,6 @@
-// 내 컴퓨터에서 도는 받아쓰기 엔진(whisper.cpp의 whisper-server.exe)을 켜고, 녹음을 보내 글로 받는다.
+// 내 컴퓨터에서 도는 받아쓰기 엔진(whisper.cpp의 whisper-server)을 켜고, 녹음을 보내 글로 받는다.
 // 모델(약 570MB)은 처음 쓸 때 메모리에 올리고, 한동안 안 쓰면 엔진을 꺼서 메모리를 돌려준다.
+import { IS_MAC } from '../../shared/platform'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -53,6 +54,9 @@ const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'Wi
 
 /** 프로세스 번호의 실행 파일 전체 경로 (없거나 알 수 없으면 null) */
 function executablePathOf(pid: number): Promise<string | null> {
+  if (IS_MAC) {
+    return new Promise((resolve) => execFile('/bin/ps', ['-p', String(pid), '-o', 'comm='], { timeout: 15_000 }, (error, stdout) => resolve(error ? null : stdout.trim() || null)))
+  }
   const query = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').ExecutablePath`
   return new Promise((resolve) => {
     execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, timeout: 15_000 }, (error, stdout) => {

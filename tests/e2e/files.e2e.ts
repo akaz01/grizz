@@ -1,4 +1,5 @@
 // 실제 앱에서 왼쪽 [파일] 목록과 가운데 파일 보기, Orchestrator 자동 수락 단추를 확인한다.
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -156,20 +157,20 @@ test('파일을 보다가 격자로 바꾸면 파일이 닫히고, F6은 가려�
   await page.locator('.input-bar__field').focus()
   await page.keyboard.press('F6')
   expect(await page.evaluate(() => document.activeElement?.closest('.fileview') !== null)).toBe(true)
-  await page.keyboard.press('Control+Shift+KeyG')
+  await page.keyboard.press(appKey('Control+Shift+KeyG'))
   await expect(viewer()).toHaveCount(0)
-  await page.keyboard.press('Control+Shift+KeyG')
+  await page.keyboard.press(appKey('Control+Shift+KeyG'))
 })
 
 test('Ctrl+Shift+E로 터미널 목록과 오가고, 목록을 접어 두었으면 펴서 보여 준다', async () => {
-  await page.keyboard.press('Control+Shift+KeyE')
+  await page.keyboard.press(appKey('Control+Shift+KeyE'))
   await expect(files()).toHaveCount(0)
   await expect(page.locator('.session').filter({ hasText: '터미널 1' })).toBeVisible()
   await page.getByRole('button', { name: '프로젝트 목록 접기' }).click()
-  await page.keyboard.press('Control+Shift+KeyE')
+  await page.keyboard.press(appKey('Control+Shift+KeyE'))
   await expect(row('src')).toBeVisible()
   await expect(row('cart.ts')).toBeVisible() // 펼쳐 둔 폴더는 그대로
-  await page.keyboard.press('Control+Shift+KeyE')
+  await page.keyboard.press(appKey('Control+Shift+KeyE'))
 })
 
 test('자동 수락: 처음은 매번 묻고, 고르면 바로 수락하며, 저장된다', async () => {

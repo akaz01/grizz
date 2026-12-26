@@ -1,3 +1,5 @@
+import { IS_MAC } from '../../../shared/platform'
+import { tKeys } from '../shortcuts/macKeys'
 import {
   AGENT_KINDS,
   AGENT_LABEL,
@@ -179,7 +181,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               checked={settings.notifyWhenDone}
               onChange={(event) => void update({ notifyWhenDone: event.target.checked })}
             />
-            {t('다른 창을 보는 동안 작업이 끝나거나 허락이 필요하면 Windows 알림 띄우기')}
+            {IS_MAC ? t('다른 창을 보는 동안 작업이 끝나거나 허락이 필요하면 알림 띄우기') : t('다른 창을 보는 동안 작업이 끝나거나 허락이 필요하면 Windows 알림 띄우기')}
           </label>
         </fieldset>
 
@@ -189,7 +191,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <legend>{t('화면')}</legend>
           <label className="settings__check">
             <input type="checkbox" checked={settings.expertMode} onChange={(event) => void update({ expertMode: event.target.checked })} />
-            {t('전문가형: 바뀐 줄 보기 · 파일 찾기(Ctrl+Shift+P) · 작업별 git 상태')}
+            {tKeys('전문가형: 바뀐 줄 보기 · 파일 찾기(Ctrl+Shift+P) · 작업별 git 상태')}
           </label>
           <p className="settings__hint">{t('끄면 기본형이에요. 코드 대신 쉬운 말 요약과 확인 단추만 보여요.')}</p>
         </fieldset>

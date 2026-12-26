@@ -1,4 +1,5 @@
 // 실제 앱에서: 새 버전을 받아 두었을 때만 왼쪽 아래에 한 줄이 나오고, 눌러야 다시 켜진다. (진짜로 받거나 설치하지 않는다)
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -42,7 +43,7 @@ test.afterAll(async () => {
 
 test('평소에는 보이지 않고, 새 버전을 받아 두면 왼쪽 아래 한 줄과 설정 창에 나온다', async () => {
   await expect(updateRow()).toHaveCount(0)
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(appKey('Control+Comma'))
   await settings().getByRole('button', { name: '업데이트 확인' }).click()
   await expect(settings().getByText('새 버전 9.9.9 준비됐어요')).toBeVisible()
   await expect(settings().getByRole('button', { name: '다시 켜서 바꾸기' })).toBeVisible()

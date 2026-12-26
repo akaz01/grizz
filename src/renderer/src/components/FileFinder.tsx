@@ -1,3 +1,4 @@
+import { keysOf } from '../shortcuts/macKeys'
 // 전문가형 파일 찾기 (Ctrl+Shift+P): 이름 몇 글자로 프로젝트 파일을 찾아 보거나, 아래 입력칸에 @경로를 넣는다.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { previewKindOf } from '../../../shared/previewKind'
@@ -113,7 +114,7 @@ export function FileFinder({ projectId }: { projectId: string }) {
             <kbd>Enter</kbd>{' '}{t('바뀐 줄 보기')}
           </span>
           <span>
-            <kbd>Alt+Enter</kbd>{' '}{t('AI에게 말하기 (@경로)')}
+            <kbd>{keysOf('Alt+Enter')}</kbd>{' '}{t('AI에게 말하기 (@경로)')}
           </span>
           <span>
             <kbd>Esc</kbd>{' '}{t('닫기')}

@@ -24,7 +24,8 @@
     "test:e2e": "electron-vite build && playwright test",
     "fetch:whisper": "node scripts/fetch-whisper.cjs",
     "dist": "node -e \"require('fs').accessSync('vendor/whisper/whisper-server.exe')\" && electron-vite build && electron-builder --win --x64",
-    "dist:store": "node -e \"require('fs').accessSync('vendor/whisper/whisper-server.exe')\" && electron-vite build && electron-builder --win --x64 --config electron-builder.store.cjs"
+    "dist:store": "node -e \"require('fs').accessSync('vendor/whisper/whisper-server.exe')\" && electron-vite build && electron-builder --win --x64 --config electron-builder.store.cjs",
+    "dist:mac": "node -e \"require('fs').accessSync('vendor/whisper/whisper-server')\" && electron-vite build && electron-builder --mac --arm64 --config electron-builder.mac.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

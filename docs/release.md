@@ -55,6 +55,27 @@ npm run dist            # release/Grizz-Setup-<버전>.exe
 - 코드 서명이 없다. 앱은 파일의 지문(sha512)만 확인하고 위의 증명은 보지 않으므로, 저장소에 올릴 수 있는 사람은 모든 사용자의 컴퓨터에 설치할 수 있는 셈이다. 계정의 2단계 인증을 꼭 켜 둔다.
 - 업데이트 기능 자체가 고장 난 버전을 내보내면 그 버전을 쓰는 사람에게는 고친 버전도 닿지 않는다. 내보내기 전에 실제 업데이트를 한 번 해 본다.
 
+## 맥용 (Apple 칩)
+아직 배포하지 않는다. 만들고 시험하는 방법만 적어 둔다. Xcode 명령줄 도구와 cmake가 필요하다.
+
+```sh
+npm ci
+npm run fetch:whisper   # 받아쓰기 엔진을 소스에서 만든다 (처음 한 번)
+npm run dist:mac        # release/Grizz-<버전>-arm64.dmg
+```
+
+- 키체인에 Apple의 "Developer ID Application" 인증서가 없으면 임시 서명만 한다. 만든 맥에서 시험하는 용도이고, 다른 사람이 내려받으면 맥이 막는다.
+- 배포하려면 Apple Developer Program에 가입해 그 인증서를 만들고, 공증(notarize)도 받아야 한다. 공증 비밀번호는 키체인에 넣어 두고 이름만 준다.
+
+  ```sh
+  xcrun notarytool store-credentials grizz
+  GRIZZ_MAC_RELEASE=1 APPLE_KEYCHAIN_PROFILE=grizz npm run dist:mac
+  ```
+
+- `GRIZZ_MAC_RELEASE=1`을 주면 인증서나 공증 값이 빠졌을 때 만들지 않고 멈춘다.
+- 맥은 서명한 앱만 스스로 업데이트할 수 있다. 서명해 만들면 dmg와 함께 업데이트용 zip과 `latest-mac.yml`이 나오고, 앱도 새 버전을 확인한다. 배포할 때 세 가지를 함께 올린다. 처음 내보내기 전에 실제 업데이트를 한 번 해 본다. (아직 해 보지 못했다)
+- 맥 앱스토어에는 올릴 수 없다: 샌드박스 안에서는 따로 설치한 AI 도구와 git을 실행하지 못한다.
+
 ## Microsoft Store판
 설치판과 같은 코드로 포장만 다르게 만든다. 저장 폴더는 `%USERPROFILE%\.grizz`이고, 서명과 업데이트는 Store가 한다.
 

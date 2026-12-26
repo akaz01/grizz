@@ -1,4 +1,5 @@
 // 설정 창의 "음성 입력" 묶음: 받아쓰기 모델 · 누르고 말하는 키 · 마이크 · 받아쓴 뒤 바로 보내기
+import { IS_MAC } from '../../../shared/platform'
 import { useEffect, useState } from 'react'
 import { SPEECH_KEYS } from '../../../shared/settings'
 import { cancelModelDownload, downloadModel, refreshModelStatus, useSpeechModel } from '../speech/speechModel'
@@ -88,7 +89,9 @@ export function SpeechSettings() {
           </label>
         ))}
       </div>
-      <p className="settings__hint">{t('{0}를 누른 채로 말하고 손을 떼면, 그때 고른 입력칸에 받아쓴 글이 들어가요.', settings.speechKey)}</p>
+      <p className="settings__hint">{IS_MAC
+          ? t('{0}를 누른 채로 말하고 손을 떼면 받아쓴 글이 입력칸에 들어가요. 맥북에서는 fn을 함께 눌러요.', settings.speechKey)
+          : t('{0}를 누른 채로 말하고 손을 떼면, 그때 고른 입력칸에 받아쓴 글이 들어가요.', settings.speechKey)}</p>
 
       <div className="settings__row">
         <select
@@ -97,7 +100,7 @@ export function SpeechSettings() {
           value={settings.speechMicId}
           onChange={(event) => void update({ speechMicId: event.target.value })}
         >
-          <option value="">{t('Windows 기본 마이크')}</option>
+          <option value="">{IS_MAC ? t('맥 기본 마이크') : t('Windows 기본 마이크')}</option>
           {mics.map((mic, index) => (
             <option key={mic.deviceId} value={mic.deviceId}>
               {mic.label || t('마이크 {0}', index + 1)}
@@ -106,10 +109,10 @@ export function SpeechSettings() {
           {isChosenMicMissing && <option value={settings.speechMicId}>{t('고른 마이크 (지금 연결되어 있지 않음)')}</option>}
         </select>
         <button type="button" className="settings__button" onClick={() => window.multiterm.speech.openMicSettings()}>
-          {t('Windows 마이크 설정 열기')}
+          {IS_MAC ? t('마이크 설정 열기') : t('Windows 마이크 설정 열기')}
         </button>
       </div>
-      {isChosenMicMissing && <p className="settings__hint">{t('고른 마이크가 없으면 Windows 기본 마이크로 받아써요.')}</p>}
+      {isChosenMicMissing && <p className="settings__hint">{IS_MAC ? t('고른 마이크가 없으면 맥 기본 마이크로 받아써요.') : t('고른 마이크가 없으면 Windows 기본 마이크로 받아써요.')}</p>}
 
       <label className="settings__check">
         <input type="checkbox" checked={settings.speechAutoSend} onChange={(event) => void update({ speechAutoSend: event.target.checked })} />

@@ -4,6 +4,8 @@ import { describe, expect, test } from 'vitest'
 import { speechPaths, toSamples } from '../../src/main/speech/speechIpc'
 import { SPEECH_MAX_SECONDS, SPEECH_MODEL_FILE, SPEECH_SAMPLE_RATE } from '../../src/shared/speech'
 
+const ENGINE = process.platform === 'darwin' ? 'whisper-server' : 'whisper-server.exe'
+
 describe('화면에서 온 녹음 검사', () => {
   test('16비트 녹음만 받는다', () => {
     const samples = new Int16Array(16_000)
@@ -27,8 +29,8 @@ describe('엔진과 모델 위치', () => {
   const base = { resourcesPath: 'C:\\App\\resources', mainDir: join(REPO, 'out', 'main'), userDataDir: 'C:\\Users\\홍길동\\AppData\\Roaming\\Grizz' }
 
   test('설치판은 resources/whisper, 개발판은 저장소의 vendor/whisper', () => {
-    expect(speechPaths({ ...base, isPackaged: true }).exePath).toBe(join('C:\\App\\resources', 'whisper', 'whisper-server.exe'))
-    expect(speechPaths({ ...base, isPackaged: false }).exePath).toBe(join(REPO, 'vendor', 'whisper', 'whisper-server.exe'))
+    expect(speechPaths({ ...base, isPackaged: true }).exePath).toBe(join('C:\\App\\resources', 'whisper', ENGINE))
+    expect(speechPaths({ ...base, isPackaged: false }).exePath).toBe(join(REPO, 'vendor', 'whisper', ENGINE))
   })
 
   test('모델은 사용자 데이터 폴더의 speech 아래 (자동 시험에서만 위치를 바꿀 수 있다)', () => {

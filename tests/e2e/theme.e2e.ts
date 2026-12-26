@@ -1,4 +1,5 @@
 // 실제 앱에서: 다크·화이트 테마(창·화면·터미널), 읽기 쉬운 대화창, 다른 창을 볼 때의 알림 글
+import { appKey } from './host'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -75,7 +76,7 @@ test.afterAll(async () => {
 
 test('처음에는 다크이고, 설정에서 화이트를 고르면 창·화면·터미널이 곧바로 흰색이 된다', async () => {
   expect(await windowBackground()).toBe('#121017')
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(appKey('Control+,'))
   const settings = page.locator('.settings')
   await expect(settings.locator('legend').nth(1)).toHaveText('테마') // 언어 바로 아래
   await expect(settings.getByRole('radio', { name: '다크 모드' })).toBeChecked()
@@ -136,7 +137,7 @@ test('앱을 다시 켜도 고른 테마로 시작한다', async () => {
   await launch()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   expect(await windowBackground()).toBe('#ffffff')
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(appKey('Control+,'))
   await page.getByRole('radio', { name: '다크 모드' }).check()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect.poll(windowBackground).toBe('#121017')

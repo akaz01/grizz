@@ -1,3 +1,4 @@
+import { tKeys } from '../shortcuts/macKeys'
 import { useEffect, useState } from 'react'
 import type { ContextReport } from '../../../shared/context'
 import type { TerminalTab } from '../../../shared/workspace'
@@ -83,7 +84,7 @@ function ProjectList({ entries, onToggle, onOpenSettings }: ProjectListProps) {
     <aside className="sidebar" aria-label={t('프로젝트 목록')}>
       <div className="sidebar__head titlebar-drag">
         <span className="sidebar__brand">Grizz</span>
-        <button type="button" className="icon-btn" aria-label={t('프로젝트 목록 접기')} title={t('프로젝트 목록 접기 (Ctrl+Shift+B)')} onClick={onToggle}>
+        <button type="button" className="icon-btn" aria-label={t('프로젝트 목록 접기')} title={tKeys('프로젝트 목록 접기 (Ctrl+Shift+B)')} onClick={onToggle}>
           <PanelIcon side="left" />
         </button>
       </div>
@@ -110,7 +111,7 @@ function ProjectList({ entries, onToggle, onOpenSettings }: ProjectListProps) {
       </div>
       <div className="sidebar__foot">
         <PcStatus />
-        <button type="button" className="icon-btn" aria-label={t('설정')} title={t('설정 (Ctrl+,)')} onClick={onOpenSettings}>
+        <button type="button" className="icon-btn" aria-label={t('설정')} title={tKeys('설정 (Ctrl+,)')} onClick={onOpenSettings}>
           <SettingsIcon />
         </button>
       </div>
@@ -133,7 +134,7 @@ function ViewTabs({ view, asks }: { view: SidebarView; asks: number }) {
           </span>
         )}
       </button>
-      <button type="button" className="sideview__btn" aria-pressed={view === 'files'} title={t('이 프로젝트의 파일 보기 (Ctrl+Shift+E)')} onClick={() => setView('files')}>
+      <button type="button" className="sideview__btn" aria-pressed={view === 'files'} title={tKeys('이 프로젝트의 파일 보기 (Ctrl+Shift+E)')} onClick={() => setView('files')}>
         <FolderIcon size={14} />
         {t('파일')}
       </button>
@@ -199,7 +200,7 @@ function GlobalShellRow() {
         type="button"
         className="session__open"
         aria-current={isActive ? 'true' : undefined}
-        title={IS_MAC ? t('터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`') : t('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
+        title={IS_MAC ? tKeys('터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`') : tKeys('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
         onClick={showGlobalShell}
       >
         <span className={`session__dot session__dot--${state}`} aria-hidden="true" />
