@@ -17,6 +17,9 @@ const MODE_TEXT: Record<AutoAcceptMode, { name: TextKey; hint: TextKey }> = {
   all: { name: '모두 자동 수락', hint: '프로젝트 폴더 밖의 일만 물어봐요. 지우기·올리기도 바로 해요' }
 }
 
+/** 좁은 단추에 적는 짧은 이름 (목록과 읽어 주는 이름은 그대로) */
+const SHORT_NAME: Record<AutoAcceptMode, TextKey> = { ask: '매번 묻기', auto: '자동 수락', all: '모두 수락' }
+
 /** 지금 도는 셸이 켜질 때의 값 (켠 뒤에 바꾼 탭만). startCount가 다르면 그 뒤에 다시 켠 것이라 지난 이야기다 */
 const launchedModes = new Map<string, { startCount: number; mode: AutoAcceptMode }>()
 
@@ -80,7 +83,7 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
   }
 
   const isWaiting = isPending(fixedAtStart, status === 'running' || status === 'starting', chosen)
-  const name = isWaiting ? t('{0} · 다시 켜면 적용', t(MODE_TEXT[chosen].name)) : t(MODE_TEXT[chosen].name)
+  const label = (name: TextKey): string => (isWaiting ? t('{0} · 다시 켜면 적용', t(name)) : t(name))
   return (
     <div className="acceptpick" ref={rootRef}>
       <button
@@ -89,12 +92,12 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
         className={`acceptpick__button acceptpick__button--${chosen}`}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label={t('허락: {0}', name)}
+        aria-label={t('허락: {0}', label(MODE_TEXT[chosen].name))}
         title={t('Orchestrator의 요청을 어디까지 묻지 않고 수락할지 골라요')}
         onClick={() => setOpen((open) => !open)}
       >
         <ShieldIcon size={13} />
-        <span className="acceptpick__name">{name}</span>
+        <span className="acceptpick__name">{label(SHORT_NAME[chosen])}</span>
         <ChevronIcon size={12} className="modelpick__chev" />
       </button>
       {isOpen && (

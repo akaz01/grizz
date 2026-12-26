@@ -6,7 +6,7 @@ import { IS_MAC } from '../shared/platform'
 
 const LINE: MenuItemConstructorOptions = { type: 'separator' }
 
-export function macMenuTemplate(name: string, isDevelopment: boolean): MenuItemConstructorOptions[] {
+export function macMenuTemplate(name: string, isDevelopment: boolean, quit: () => void): MenuItemConstructorOptions[] {
   return [
     {
       label: name,
@@ -17,7 +17,8 @@ export function macMenuTemplate(name: string, isDevelopment: boolean): MenuItemC
         { role: 'hideOthers', label: t('다른 앱 가리기') },
         { role: 'unhide', label: t('모두 보기') },
         LINE,
-        { role: 'quit', label: t('{0} 끄기', name) }
+        // 일하는 AI가 있으면 묻는다 (quitQuestion)
+        { label: t('{0} 끄기', name), accelerator: 'Command+Q', click: () => quit() }
       ]
     },
     {
@@ -44,6 +45,6 @@ export function macMenuTemplate(name: string, isDevelopment: boolean): MenuItemC
 }
 
 /** 지금 언어로 메뉴를 만든다. (언어를 바꾸면 다시 부른다) */
-export function showMacMenu(): void {
-  if (IS_MAC) Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate(app.name, !app.isPackaged)))
+export function showMacMenu(quit: () => void): void {
+  if (IS_MAC) Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate(app.name, !app.isPackaged, quit)))
 }

@@ -1,8 +1,8 @@
-// 화면 쪽 지휘 연결: 일꾼·지휘자 탭의 상태가 바뀌면 메인에 알리고,
+// 화면 쪽 지휘 연결: AI 탭의 상태가 바뀌면 메인에 알리고,
 // 메인의 부탁(일꾼 화면 읽기·일꾼에게 글 보내기·지휘자 깨우기)을 그 터미널에 전한다.
 // 보조 터미널(지휘자가 연 셸 탭)은 화면 읽기에만 응한다. (살아 있는 셸에 글자를 넣지 않는다)
 import type { TabReply, TabRequest } from '../../../shared/ipc'
-import type { TabRole } from '../../../shared/workspace'
+import type { TabRole, TerminalTab } from '../../../shared/workspace'
 import { useWorkspace } from '../state/workspaceStore'
 import { bridgeRefusal } from './bridgePolicy'
 import { existingSession } from './sessionRegistry'
@@ -10,9 +10,8 @@ import { setStateReporter } from './terminalSession'
 
 const DEFAULT_PEEK_LINES = 60
 
-function roleOf(tabId: string): TabRole | undefined {
-  return useWorkspace.getState().workspace?.tabs.find((tab) => tab.id === tabId)?.role
-}
+const tabOf = (tabId: string): TerminalTab | undefined => useWorkspace.getState().workspace?.tabs.find((tab) => tab.id === tabId)
+const roleOf = (tabId: string): TabRole | undefined => tabOf(tabId)?.role
 
 async function answer(request: TabRequest): Promise<TabReply> {
   const { requestId } = request
@@ -34,8 +33,9 @@ async function answer(request: TabRequest): Promise<TabReply> {
 /** 앱을 켤 때 한 번 연결한다. 돌려준 함수를 부르면 연결을 끊는다. */
 export function installOrchestrationBridge(): () => void {
   setStateReporter((tabId, snapshot) => {
-    const role = roleOf(tabId)
-    if (role !== 'worker' && role !== 'orchestrator') return
+    // 사용자가 연 AI 탭도 알린다: 앱을 끌 때 일하는 AI가 있는지 본다
+    const tab = tabOf(tabId)
+    if (!tab || (tab.kind === 'shell' && tab.role !== 'worker' && tab.role !== 'orchestrator')) return
     window.multiterm.tabs.reportState({
       tabId,
       isRunning: snapshot.status === 'running',

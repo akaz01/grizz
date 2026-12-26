@@ -39,6 +39,7 @@ import { useUserPath } from './macPath'
 import { chatChildrenEnded } from './chat/chatChild'
 import { keepRunningOnClose } from './macWindow'
 import { quitAfterCleanup } from './quitCleanup'
+import { createQuit, WorkingTabs, type QuitQuestion } from './quitQuestion'
 import { WINDOW_COLORS, type Theme } from '../shared/theme'
 import { MODEL_BYTES, ModelDownloader } from './speech/modelDownload'
 import { broadcastModelProgress, registerSpeechIpc, speechPaths } from './speech/speechIpc'
@@ -284,6 +285,12 @@ async function prepareControl(
   }
 }
 
+/** 창을 숨긴 채로도 보이게 창에 붙이지 않고 묻는다 */
+async function askQuit({ message, detail, buttons }: QuitQuestion): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({ type: 'warning', message, detail, buttons, defaultId: 0, cancelId: 0 })
+  return response === 1
+}
+
 /** 저장 파일을 읽을 때 문제가 있었으면 창이 뜬 뒤 알려 준다. */
 function showLoadWarning(win: BrowserWindow, warning: string | null): void {
   if (!warning) return
@@ -320,7 +327,11 @@ if (!app.requestSingleInstanceLock()) {
     setLanguage(systemLanguage)
     const settings = await SettingsStore.open(join(app.getPath('userData'), 'settings.json'), undefined, systemLanguage)
     setLanguage(settings.get().language)
-    showMacMenu()
+    // 터미널과 채팅 담당이 준비되기 전에는 일하는 AI가 없다. (아래에서 연결)
+    let countWorking = (): number => 0
+    const quit = createQuit(() => countWorking(), askQuit, () => app.quit())
+    const showMenu = (): void => showMacMenu(() => void quit())
+    showMenu()
     const store = await WorkspaceStore.open(join(app.getPath('userData'), 'workspace.json'))
     void useUserPath()
     const shellEnv = createSystemShellEnvironment()
@@ -401,7 +412,13 @@ if (!app.requestSingleInstanceLock()) {
     registerOrchestrationIpc(orchestrator)
     // 지난번에 사용 중이라 못 지운 격리 작업 폴더가 있으면 정리한다. (기다리지 않고 뒤에서)
     void orchestrator.cleanupLeftoverWorktrees().catch(() => {})
-    registerTabStateIpc((tabId, signal) => orchestrator.tabSignal(tabId, signal))
+    const workingTabs = new WorkingTabs()
+    registerTabStateIpc((tabId, signal) => {
+      workingTabs.note(tabId, signal)
+      // 지휘 담당은 Orchestrator와 Workers의 탭만 지켜본다
+      const role = store.get().tabs.find((tab) => tab.id === tabId)?.role
+      if (role === 'worker' || role === 'orchestrator') orchestrator.tabSignal(tabId, signal)
+    })
     // 사용자가 연 탭을 지휘자에게 맡긴 동안에만, 그 탭의 (보통 탭) 토큰을 일꾼 역할로 다시 정한다.
     tokens.setResolver((issued) => {
       const tab = store.get().tabs.find((candidate) => candidate.id === issued.tabId)
@@ -477,6 +494,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     stopChatBeforePty = (tabId) => chatHub.stopAndWait(tabId)
     isChatRunning = (tabId) => chatHub.isRunning(tabId)
+    countWorking = () => workingTabs.count(store.get(), (tabId) => chatHub.isBusy(tabId))
     wakeChat = (tabId, text) => chatHub.wake(tabId, text)
     noteAutoAccepted = (tabId, summary) => chatHub.noteAutoAccepted(tabId, summary)
     watchChatReturn = (tabId) => chatHub.watchReturn(tabId)
@@ -495,7 +513,7 @@ if (!app.requestSingleInstanceLock()) {
     registerSettingsIpc(settings, shellEnv, {
       onLanguageChange: () => {
         publishRuns(orchestrator.runSummaries())
-        showMacMenu()
+        showMenu()
       },
       onThemeChange: applyWindowTheme
     })

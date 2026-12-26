@@ -323,6 +323,11 @@ export class ChatHub {
     return () => this.openings.get(tabId) !== before
   }
 
+  /** 지금 답을 만드는 중인지 (허락을 기다리는 것도) */
+  isBusy(tabId: string): boolean {
+    return this.entries.get(tabId)?.chat?.currentStatus === 'busy'
+  }
+
   isRunning(tabId: string): boolean {
     return this.entries.get(tabId)?.chat?.isRunning ?? false
   }

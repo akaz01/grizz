@@ -80,6 +80,11 @@ test('처음 켤 때만 안내하고, 취소하면 켜지지 않는다', async (
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 850))
   await dialog().getByRole('button', { name: '켜기' }).click()
   await expect(chip()).toHaveAccessibleName('허락: 모두 자동 수락')
+  // 단추에는 짧은 이름이 잘리지 않고 다 보인다
+  const name = chip().locator('.acceptpick__name')
+  await expect(name).toHaveText('모두 수락')
+  expect(await name.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await shot('all-chip')
 })
 
 test('켜져 있는 동안 대화창을 닫아도 작은 표시가 보이고, 두 번째부터는 안내 없이 켜진다', async () => {

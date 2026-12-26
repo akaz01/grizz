@@ -492,6 +492,7 @@ export const EN_UI = {
   'git 상태는 git이 있어야 보여요. 없으면 터미널에 xcode-select --install 을 입력해 설치할 수 있어요.':
     'Git status needs git. If it’s missing, type xcode-select --install in a terminal to install it.',
   '모두 자동 수락': 'Accept everything',
+  '모두 수락': 'Accept all',
   '모두 자동 수락을 켤까요?': 'Turn on Accept everything?',
   '프로젝트 폴더 밖의 일만 묻고, 지우기, 올리기, 외부로 보내기도 바로 해요. 언제든 같은 단추에서 다시 바꿀 수 있어요.':
     'It asks only about things outside the project folder. Deleting, uploading and sending things out happen without asking. You can change this any time from the same button.',
