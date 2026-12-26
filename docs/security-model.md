@@ -55,7 +55,7 @@ Outside means outside after following links, `..`, `~`, other drives, network fo
 - **Settings that arrive through git.** Writing to `.claude` and the other settings above asks, but `git pull`, `git merge`, `git checkout` and `git stash pop` don't, even when the commits they bring in change those files. Look at the changes before you pull from someone you don't know.
 - **Secrets in a pull request.** Auto-accept does not ask before `gh pr diff`: Grizz cannot tell what a pull request contains without asking GitHub.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
-- **Changes after agy (Gemini) starts.** Links that lead outside and secret files are looked up once, when it starts. It also does not tell Grizz which folder its shell is in. Its rules only see the text of a command, so they cannot see settings inside a folder that is copied, and reading a settings file with a command asks too. With “Accept everything”, agy asks about MCP tools, the browser, and any command that is not clearly inside the project, so it asks more often than Claude.
+- **Changes after agy (Gemini) starts.** Links that lead outside and secret files are looked up once, when it starts. It also does not tell Grizz which folder its shell is in. Settings files are guarded at the top of the project and in the folders that had a `package.json` or settings when it started; in a folder made later, agy can write them without asking. Its rules only see the text of a command, so they cannot see settings inside a folder that is copied, and reading a settings file with a command asks too. With “Accept everything”, agy asks about MCP tools, the browser, and any command that is not clearly inside the project, so it asks more often than Claude.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
 - **AI tools you start yourself** in a normal terminal. They follow their own settings.
@@ -122,7 +122,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 - **git으로 들어오는 설정.** 위의 `.claude` 같은 설정을 고치는 명령은 묻지만, `git pull`, `git merge`, `git checkout`, `git stash pop`으로 받아 온 커밋이 그 파일을 바꾸는 것은 묻지 않습니다. 모르는 사람의 저장소에서 받을 때는 바뀐 내용을 먼저 보세요.
 - **Pull Request에 든 비밀.** 자동 수락은 `gh pr diff`를 묻지 않습니다. 무엇이 들었는지는 GitHub에 물어보지 않고는 알 수 없습니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
-- **agy(Gemini)를 켠 뒤에 바뀐 것.** 밖을 가리키는 링크와 비밀 파일은 켤 때 한 번만 찾습니다. 셸이 어느 폴더에 있는지도 Grizz에 알려 주지 않습니다. 규칙이 명령의 글자만 보므로, 베끼는 폴더 속에 든 설정은 알아채지 못하고, 설정 파일을 명령으로 읽는 것도 묻습니다. “모두 자동 수락”에서 agy는 MCP 도구, 브라우저, 프로젝트 안의 일임이 뚜렷하지 않은 명령을 묻습니다. 그래서 Claude보다 자주 묻습니다.
+- **agy(Gemini)를 켠 뒤에 바뀐 것.** 밖을 가리키는 링크와 비밀 파일은 켤 때 한 번만 찾습니다. 셸이 어느 폴더에 있는지도 Grizz에 알려 주지 않습니다. 설정 파일은 프로젝트 맨 위와, 켤 때 `package.json`이나 설정이 있던 폴더에서만 지킵니다. 그 뒤에 만든 폴더에는 agy가 묻지 않고 쓸 수 있습니다. 규칙이 명령의 글자만 보므로, 베끼는 폴더 속에 든 설정은 알아채지 못하고, 설정 파일을 명령으로 읽는 것도 묻습니다. “모두 자동 수락”에서 agy는 MCP 도구, 브라우저, 프로젝트 안의 일임이 뚜렷하지 않은 명령을 묻습니다. 그래서 Claude보다 자주 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.
 - **보통 터미널에서 직접 켠 AI 도구.** 그 도구의 설정을 따릅니다.

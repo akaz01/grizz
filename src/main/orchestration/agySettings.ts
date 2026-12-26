@@ -18,6 +18,7 @@ import { t, type TextKey } from '../../shared/i18n'
 import { writeIfChanged } from '../control/cliInstall'
 import { AGY_CONFIG_FOLDERS } from './agyProject'
 import { extraAutoLines, insideLine, outsideLine, type AgyProject } from './agyRules'
+import { findNestedSettings } from './guardedSettings'
 import { findOutsideLinks, isRepositoryAbove } from './projectPlace'
 import { hasSecrets } from './secretView'
 
@@ -105,6 +106,7 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
   const command = (pattern: string): string => `command(regex:${toGoPattern(pattern)})`
   // 프로젝트 밖을 읽는 것은 agy가 스스로 묻는다. 묻지 않는 곳(임시 폴더, 링크 너머)만 더한다
   const linkedPlaces = (project?.links ?? []).map((link) => win32.join(project?.path ?? '', link))
+  const guardedPlaces = [...GUARDED_PLACES, ...(project?.nested ?? []).map((place) => win32.join(project?.path ?? '', place))]
   const controlLine = `command(regex:${toGoPattern(CONTROL_LINE_BODY)})`
   const settings = {
     agentMode: '',
@@ -112,14 +114,14 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
     allowNonWorkspaceAccess: false,
     permissions: {
       allow: isAll
-        ? [controlLine, ...(canSee ? [`command(regex:${KNOWN_LINE})`, command(insideLine(project.path)), `write_file(${project.path})`] : []), 'write_file(.multiterm/runs)']
+        ? [controlLine, ...(canSee ? [`command(regex:${KNOWN_LINE})`, command(insideLine(project.path)), ...(project.nested === null ? [] : [`write_file(${project.path})`])] : []), 'write_file(.multiterm/runs)']
         : [controlLine, `command(regex:${KNOWN_LINE})`, 'write_file(.multiterm/runs)'],
       ask: isAll
-        ? [...(project ? [command(outsideLine(project))] : []), ...[...GUARDED_PLACES, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`), ...readRules([...linkedPlaces, ...tempDirs]), ...OTHER_TOOLS]
+        ? [...(project ? [command(outsideLine(project))] : []), ...[...guardedPlaces, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`), ...readRules([...linkedPlaces, ...tempDirs]), ...OTHER_TOOLS]
         : [
             `command(regex:${RISKY_LINE})`,
             ...(project ? extraAutoLines(project).map(command) : []),
-            ...[...GUARDED_PLACES, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`),
+            ...[...guardedPlaces, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`),
             ...readRules([...linkedPlaces, ...tempDirs]),
             ...OTHER_TOOLS
           ],
@@ -131,8 +133,8 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
 
 /** 규칙에 넣을 것을 켤 때 한 번 본다. 비밀은 자동 수락만 본다 (모두 자동 수락은 프로젝트의 비밀을 묻지 않는다) */
 async function lookAtProject(path: string, mode: AutoAcceptMode): Promise<AgyProject> {
-  const [links, isSecretThere] = await Promise.all([findOutsideLinks(path), mode === 'auto' ? hasSecrets(path) : false])
-  return { path, links, hasSecrets: isSecretThere, isRepositoryAbove: isRepositoryAbove(path, path) }
+  const [links, nested, isSecretThere] = await Promise.all([findOutsideLinks(path), findNestedSettings(path), mode === 'auto' ? hasSecrets(path) : false])
+  return { path, links, nested, hasSecrets: isSecretThere, isRepositoryAbove: isRepositoryAbove(path, path) }
 }
 
 const NOT_WRITTEN: TextKey = 'Gemini(agy)의 명령 확인 설정 파일을 만들지 못해 띄우지 않았어요. 앱을 다시 켜 주세요.'

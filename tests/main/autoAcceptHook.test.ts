@@ -267,6 +267,12 @@ describe('agy 권한 설정', () => {
     }
   })
 
+  it('아래 폴더의 설정 자리도 하나씩 적고, 다 적지 못하면 프로젝트 쓰기를 허락하지 않는다 (agy의 쓰기 규칙은 별표를 받지 않는다)', () => {
+    const rulesFor = (nested: readonly string[] | null, mode: 'auto' | 'all' = 'all'): { allow: string[]; ask: string[] } => JSON.parse(agySettings('orchestrator', [], mode, { path: 'C:\\work\\shop', links: [], hasSecrets: false, nested })).permissions
+    for (const mode of ['auto', 'all'] as const) expect(rulesFor(['web\\.npmrc'], mode).ask, mode).toContain('write_file(C:\\work\\shop\\web\\.npmrc)')
+    expect([rulesFor([]).allow.includes('write_file(C:\\work\\shop)'), rulesFor(null).allow.includes('write_file(C:\\work\\shop)')]).toEqual([true, false])
+  })
+
   it('일꾼에게는 적용하지 않고, 파일 이름은 고른 값마다 다르다', () => {
     expect(agySettings('worker', [], 'all')).toBe(agySettings('worker', []))
     expect(new Set((['ask', 'auto', 'all'] as const).map((mode) => agySettingsName('orchestrator', mode))).size).toBe(3)

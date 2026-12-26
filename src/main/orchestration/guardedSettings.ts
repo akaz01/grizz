@@ -2,6 +2,7 @@
 // 묻지 않고 고치게 두면 다음 일부터는 프로젝트 밖의 일도 앱에 오지 않게 만들 수 있다. 읽는 것은 묻지 않는다.
 // (지키는 이름은 맥용 가지의 settingsPlaces.ts와 같다. 한쪽을 바꾸면 다른 쪽도 맞출 것)
 import { readFileSync, statSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import { rememberedAnswer, spendLook, spendNames } from './lookLimit'
@@ -106,6 +107,35 @@ function settingsUnder(folder: string, above: readonly string[], isRecursive: bo
     }
     return { names, isCut: false }
   })
+}
+
+/** agy를 켤 때 훑는 이름의 최대 수와, 자리를 적을 폴더의 최대 수 */
+const MAX_LAUNCH_ENTRIES = 200_000
+const MAX_PLACES = 100
+
+/**
+ * 맨 위가 아닌 폴더의 설정 자리들 (프로젝트에서 본 경로): 이미 있는 것과, 꾸러미가 있는 폴더에 생길 수 있는 것.
+ * agy의 쓰기 규칙은 정확한 경로만 알아듣는다: 별표도 정규식도 통하지 않는다 (1.6.4에서 확인, 2026-12-27). 다 찾지 못하거나 너무 많으면 null
+ */
+export async function findNestedSettings(project: string): Promise<string[] | null> {
+  const found = new Set<string>()
+  let places = 0
+  let left = MAX_LAUNCH_ENTRIES
+  for (const pending = ['']; pending.length > 0; ) {
+    const inner = pending.pop() as string
+    const entries = await readdir(win32.join(project, inner), { withFileTypes: true }).catch(() => null)
+    if (!entries) return null
+    left -= entries.length
+    const own = entries.filter(({ name }) => areSettings([plainPart(name)]))
+    const isPackage = entries.some(({ name }) => name.toLowerCase() === 'package.json')
+    if (inner !== '' && (own.length > 0 || isPackage)) {
+      places++
+      for (const name of [...own.map((entry) => entry.name), ...(isPackage ? SETTINGS_NAMES : [])]) found.add(win32.join(inner, name))
+    }
+    if (left < 0 || places > MAX_PLACES) return null
+    for (const entry of entries) if (entry.isDirectory() && entry.name.toLowerCase() !== 'node_modules' && !own.includes(entry)) pending.push(win32.join(inner, entry.name))
+  }
+  return [...found]
 }
 
 /** 폴더를 베끼거나 옮기면 함께 가는 설정이 속에 있는지 (.claude 폴더 자신의 이름은 부르는 쪽이 본다) */

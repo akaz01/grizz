@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { acceptsPrompt, acceptsTool } from '../../src/main/orchestration/acceptRules'
+import { findNestedSettings } from '../../src/main/orchestration/guardedSettings'
 import type { ShellKind } from '../../src/shared/ipc'
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'grizz-settings-')))
@@ -211,6 +212,18 @@ describe('여섯째 검토에서 나온 것', () => {
 
   it('모르는 도구의 경로는 다듬은 뒤에 본다', () => {
     expect([tool('mcp__fs__write_file', { path: `${'./'.repeat(200)}.claude/settings.json` }), tool('mcp__fs__write_file', { path: '.claude/settings.json\n' })]).toEqual([false, false])
+  })
+})
+
+describe('agy를 켤 때 찾는 아래 폴더의 설정 자리', () => {
+  it('꾸러미가 있는 폴더의 자리와 이미 있는 설정을 찾고, 설정 폴더와 node_modules 속은 보지 않는다', async () => {
+    const mono = join(root, 'monorepo')
+    for (const path of ['package.json', 'packages/web/package.json', 'packages/web/src/a.ts', 'docs/cfg/.claude/settings.json', 'vendor/lib/.git/config', 'node_modules/x/package.json', '.claude/worktrees/w/package.json', 'packages/web/node_modules/y/package.json']) write(path, 'a\n', mono)
+    const found = await findNestedSettings(mono)
+    expect(found).toEqual(expect.arrayContaining(['packages\\web\\.npmrc', 'packages\\web\\.claude', 'packages\\web\\.mcp.json', 'docs\\cfg\\.claude', 'vendor\\lib\\.git']))
+    expect(found?.filter((path) => /node_modules|worktrees|^\./.test(path))).toEqual([])
+    for (let index = 0; index < 120; index++) write(`many/p${index}/package.json`, 'a', mono)
+    expect(await findNestedSettings(mono)).toBeNull()
   })
 })
 

@@ -35,6 +35,8 @@ export interface AgyProject {
   path: string
   /** 켤 때 찾은, 밖을 가리키는 링크들 (프로젝트에서 본 상대 경로). 다 훑지 못했으면 null */
   links: readonly string[] | null
+  /** 켤 때 찾은, 아래 폴더의 설정 자리들 (guardedSettings.ts). 다 적지 못하면 null: 프로젝트 쓰기를 허락하지 않는다 */
+  nested?: readonly string[] | null
   /** 켤 때 비밀 파일이 있었는지 */
   hasSecrets: boolean
   /** git 저장소가 프로젝트보다 위 폴더에서 시작하는지: git이 프로젝트 밖의 파일까지 다룬다 */
