@@ -123,9 +123,9 @@ function RunPanel({ run, onDone }: { run: RunSummary; onDone: () => void }) {
         {run.terms.map((term) => (
           <li key={term.tabId} className={`runpanel__task runpanel__task--${TERM_STATE[term.state].tone}`}>
             <span className="runpanel__status">{t(TERM_STATE[term.state].label)}</span>
-            <span className="runpanel__title" title={t('Orchestrator가 연 Terminal: {0}', term.title)}>
+            <span className="runpanel__title" title={t('Orchestrator가 연 터미널: {0}', term.title)}>
               <b>{term.term}</b> {term.title.slice(term.term.length).trim()}
-              <span className="runpanel__note"> · Terminal</span>
+              <span className="runpanel__note"> · {t('터미널')}</span>
             </span>
             {isOpenTab(term.tabId) && (
               <button type="button" className="runpanel__action" onClick={() => show(term.tabId)}>

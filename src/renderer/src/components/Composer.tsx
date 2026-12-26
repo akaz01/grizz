@@ -356,7 +356,7 @@ export function ViewSwitch({ view, onChat, onTerminal }: { view: 'chat' | 'termi
         onClick={view === 'terminal' ? undefined : onTerminal}
       >
         <TerminalIcon size={14} />
-        Terminal
+        {t('터미널')}
       </button>
     </div>
   )

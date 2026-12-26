@@ -84,7 +84,10 @@ export const useChat = create<ChatStore>((set, get) => ({
 
   async restart(tabId) {
     const result = await window.multiterm.chat.start(tabId, get().models[tabId] ?? 'default')
-    if (!result.ok) pushNotice(tabId, result.error)
+    if (result.ok) return
+    // 켜지 못한 까닭이 상태로도 와서 이미 보이면 되풀이하지 않는다
+    flush()
+    if (get().chats[tabId]?.statusMessage !== result.error) pushNotice(tabId, result.error)
   },
 
   send(tabId, text) {

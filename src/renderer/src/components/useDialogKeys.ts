@@ -3,6 +3,15 @@ import { useEffect, useEffectEvent, useRef, type MouseEvent as ReactMouseEvent, 
 
 // 화면을 덮는 창들 (나중에 연 것이 뒤). 맨 위 창만 Esc를 받는다.
 let openModals: readonly symbol[] = []
+/** 열려 있는 창을 닫는 함수들 (나중에 연 것이 뒤). 덮지 않는 창(파일 보기)도 든다 */
+let openClosers: readonly { isModal: boolean; close: () => void }[] = []
+
+/** 맨 위 창을 닫는다: 화면을 덮는 창이 먼저다. 열린 창이 없으면 거짓 */
+export function closeTopDialog(): boolean {
+  const top = openClosers.findLast(({ isModal }) => isModal) ?? openClosers.at(-1)
+  top?.close()
+  return top !== undefined
+}
 
 /**
  * 열면 초점을 그 창으로 가져오고, 닫으면 있던 곳으로 돌려준다. Esc로 닫는다.
@@ -29,6 +38,8 @@ export function useDialogKeys<T extends HTMLElement>(onClose: () => void, isModa
   useEffect(() => {
     const me = Symbol('dialog')
     if (isModal) openModals = [...openModals, me]
+    const closer = { isModal, close: () => close() }
+    openClosers = [...openClosers, closer]
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.isComposing) return
       if (isModal) {
@@ -41,6 +52,7 @@ export function useDialogKeys<T extends HTMLElement>(onClose: () => void, isModa
     window.addEventListener('keydown', onKey, isModal)
     return () => {
       openModals = openModals.filter((other) => other !== me)
+      openClosers = openClosers.filter((other) => other !== closer)
       window.removeEventListener('keydown', onKey, isModal)
     }
   }, [isModal])

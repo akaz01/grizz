@@ -187,7 +187,7 @@ export const EN_UI = {
   'Workers 진행 상황: 일하는 Workers / 전체 작업 · 허락을 기다리는 Workers (누르면 목록)': 'Worker progress: working / all tasks · waiting for your OK (click for the list)',
   'Workers 목록': 'Worker list',
   '보기': 'View',
-  'Orchestrator가 연 Terminal: {0}': 'Terminal opened by Orchestrator: {0}',
+  'Orchestrator가 연 터미널: {0}': 'Terminal opened by Orchestrator: {0}',
   'Orchestrator 보기': 'View Orchestrator',
   '일하는 Workers를 모두 멈추고 그 탭들을 닫아요. Orchestrator에게도 알려요.': 'Stops all working Workers and closes their tabs. Orchestrator is told too.',
   '모두 멈춤': 'Stop all',
@@ -489,6 +489,8 @@ export const EN_UI = {
   '이 프로젝트의 파일 보기 (Ctrl+Shift+E)': 'Show this project’s files (Ctrl+Shift+E)',
   '왼쪽 목록: 터미널 ↔ 파일': 'Left list: terminals ↔ files',
   '자동 수락': 'Auto-accept',
+  'git 상태는 git이 있어야 보여요. 없으면 터미널에 xcode-select --install 을 입력해 설치할 수 있어요.':
+    'Git status needs git. If it’s missing, type xcode-select --install in a terminal to install it.',
   '모두 자동 수락': 'Accept everything',
   '모두 자동 수락을 켤까요?': 'Turn on Accept everything?',
   '프로젝트 폴더 밖의 일만 묻고, 지우기, 올리기, 외부로 보내기도 바로 해요. 언제든 같은 단추에서 다시 바꿀 수 있어요.':

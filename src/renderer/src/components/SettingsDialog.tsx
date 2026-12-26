@@ -189,7 +189,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
         <fieldset className="settings__group">
           <legend>{t('화면')}</legend>
-          <label className="settings__check">
+          <label
+            className="settings__check"
+            title={IS_MAC ? t('git 상태는 git이 있어야 보여요. 없으면 터미널에 xcode-select --install 을 입력해 설치할 수 있어요.') : undefined}
+          >
             <input type="checkbox" checked={settings.expertMode} onChange={(event) => void update({ expertMode: event.target.checked })} />
             {tKeys('전문가형: 바뀐 줄 보기 · 파일 찾기(Ctrl+Shift+P) · 작업별 git 상태')}
           </label>

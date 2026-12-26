@@ -1,4 +1,5 @@
 // 창 전체에서 키를 가장 먼저(capture) 받아, 앱 단축키면 처리하고 터미널로는 넘기지 않는다.
+import { closeTopDialog } from '../components/useDialogKeys'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { IS_MAC } from '../../../shared/platform'
 import { useChat } from '../state/chatStore'
@@ -102,6 +103,8 @@ function runAction(action: ShortcutAction, handlers: ShortcutHandlers): void {
       if (projectId) void run({ type: 'createTab', projectId, kind: 'shell' })
       return
     case 'closeTab': {
+      // 맥에서 ⌘W는 맨 앞에 보이는 것을 닫는다: 설정 같은 창이나 파일 보기가 먼저다
+      if (IS_MAC && closeTopDialog()) return
       // PowerShell(닫을 수 없다)이나 터미널을 덮은 창을 보고 있으면, 뒤에 숨은 터미널을 닫지 않는다.
       if (ui.isGlobalShellActive || isCenterCovered()) return
       const tab = centerTabOf(workspace, views)
