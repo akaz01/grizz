@@ -229,6 +229,22 @@ describe('우편함', () => {
       await expect.poll(() => existsSync(join(mailbox, `${ID}.res`)), { timeout: 5000 }).toBe(true)
     })
 
+    it('남의 요청(고친 시각이 미래인 것까지)과 요청 이름의 폴더가 많아도 내 요청을 바로 처리하고, 미래의 것은 남겨 두지 않는다', async () => {
+      const { project, token, mailbox } = setup()
+      mkdirSync(mailbox, { recursive: true })
+      const future = new Date(Date.now() + 3_600_000)
+      const idOf = (prefix: string, index: number): string => prefix + index.toString(16).padStart(32 - prefix.length, '0')
+      for (let index = 0; index < 120; index++) {
+        const path = join(mailbox, `${idOf('0', index)}.req`)
+        writeFileSync(path, signedLine(token, 'ping', { tabId: 'someone-else' }))
+        if (index % 2 === 0) utimesSync(path, future, future)
+        mkdirSync(join(mailbox, `${idOf('1', index)}.req`))
+        writeFileSync(join(mailbox, `${idOf('2', index)}.res`), '')
+      }
+      expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), 2500)).toMatchObject({ ok: true })
+      await expect.poll(() => readdirSync(mailbox).filter((name) => /^0.*\.req$/.test(name)).length, { timeout: 8000 }).toBe(0)
+    }, 15_000)
+
     it('요청을 쓰기 전에, 폴더가 밖을 가리키는 링크면 그곳에 아무것도 만들지 않는다', async () => {
       const { elsewhere, mailbox } = prepared()
       const project = join(elsewhere, '..', 'linked')

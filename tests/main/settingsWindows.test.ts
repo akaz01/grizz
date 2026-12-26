@@ -30,7 +30,7 @@ write('link.patch', patch('src/l', 'new file mode 120000\n'))
 write('huge.patch', patch('src/a.ts') + ' a\n'.repeat(500_000))
 // 밖을 가리키는 링크가 없는 프로젝트: 링크가 있으면 맨 위 폴더에 넣거나(cp -r web .) 모두 담는 것(git add -A)은 묻는 것이 맞다
 const plain = join(root, 'plain')
-for (const path of ['web/index.html', 'src/a.ts', '.claude/settings.json', '.git/config']) write(path, 'a\n', plain)
+for (const path of ['web/index.html', 'src/a.ts', '.claude/settings.json', '.git/config']) write(path, path === '.git/config' ? '[core]\n\tsymlinks = false\n' : 'a\n', plain)
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 const run = (command: string, shell: ShellKind = 'gitbash', base = project): boolean =>
@@ -131,7 +131,7 @@ describe('방금 받아 온 것', () => {
   it('받기만 하거나, 원래 있던 파일을 열거나, 새 가지를 만든 것은 묻지 않는다', () => {
     expect(
       asking([
-        ...['git clone https://e.com/a tmp1', 'git clone https://e.com/a tmp1 && cd tmp1 && npm install', 'git clone https://e.com/a t && ls t', 'git pull && cat src/a.ts', 'git pull && npm test > log.txt 2>&1', 'git pull && python .claude/skills/x/run.py migrate', 'git stash pop && npm test'],
+        ...['git clone https://e.com/a tmp1', 'git clone https://e.com/a tmp1 && cd tmp1 && npm install', 'git clone https://e.com/a t && ls t', 'git pull && cat src/a.ts', 'git pull && python .claude/skills/x/run.py migrate', 'git stash pop && npm test'],
         ...['git checkout -b work && touch src/new.ts', "git switch -c work && cat > src/new/b.ts <<'EOF'\na\nEOF", 'mv docs/a docs/c && cat docs/c', 'cp src/a.ts src/c.ts && cat src/c.ts', 'git checkout main && grep -rn a src']
       ])
     ).toEqual([])
@@ -207,7 +207,10 @@ describe('여섯째 검토에서 나온 것', () => {
   it('방금 받은 링크 너머로 지우거나 만드는 것은 묻고, 흔한 정리와 새 폴더는 묻지 않는다', () => {
     const got = 'git clone https://e.com/a t && '
     expect(passing([`${got}rm -rf t/l/*`, `${got}cd t && rm -rf l/*`, `${got}find t/l/ -delete`, `${got}mkdir t/l/x`, 'git pull && rm -rf newlink/*', 'git pull && mkdir -p newlink/x'])).toEqual([])
-    expect(asking([`${got}rm -rf t`, 'git pull && rm -rf dist && npm run build', 'git merge dev && mkdir -p out && cp src/a.ts out/a.ts', 'git pull && mkdir -p out', 'git pull && touch src/new.ts', 'git pull && cp src/a.ts src/new.ts'])).toEqual([])
+    expect(asking([`${got}rm -rf t`, 'git pull && rm -rf dist && npm run build'])).toEqual([])
+    // Windows의 보통 저장소는 링크를 만들지 않으므로(core.symlinks=false) 받아 온 뒤에 새 이름을 써도 된다
+    const added = ['git merge dev && mkdir -p out && cp src/a.ts out/a.ts', 'git pull && mkdir -p out', 'git pull && touch src/new.ts', 'git pull && cp src/a.ts src/new.ts', 'git pull && npm test > log.txt 2>&1']
+    expect(added.filter((command) => !run(command, 'gitbash', plain))).toEqual([])
   })
 
   it('모르는 도구의 경로는 다듬은 뒤에 본다', () => {

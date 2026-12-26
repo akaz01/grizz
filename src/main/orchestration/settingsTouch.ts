@@ -4,8 +4,9 @@ import { statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import type { ShellCommand, ShellWord } from '../../shared/shellWords'
-import { globHitsSettings, holdsSettings, isSettingsPlace, listsSettings } from './guardedSettings'
-import { lookablePath, type ProgramUse } from './optionSpec'
+import { globHitsSettings, holdsSettings, isSettingsPlace, listsSettings, type SettingsSearch } from './guardedSettings'
+import { GIT_CHANGES } from './gitRules'
+import { lookablePath, readOptions, type ProgramUse } from './optionSpec'
 import { beforeWildcard, expandBraces, isAbsentName, splitList } from './projectPlace'
 import { cmdletOf } from './windowsRules'
 
@@ -33,6 +34,9 @@ const WRITERS = setOf(
   `cp mv tee touch sed copy move ren rename cpi mi rni ni sc ac clc set-content add-content clear-content out-file copy-item move-item rename-item new-item export-csv tee-object
    rm del erase rd rmdir ri remove-item`
 )
+const REMOVERS = setOf('rm del erase rd rmdir ri remove-item')
+/** 만들어 낸 것이라 통째로 지우는 일이 흔한 폴더: 아주 커서 속을 다 볼 수 없고, 고칠 설정이 들지 않는다 */
+const BUILT_FOLDERS = setOf('node_modules dist build out target coverage bin obj .next .nuxt .turbo .cache .vite .parcel-cache .pytest_cache __pycache__ .venv venv tmp temp test-results playwright-report')
 const RENAMERS = setOf('ren rename rni rename-item')
 /** 옮기면 원래 자리의 것이 없어진다 */
 const MOVERS = setOf('mv move mi move-item')
@@ -173,11 +177,11 @@ function deletedNames(args: readonly string[]): string[] | null {
 
 /** 이름을 적지 않고 고른 파일들(find -delete, 앞의 목록, del /s) 가운데 설정이 있는지 */
 function picksSettings({ name, args }: Program, piped: readonly (readonly ShellWord[])[], { project, shell, places }: Scene): boolean {
-  const lists = (listings: readonly Listing[]): boolean =>
+  const lists = (listings: readonly Listing[], match: SettingsSearch['match'] = 'name'): boolean =>
     listings.some(({ folder, patterns, isRecursive }) =>
       places.some((place) => {
         const path = lookablePath(place, folder, shell)
-        return path !== null && listsSettings(project, path, patterns, isRecursive)
+        return path !== null && listsSettings(project, path, { patterns, isRecursive: isRecursive || match !== 'name', match })
       })
     )
   if (name === 'find' && shell === 'gitbash') {
@@ -190,12 +194,49 @@ function picksSettings({ name, args }: Program, piped: readonly (readonly ShellW
   const isPiped = piped.length > 0 && shell === 'powershell' && cmdletOf(name) !== undefined && ['get-childitem', 'get-item'].includes(cmdletOf(piped[0][0]?.text ?? '') ?? '')
   if (isPiped) {
     const listings = listingsOf(piped[0].slice(1).map(({ text }) => text), shell)
+    // 고른 폴더를 통째로 지우거나 옮긴다
+    const isWhole = listings.some(({ isRecursive }) => isRecursive) ? 'any' : 'first'
+    if (MOVERS.has(name) || args.some((arg) => /^-r/i.test(arg)) ? lists(listings, isWhole) : false) return true
     // 폴더가 아니라 설정 파일 하나를 바로 고를 수도 있다
     if (lists(listings) || listings.some(({ folder }) => places.some((place) => isSettingsPlace(project, place, folder, shell)))) return true
   }
   if (shell === 'cmd') return ['del', 'erase'].includes(name) && lists(listingsOf(args, shell).filter(({ isRecursive }) => isRecursive))
   // 적은 폴더를 통째로 지우는 것(Remove-Item dist -Recurse)은 이름으로 이미 보았다
-  return cmdletOf(name) === 'remove-item' && lists(listingsOf(args, shell).filter(({ patterns, isRecursive }) => isRecursive && patterns !== null))
+  return cmdletOf(name) === 'remove-item' && lists(listingsOf(args, shell).filter(({ patterns, isRecursive }) => isRecursive && patterns !== null), 'any')
+}
+
+/** 폴더째 지우면 함께 지워지는 설정이 속에 있는지 */
+function removesSettings(words: readonly string[], { project, shell, places }: Scene): boolean {
+  return words.some((word) =>
+    (splitList(word, shell) ?? ['.']).some((path) => {
+      const last = path.split(/[\\/]+/).filter(Boolean).pop() ?? ''
+      if (last.startsWith('-') || BUILT_FOLDERS.has(last.toLowerCase())) return false
+      const folder = beforeWildcard(path)
+      const isWild = folder !== path
+      return places.some((place) => {
+        const full = lookablePath(place, folder, shell)
+        // 별표가 가운데에 있으면(docs/*/x) 어느 폴더든 될 수 있다
+        const isLast = win32.join(folder, last) === win32.normalize(path.replace(/[\\/]+$/, ''))
+        return full !== null && listsSettings(project, full, { patterns: isWild ? [last] : null, isRecursive: true, match: isWild && isLast ? 'first' : 'any', skipsGit: true, seesDots: shell !== 'gitbash' })
+      })
+    })
+  )
+}
+
+/** 저장소에 담지 않은 파일을 모두 치우는 git 명령(clean, stash -u)이 설정까지 치우는지 */
+function sweepsSettings(args: readonly string[], { project, places }: Scene): boolean {
+  const { sub, rest } = gitParts(args)
+  if (sub !== 'clean' && sub !== 'stash') return false
+  // 값(-e n)이나 -- 뒤의 이름을 옵션으로 잘못 읽지 않게, 규칙과 똑같이 읽는다
+  const read = readOptions(rest.map((text) => ({ text, isQuoted: false, isExpanded: false })), GIT_CHANGES[sub])
+  if (!read) return true
+  const has = (...names: readonly string[]): boolean => names.some((name) => read.given.has(name))
+  const isStash = sub === 'stash'
+  if (isStash ? !has('-u', '-a', '--include-untracked', '--all') || !['push', 'save', undefined].includes(read.names[0]) : has('-n', '--dry-run')) return false
+  const specs = (isStash ? read.names.slice(1) : read.names).map((word) => ({ name: plainPathspec(word), isFromTop: word.startsWith(':') })).filter(({ name }) => name !== '')
+  // 적지 않았거나 뺄 것만 적었으면 전체다. stash는 어디서 하든 저장소 전체를 본다
+  const folders = specs.length > 0 ? specs.flatMap(({ name, isFromTop }) => (isFromTop ? [project] : places).map((place) => win32.resolve(place, beforeWildcard(name)))) : isStash ? [project] : places
+  return folders.some((folder) => listsSettings(project, folder, { patterns: null, isRecursive: true, skipsGit: true }))
 }
 
 /** git이 경로 앞의 표기(:/, :(top), :!)를 뗀 이름. 빼라는 표기면 빈 글 */
@@ -208,7 +249,9 @@ function plainPathspec(word: string): string {
 /** git의 별표는 점으로 시작하는 폴더 속에도 맞고, git rm과 git mv는 폴더 속을 모두 지우거나 옮긴다 */
 function pathspecHitsSettings({ args }: Program, words: readonly string[], { project, shell, places }: Scene): boolean {
   const { sub } = gitParts(args)
-  const specs = words.map((word) => ({ name: plainPathspec(word), isFromTop: word.startsWith(':') })).filter(({ name }) => name !== '')
+  const given = words.map((word) => ({ name: plainPathspec(word), isFromTop: word.startsWith(':') })).filter(({ name }) => name !== '')
+  // 뺄 것만 적으면 나머지 전부다
+  const specs = given.length === 0 && words.length > 0 ? [{ name: '.', isFromTop: true }] : given
   // git mv 의 맨 뒤는 받는 곳이다
   const isWhole = (index: number): boolean => sub === 'rm' || (sub === 'mv' && index < specs.length - 1)
   return specs.some(({ name, isFromTop }, index) =>
@@ -216,7 +259,7 @@ function pathspecHitsSettings({ args }: Program, words: readonly string[], { pro
       const isWild = /[*?[]/.test(name)
       const path = lookablePath(place, beforeWildcard(name), shell)
       if (path === null || (!isWild && isSettingsPlace(project, place, name, shell))) return true
-      return (isWild || isWhole(index)) && listsSettings(project, path, isWild ? [name.split('/').pop() ?? '*'] : null, true, true)
+      return (isWild || isWhole(index)) && listsSettings(project, path, { patterns: isWild ? [name.split('/').pop() ?? '*'] : null, isRecursive: true, match: 'any', skipsGit: true })
     })
   )
 }
@@ -234,7 +277,8 @@ export function touchesSettings(command: ShellCommand, use: ProgramUse | null, p
   if (RENAMERS.has(program.name) && use.words.length > 2) return true
   const words = changedWords(program, use, scene)
   if (words.some((word) => namesSettings(word, scene, isWriter))) return true
-  if (program.name === 'git' && pathspecHitsSettings(program, use.words, scene)) return true
+  if (program.name === 'git' && (pathspecHitsSettings(program, use.words, scene) || sweepsSettings(program.args, scene))) return true
+  if (REMOVERS.has(program.name) && removesSettings(use.words, scene)) return true
   if (program.name === 'git' && words.some((word) => /[*?[]/.test(word) && /settings|claude|codex|gemini|agent|mcp|npmrc/i.test(word))) return true
   if (shell !== 'gitbash' && isWriter && use.words.some((word) => (splitList(word, shell) ?? []).some((path) => scene.places.some((folder) => globHitsSettings(project, folder, path))))) return true
   // 폴더째 옮기거나 베끼면 속의 설정도 함께 간다

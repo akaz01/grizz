@@ -8,10 +8,11 @@ import type { ShellKind } from '../../shared/ipc'
 import { PLAIN_GLOB } from '../../shared/plainCommand'
 import { CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ApprovalRequest } from './approvalQueue'
-import { isSettingsPlace } from './guardedSettings'
+import { isSettingsPlace, listsSettings } from './guardedSettings'
 import { readCommandPlace } from './insideCommand'
 import { withinLimits } from './lookLimit'
-import { expandBraces, isInsideProject, isPathInside, isWordInside, realLocation, withoutTail, type Places } from './projectPlace'
+import { lookablePath } from './optionSpec'
+import { beforeWildcard, expandBraces, isAbsentName, isInsideProject, isPathInside, isWordInside, realLocation, withoutTail, type Places } from './projectPlace'
 import { t } from '../../shared/i18n'
 import { AGENT_LABEL } from '../../shared/settings'
 
@@ -49,6 +50,14 @@ const COMMAND_FIELD = /^(?:\w*(?:command|cmd)s?(?:_?lines?)?|scripts?|code|shell
 const ARGUMENT_FIELD = /^(?:args|argv|arguments|params|parameters)$/i
 /** 이름에 이런 말이 든 MCP 도구는 무엇이든 실행할 수 있다 */
 const RUNS_COMMANDS = /shell|bash|terminal|powershell|exec|command|process|spawn|(?:^|_)(?:run|cmd|eval)(?:_|$)/i
+/** 이름에 이런 말이 든 모르는 도구는 적은 폴더를 통째로 지우거나 옮기거나 베낄 수 있다 */
+const HANDLES_FOLDERS = /delet|remov|clear|clean|empty|wipe|purge|trash|eras|mov|renam|cop(?:y|ie)|sync|mirror|replace|extract|unzip|unlink|destroy|nuke|prune|(?:^|_)(?:rm|cp|mv|rmdir)(?:_|$)/i
+/** 받는 곳에 있던 것까지 치울 수 있는 도구 (rsync --delete 처럼) */
+const REPLACES_TARGET = /sync|mirror|replace/i
+/** 저장소를 통째로 베끼거나 옮기면 그 .git의 설정과 hook도 함께 간다 */
+const CARRIES_FOLDERS = /mov|renam|cop(?:y|ie)|sync|mirror|(?:^|_)(?:cp|mv)(?:_|$)/i
+const SOURCE_FIELD = /^(?:src|source|from|old)/i
+const TARGET_FIELD = /^(?:dst|dest|destination|to$|target|new|into|output)/i
 /** 경로로 볼 글의 최대 길이. 더 길거나 여러 줄이면 이야기다 */
 const MAX_PATH_TEXT = 260
 /** 글이 명령이나 코드인 도구 가운데 셸 도구가 아닌 것 */
@@ -65,7 +74,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * 그런 경로는 프로젝트 안의 이름처럼 보여도 어디인지 모르는 것이다.
  */
 function isLiteralPath(file: unknown): file is string {
-  return typeof file === 'string' && file !== '' && file.trim() === file && !/[\x00-\x1F]/.test(file) && !/^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{))/i.test(file)
+  return typeof file === 'string' && file !== '' && file.trim() === file && !/[\x00-\x1F]/.test(file) && !/^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{))|:\$\w/i.test(file)
 }
 
 /** 프로젝트 폴더 안이고, 지키는 곳이 아닌 파일인지. (읽을 때는 프로젝트 폴더 자신도 된다) */
@@ -194,7 +203,7 @@ function staysInside(toolName: string, fields: Record<string, unknown>, projectP
     // 서버가 어떤 셸을 쓰는지 모르므로 $이름 이 있으면 묻는다
     const commands = commandsIn(fields)
     if (commands.length === 0 && RUNS_COMMANDS.test(toolName)) return false
-    return commands.every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where) && !namesSettings(text, projectPath, where.places))
+    return commands.every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where) && !namesSettings(text, projectPath, where.places)) && !(HANDLES_FOLDERS.test(toolName) && handledTexts(fields, REPLACES_TARGET.test(toolName)).some((text) => holdsSettingsInside(text, projectPath, where.places, !CARRIES_FOLDERS.test(toolName))))
   }
   const given = withFolder(toolName, tool, fields)
   const file = given[tool.path]
@@ -211,6 +220,33 @@ function namesSettings(text: string, projectPath: string, places: readonly strin
   const plain = text.trim()
   if (plain === '' || plain.includes('\n') || win32.normalize(plain).length > MAX_PATH_TEXT) return false
   return [plain, plain.replace(/^[^=\\/]*=/, '')].some((path) => path !== '' && places.some((folder) => isSettingsPlace(projectPath, folder, path, 'gitbash')))
+}
+
+/** 통째로 다룰 수 있는 곳들. 베끼거나 옮길 때 받는 곳은 뺀다. 경로를 칸의 이름으로 적기도 한다({docs: true}) */
+function handledTexts(value: unknown, hasTarget: boolean): string[] {
+  if (typeof value === 'string') return [value]
+  if (Array.isArray(value)) return value.flatMap((item) => handledTexts(item, hasTarget))
+  if (!isRecord(value)) return []
+  const keys = Object.keys(value)
+  const hasSource = keys.some((key) => SOURCE_FIELD.test(key))
+  return keys.filter((key) => hasTarget || !(hasSource && TARGET_FIELD.test(key))).flatMap((key) => [...(typeof value[key] === 'string' || Array.isArray(value[key]) ? [] : [key]), ...handledTexts(value[key], hasTarget)])
+}
+
+/** 적은 폴더(별표와 묶음 포함) 속에 묻는 규칙을 정하는 설정이 있는지 */
+function holdsSettingsInside(text: string, projectPath: string, places: readonly string[], skipsGit: boolean): boolean {
+  const given = text.trim()
+  if (given === '' || given.includes('\n')) return false
+  const names = expandBraces(given)
+  if (!names) return true
+  return names.map((name) => win32.normalize(name || '.')).some((path) => {
+    if (path.length > MAX_PATH_TEXT) return false
+    const folder = beforeWildcard(path)
+    const patterns = folder === path ? null : [path.split(/[\\/]+/).pop() ?? '*']
+    return places.some((place) => {
+      const full = lookablePath(place, folder, 'gitbash')
+      return full !== null && !isAbsentName(place, path) && listsSettings(projectPath, full, { patterns, isRecursive: true, match: 'any', skipsGit })
+    })
+  })
 }
 
 /** 이름을 찾는 무늬가 그 폴더들 안에 머무는지 */

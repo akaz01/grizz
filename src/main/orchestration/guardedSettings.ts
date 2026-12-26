@@ -51,6 +51,9 @@ function couldNameSettings(part: string, next: string | undefined, isLoose: bool
   return SETTINGS_NAMES.some((name) => couldMatch(pattern, name)) || (couldMatch(pattern, GIT_FOLDER) && !(next !== undefined && GIT_PLAIN.test(next)))
 }
 
+/** 이 무늬로 고른 이름에 그런 설정이 들 수 있는지 */
+export const couldPickSettings = (pattern: string): boolean => SETTINGS_NAMES.some((name) => couldMatch(looser(pattern), name))
+
 /** 프로젝트에서 본 경로의 조각들이 그런 설정을 가리키는지 */
 const areSettings = (parts: readonly string[], isLoose = false): boolean =>
   parts.some((part, index) => {
@@ -80,7 +83,8 @@ export function isSettingsPlace(project: string, folder: string, name: string, s
 }
 
 interface Found {
-  names: readonly string[]
+  /** 설정마다, 훑은 폴더에서 본 경로의 조각들 */
+  paths: readonly (readonly string[])[]
   /** 다 훑지 못했다 */
   isCut: boolean
 }
@@ -88,24 +92,24 @@ interface Found {
 /** 폴더 속에 든 설정의 이름들. above: 이 폴더가 그 아래에 있다고 볼 조각들 */
 function settingsUnder(folder: string, above: readonly string[], isRecursive: boolean, skipsGit = false): Found {
   return rememberedAnswer(`under\0${isRecursive}\0${skipsGit}\0${above.join('/')}\0${folder}`, () => {
-    const names: string[] = []
+    const paths: string[][] = []
     let left = MAX_ENTRIES
     const pending = [{ path: folder, parts: above }]
     for (let next = pending.pop(); next; next = pending.pop()) {
       const entries = entriesOf(next.path) ?? []
       spendNames(entries.length)
       left -= entries.length
-      if (left < 0) return { names, isCut: true }
+      if (left < 0) return { paths, isCut: true }
       for (const entry of entries) {
         if (skipsGit && entry.name.toLowerCase() === GIT_FOLDER) continue
         const parts = [...next.parts, plainPart(entry.name)]
         const isSettings = areSettings(parts)
-        if (isSettings) names.push(entry.name)
+        if (isSettings) paths.push(parts.slice(above.length))
         const isInGit = next.parts.some((part) => part.toLowerCase() === GIT_FOLDER)
         if (isRecursive && entry.isDirectory() && entry.name.toLowerCase() !== 'node_modules' && (isSettings || !isInGit)) pending.push({ path: win32.join(next.path, entry.name), parts })
       }
     }
-    return { names, isCut: false }
+    return { paths, isCut: false }
   })
 }
 
@@ -140,14 +144,27 @@ export async function findNestedSettings(project: string): Promise<string[] | nu
 
 /** 폴더를 베끼거나 옮기면 함께 가는 설정이 속에 있는지 (.claude 폴더 자신의 이름은 부르는 쪽이 본다) */
 export function holdsSettings(folder: string): boolean {
-  const { names, isCut } = settingsUnder(folder, [], true)
-  return isCut || names.length > 0
+  const { paths, isCut } = settingsUnder(folder, [], true)
+  return isCut || paths.length > 0
 }
 
-/** 폴더 속의 설정 가운데 이 무늬에 맞는 이름이 있는지. patterns가 null이면 모든 이름. skipsGit: git 명령은 .git 속을 건드리지 않는다 */
-export function listsSettings(project: string, folder: string, patterns: readonly string[] | null, isRecursive: boolean, skipsGit = false): boolean {
-  const { names, isCut } = settingsUnder(folder, relativeParts(project, folder), isRecursive, skipsGit)
-  return isCut || names.some((name) => patterns === null || patterns.some((pattern) => couldMatch(looser(pattern), name)))
+export interface SettingsSearch {
+  /** 이 무늬에 맞는 것만. null이면 모두 */
+  patterns: readonly string[] | null
+  isRecursive: boolean
+  /** 무늬와 견줄 것. name: 설정의 이름, first: 폴더 바로 아래의 이름(폴더째 지울 때), any: 그 사이의 어느 이름이든 */
+  match?: 'name' | 'first' | 'any'
+  /** .git 속은 보지 않는다: git 명령은 건드리지 않고, 아래 폴더에 받아 둔 저장소를 지우는 것은 흔한 일이다 */
+  skipsGit?: boolean
+  /** 별표가 점으로 시작하는 이름에도 맞는지 (Git Bash만 아니다) */
+  seesDots?: boolean
+}
+
+/** 폴더 속에 고르려는 설정이 있는지 */
+export function listsSettings(project: string, folder: string, { patterns, isRecursive, match = 'name', skipsGit = false, seesDots = true }: SettingsSearch): boolean {
+  const { paths, isCut } = settingsUnder(folder, relativeParts(project, folder), isRecursive, skipsGit)
+  const isPicked = (name: string): boolean => (patterns ?? ['*']).some((pattern) => (seesDots || pattern.startsWith('.') || !name.startsWith('.') || patterns === null) && couldMatch(looser(pattern), name))
+  return isCut || paths.some((parts) => (match === 'any' ? parts : match === 'first' ? parts.slice(0, 1) : parts.slice(-1)).some(isPicked))
 }
 
 /** 점으로 시작하는 이름에도 맞는 별표(PowerShell, cmd)가 지금 있는 설정에 맞는지 */

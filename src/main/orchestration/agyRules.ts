@@ -148,6 +148,8 @@ const GIT_REACHES_UP = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:${Object.keys(GIT
 const ROOTED = String.raw`["\x27=]/[A-Za-z0-9_.]|["\x27][A-Za-z]:[^/\x5C ]`
 /** 묻는 규칙이나 저절로 도는 명령을 정하는 설정(guardedSettings.ts). 글자만 보므로 읽는 줄도 묻는다 */
 const PERMISSIONS = String.raw`\.(?:claude|codex|gemini|npmrc|mcp\.json)|(?:^|[^A-Za-z0-9])[._]agents?(?:$|[^A-Za-z0-9])|\.git[/\x5C]+(?:config|hooks|modules|worktrees|info|commondir|gitdir|rebase|sequencer)|(?:claude|codex|gemini|agents?|npmrc|mcp|git)~[0-9]`
+/** 저장소에 담지 않은 파일을 모두 치운다: 담지 않은 설정(.claude/settings.local.json 등)까지 */
+const SWEEPS = String.raw`git(?:\.exe)?(?:[ ]+-[^ ]+(?:[ ]+[^- ][^ ]*)?)*[ ]+(?:clean|stash[ ]+(?:(?:push|save)[ ]+(?:.*[ ])?|(?:-[^ ]+[ ]+)*)(?:-[a-z]*[ua][a-z]*|--include-untracked|--all))(?:$|[^A-Za-z0-9-])`
 /** 메일로 된 패치와 패치 파일은 무엇을 고치는지 글자로 알 수 없다 */
 const APPLIES_PATCH = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:am|apply)(?:$|[ ])`
 const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack|cross-env|\.bin)(?:$|[/\x5C])|cd[ ].*node_modules`
@@ -162,7 +164,7 @@ const anywhere = (bodies: readonly string[]): string => `(?is).*(?:${bodies.join
 
 /** 모두 자동 수락에서도 묻는 줄 */
 export const outsideLine = ({ path, links, isRepositoryAbove }: AgyProject): string =>
-  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, PERMISSIONS, APPLIES_PATCH, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, GH_RISKY, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
+  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, PERMISSIONS, SWEEPS, APPLIES_PATCH, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, GH_RISKY, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
 
 /** 폴더 전체를 찾거나 고친 내용을 보여 주어 비밀 파일의 속이 나올 수 있는 것 */
 const SHOWS_FILES = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:diff|show|grep)(?:$|[ ])|git(?:\.exe)?[ ](?:.*[ ])?log[ ](?:.*[ ])?(?:-p|-u|--patch|-U[0-9]+|--word-diff)|grep[ ](?:.*[ ])?-[a-z]*r|(?:^|[ ;&|])rg(?:\.exe)?[ ]|(?:^|[ ;&|])(?:cat|type|gc|Get-Content|head|tail|sed|sls|Select-String|[ef]?grep)[ ].*[*?]`

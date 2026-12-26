@@ -3,6 +3,7 @@
 import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import type { ShellWord } from '../../shared/shellWords'
+import { plainPath } from './projectPlace'
 
 export interface OptionSpec {
   /** 값이 없는 한 글자 옵션들 */
@@ -153,7 +154,7 @@ export const isOption = (word: string): boolean => word.startsWith('-') && word.
  * 있는지 보기만 해도 그 서버에 접속하고, 답이 없으면 앱이 오래 멈춘다.
  */
 export function lookablePath(folder: string, name: string, shell: ShellKind): string | null {
-  const path = win32.resolve(folder, shell === 'gitbash' ? name.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : name)
+  const path = plainPath(win32.resolve(folder, shell === 'gitbash' ? name.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : name))
   // 다른 드라이브도 네트워크에 연결된 것일 수 있다
   return win32.parse(path).root.toLowerCase() === win32.parse(win32.resolve(folder)).root.toLowerCase() ? path : null
 }

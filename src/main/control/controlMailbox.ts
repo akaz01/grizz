@@ -21,6 +21,8 @@ const CHECK_INTERVAL_MS = 1000
 // 가져가지 않은 응답·쓰다 만 파일은 이만큼 지나면 지운다.
 const STALE_MS = 60_000
 const MAX_FILES_PER_SCAN = 50
+/** 한 번에 열어 보는 요청의 최대 수 (남의 요청은 그대로 두므로 처리한 수에 들지 않는다) */
+const MAX_REQUESTS_SEEN = 2000
 // 설치판과 Store판이 같은 프로젝트를 함께 열었을 때: 모르는 탭의 요청은 주인이 가져가게 이만큼 두었다가, 그대로면 거절한다.
 const FOREIGN_GRACE_MS = 3000
 const REQUEST_FILE = /^([0-9a-f]{32})\.req$/
@@ -37,6 +39,8 @@ interface WatchedMailbox {
   timer: ReturnType<typeof setInterval>
   isScanning: boolean
   needsRescan: boolean
+  /** 요청이 아주 많을 때 다음에 볼 자리 */
+  seen: number
 }
 
 /** 링크(심볼릭 링크·정션)로 다른 곳을 가리키는 폴더면 쓰지 않는다. (엉뚱한 곳의 파일을 지우지 않게) */
@@ -105,7 +109,8 @@ export class ControlMailboxes {
       watcher: null,
       timer: setInterval(() => this.tick(dir, entry), CHECK_INTERVAL_MS),
       isScanning: false,
-      needsRescan: false
+      needsRescan: false,
+      seen: 0
     }
     entry.timer.unref()
     this.watched.set(dir, entry)
@@ -141,33 +146,47 @@ export class ControlMailboxes {
       do {
         entry.needsRescan = false
         if (!(await isRealFolder(dir)) || !(await isRealFolder(join(dir, '..')))) return
-        const names = await readdir(dir).catch(() => [] as string[])
-        // 이름이 앞서는 쓸데없는 파일이 많아도 진짜 요청이 밀리지 않게, 아는 모양만 센다
-        for (const name of names.filter((name) => REQUEST_FILE.test(name) || LEFTOVER_FILE.test(name)).slice(0, MAX_FILES_PER_SCAN)) {
-          const id = REQUEST_FILE.exec(name)?.[1]
-          if (id) await this.handleRequest(dir, id)
-          else if (LEFTOVER_FILE.test(name)) await this.removeIfStale(join(dir, name))
+        const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+        // 진짜 폴더는 요청이 아니다. (폴더를 가리키는 링크는 여기서 폴더로 보이지 않는다)
+        const names = entries.filter((item) => !item.isDirectory()).map((item) => item.name)
+        // 쓸데없는 것이 앞에 많아도 진짜 요청이 밀리지 않게, 처리한 것만 센다
+        let handled = 0
+        const requests = names.filter((item) => REQUEST_FILE.test(item))
+        // 다 보지 못할 만큼 많으면 다음에는 이어서 본다
+        const start = requests.length > MAX_REQUESTS_SEEN ? entry.seen % requests.length : 0
+        entry.seen = start + MAX_REQUESTS_SEEN
+        for (const name of [...requests.slice(start), ...requests.slice(0, start)].slice(0, MAX_REQUESTS_SEEN)) {
+          if (handled >= MAX_FILES_PER_SCAN) break
+          if (await this.handleRequest(dir, REQUEST_FILE.exec(name)?.[1] ?? '')) handled++
         }
+        for (const name of names.filter((item) => LEFTOVER_FILE.test(item)).slice(0, MAX_FILES_PER_SCAN)) await this.removeIfStale(join(dir, name))
       } while (entry.needsRescan)
     } finally {
       entry.isScanning = false
     }
   }
 
-  private async handleRequest(dir: string, id: string): Promise<void> {
+  /** 요청 하나를 가져간다. 남의 것이라 두었거나 이미 없으면 false */
+  private async handleRequest(dir: string, id: string): Promise<boolean> {
     const requestPath = join(dir, `${id}.req`)
     let line: string | null
     try {
       const request = await readRequest(requestPath)
-      if (!request) return await rm(requestPath, { force: true }) // 링크면 링크만 지워진다
+      if (!request) {
+        await rm(requestPath, { force: true }) // 링크면 링크만 지워진다
+        return true
+      }
       line = request.line
-      if (line !== null && Date.now() - request.modifiedAt < FOREIGN_GRACE_MS && this.verifier.isForeign(line)) return
+      // 고친 시각이 미래로 적힌 것은 기다려 주지 않는다: 그대로 두면 끝없이 남는다
+      const isFresh = Math.abs(Date.now() - request.modifiedAt) < FOREIGN_GRACE_MS
+      if (line !== null && isFresh && this.verifier.isForeign(line)) return false
       await rm(requestPath, { force: true })
     } catch {
-      return // 이미 처리했거나 지워졌다.
+      return false // 이미 처리했거나 지워졌다.
     }
     // 답이 늦는 요청(`mterm wait`)이 다른 요청을 막지 않게, 기다리지 않고 따로 처리한다.
     void this.reply(dir, id, line)
+    return true
   }
 
   private async reply(dir: string, id: string, line: string | null): Promise<void> {

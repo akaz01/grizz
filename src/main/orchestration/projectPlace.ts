@@ -40,16 +40,38 @@ const WILDCARD = /[*?]|\[[^\]]*\]/
 const EXPANDED_START = /^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{|PWD|PROFILE))/i
 /** 어느 곳에 있든 환경 변수로 읽힐 수 있는 것 */
 const VARIABLE = /%[A-Za-z_][\w()]+%|\$(?:HOME|PROFILE|PSHOME|env:)|\$\{/i
-/** 글을 코드로 불러오는 주소(data:text/javascript,…)와, JSON이 다른 글자로 푸는 \\u002e, 주소가 푸는 %2e */
-const HIDDEN_CODE = /(?:^|[^\w])data:[^\s,]*,|\\u[0-9a-f]{4}|%(?:2e|2f|5c)/i
+/** 폴더를 다른 이름으로 부르는 것(out::$INDEX_ALLOCATION), 글을 코드로 불러오는 주소(data:text/javascript,…)와, JSON이 다른 글자로 푸는 \\u002e, 주소가 푸는 %2e */
+const HIDDEN_CODE = /(?:^|[^\w])data:[^\s,]*,|\\u[0-9a-f]{4}|%(?:2e|2f|5c)|:\$(?:i30|index_allocation|bitmap|data)/i
 /** 셸마다 아무 데도 아닌 곳 */
 const NOWHERE: Readonly<Record<ShellKind, RegExp>> = { gitbash: /^\/dev\/null$/, powershell: /^nul$/i, cmd: /^nul$/i }
+
+/** Windows가 이름을 열 때 떼는 끝의 점과 빈칸을 뗀다 (정규식은 점이 수만 개인 이름에서 오래 걸린다) */
+export function withoutTail(name: string): string {
+  let end = name.length
+  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end--
+  return name.slice(0, end)
+}
+
+/**
+ * Windows가 여는 대로 적은 경로: `out.\\a` 는 `out\\a` 다. Node는 떼지 않아 없는 파일로 보므로, 디스크를 보기 전에 늘 이렇게 바꾼다.
+ * (.과 .., Go의 ... 은 그대로 둔다)
+ */
+export const plainPath = (path: string): string =>
+  /[. ](?:[\\/]|$)/.test(path)
+    ? path
+        .split(/([\\/])/)
+        .map((part) => (/^\.*$/.test(part) ? part : withoutTail(part) || part))
+        .join('')
+    : path
 
 /**
  * 링크를 따라간 실제 위치. 아직 없는 파일이면 있는 폴더까지만 따라간다.
  * 끊어진 링크이거나 볼 수 없는 곳이면 null: 거기에 쓰면 링크가 가리키는 밖에 파일이 생긴다.
  */
-export const realLocation = (path: string): string | null => rememberedPlace(path, () => findLocation(path))
+export function realLocation(path: string): string | null {
+  const plain = plainPath(path)
+  return rememberedPlace(plain, () => findLocation(plain))
+}
 
 function findLocation(path: string): string | null {
   const missing: string[] = []
@@ -179,8 +201,9 @@ function findGlobInside(path: string, folder: string, project: string): boolean 
 export const looser = (part: string): string => (part.includes('[') ? '*' : part)
 
 /** 폴더 속의 이름들. 폴더가 아니거나 없으면 null */
-export const entriesOf = (folder: string): Dirent[] | null =>
-  rememberedFolder(folder, () => {
+export function entriesOf(given: string): Dirent[] | null {
+  const folder = plainPath(given)
+  return rememberedFolder(folder, () => {
     spendLook(folder)
     try {
       return readdirSync(folder, { withFileTypes: true })
@@ -188,6 +211,7 @@ export const entriesOf = (folder: string): Dirent[] | null =>
       return null
     }
   })
+}
 
 /**
  * 폴더 속 어디엔가 밖을 가리키는 링크가 있는지. 링크를 따라 들어가는 명령(cp -r, -Recurse, git add)이 밖까지 읽게 된다.
@@ -314,13 +338,6 @@ export function expandBraces(text: string): string[] | null {
     names.push(...expanded)
   }
   return names
-}
-
-/** Windows가 이름을 열 때 떼는 끝의 점과 빈칸을 뗀다 (정규식은 점이 수만 개인 이름에서 오래 걸린다) */
-export function withoutTail(name: string): string {
-  let end = name.length
-  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end--
-  return name.slice(0, end)
 }
 
 /** 별표가 나오기 전까지의 폴더 */

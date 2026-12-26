@@ -147,6 +147,9 @@ describe('다섯째 검토에서 나온 길', () => {
     put(mixed, { 'a/secrets.properties': 'KEY=1', 'b/.env': 'KEY=1\r\nabc', 'c/a.ts': 'KEY' })
     const grep = (input: object): Promise<boolean> => grepShowsSecrets({ pattern: 'KEY', output_mode: 'content', ...input }, [mixed], mixed)
     expect([await grep({ type: 'java' }), await grep({ type: 'sh' }), await grep({ pattern: 'KEY=1.', path: 'b' }), await grep({ pattern: '1..abc', multiline: true, path: 'b' })]).toEqual([true, true, true, true])
+    // 줄 끝이 CRLF인 파일: 찾는 도구에 따라 점과 \s 가 \r 에 맞고, 줄의 끝($)이 다르다
+    put(mixed, { 'd/.env': 'A=1\r\nTOKEN=abc\r\n' })
+    for (const pattern of ['TOKEN=abc$', 'abc.', '^TOKEN', 'abc\\r', 'TOKEN=\\w+\\s', 'A=1', 'abc']) expect(await grep({ pattern, path: 'd' }), pattern).toBe(true)
     expect([await grep({ type: 'ts' }), await grep({ pattern: 'nothing.', path: 'b' })]).toEqual([false, false])
   }, GIT_TEST_TIMEOUT_MS)
 })

@@ -4,7 +4,7 @@ import { statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import type { ShellWord } from '../../shared/shellWords'
 import { isOption, joinSpecs, list, lookablePath, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse, type ReadOptions } from './optionSpec'
-import { isPlainPatch } from './guardedSettings'
+import { couldPickSettings, isPlainPatch } from './guardedSettings'
 import { gitGrep } from './unixRules'
 
 const DIFF: OptionSpec = {
@@ -257,6 +257,11 @@ export const gh: ProgramRule = (args) => {
   if (read.names.length === 0) return args.some(({ text }) => text === '--version') ? { words: [] } : null
   if (!list('pr issue run repo release workflow api label search').includes(read.names[0]) || args.some(({ text }) => text === '--')) return null
   // 압축을 풀면 어떤 이름이 나올지 모른다. jq의 env는 환경 변수(토큰)를 보여 준다
+  // 배포 파일은 이름을 골랐거나 저장할 이름을 적었을 때만
+  const isNamed = read.given.has('-O') || read.given.has('--output')
+  const patterns = [...(read.values.get('--pattern') ?? []), ...read.names.slice(2)]
+  const isPicking = isNamed || (['-p', '--pattern'].some((name) => read.given.has(name)) && !patterns.some(couldPickSettings))
+  if (read.names[0] === 'release' && read.names[1] === 'download' && !isPicking) return null
   if ((read.names[0] === 'run' && read.names[1] === 'download') || ['-q', '--jq'].flatMap((name) => read.values.get(name) ?? []).some((text) => /\benv\b|\$ENV/i.test(text))) return null
   // gh api /repos/… 는 GitHub의 주소다
   const names = read.names[0] === 'api' ? read.names.slice(1).filter((name) => !/^\/?[\w{][\w{}./?=&%:@+-]*$/.test(name) || /(?:^|\/)\.\.(?:\/|$)/.test(name)) : read.names

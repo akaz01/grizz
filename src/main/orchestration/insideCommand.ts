@@ -132,7 +132,7 @@ class Inspection {
 
   /** 안의 일이라도 묻는 것: 묻는 규칙을 정하는 설정 고치기, 이 줄에서 새로 생겨 지금은 볼 수 없는 파일 열기 */
   private isAccepted(command: ShellCommand, use: ProgramUse | null, places: readonly string[], piped: readonly (readonly ShellWord[])[]): boolean {
-    if (touchesSettings(command, use, piped, { project: this.project, shell: this.shell, places }) || this.arrivals.isOpening(command, use, places)) return false
+    if (touchesSettings(command, use, piped, { project: this.project, shell: this.shell, places }) || this.arrivals.isOpening(command, use, places, piped)) return false
     this.arrivals.remember(command, use, places)
     return true
   }
