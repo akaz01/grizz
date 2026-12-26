@@ -22,7 +22,7 @@ import { quoteShellArg } from './shellQuote'
 import { t, type TextKey } from '../../shared/i18n'
 import { AGENT_LABEL, type AgentKind } from '../../shared/settings'
 import { localTabTitle, shellTitle } from '../../shared/tabTitle'
-import { hostPath } from '../hostPath'
+import { hostPath, nameForm } from '../hostPath'
 
 const MAX_NAME_LENGTH = 60
 /** 탭마다 셸이 하나씩 뜨므로 너무 많이 열지 못하게 한다. */
@@ -48,7 +48,7 @@ const fail = (error: string): Result<WorkspaceState> => ({ ok: false, error })
 
 /** 같은 폴더인지 비교하기 위한 형태 (Windows는 대소문자 구분 없음) */
 function samePathKey(path: string): string {
-  return hostPath.normalize(path).replace(/[\\/]+$/, '').toLowerCase()
+  return nameForm(hostPath.normalize(path)).replace(/[\\/]+$/, '').toLowerCase()
 }
 
 function cleanName(name: string): string | null {

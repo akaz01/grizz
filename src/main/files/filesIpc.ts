@@ -13,6 +13,8 @@ import { savePastedImage } from './pastedImage'
 import type { PreviewFiles, PreviewScope } from './previewProtocol'
 import { existingFiles, listProjectFiles, readFileView, resolveOpenTarget } from './projectFiles'
 import { t } from '../../shared/i18n'
+import { hasCustomOpener } from './customOpener'
+import { IS_MAC } from '../../shared/platform'
 
 const REVEAL_COOLDOWN_MS = 800
 
@@ -82,6 +84,7 @@ export function registerFilesIpc(store: WorkspaceStore, previews: PreviewFiles):
     const root = fromMainFrame(event) ? projectPath(projectId) : null
     const target = root && typeof path === 'string' && canOpenOutside(path) ? await resolveOpenTarget(root, path) : null
     if (!target || !canOpenOutside(target)) return { ok: false, error: t('이 파일은 안전을 위해 여기서 열지 않아요. [폴더에서 보기]로 열어 보세요.') }
+    if (IS_MAC && (await hasCustomOpener(target))) return { ok: false, error: t('이 파일은 안전을 위해 여기서 열지 않아요. [폴더에서 보기]로 열어 보세요.') }
     const now = Date.now()
     if (now - lastOpenAt < REVEAL_COOLDOWN_MS) return { ok: true, data: null }
     lastOpenAt = now

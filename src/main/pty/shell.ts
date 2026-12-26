@@ -29,7 +29,10 @@ const BASH_RUN_THEN_STAY = 'eval "$MULTITERM_COMMAND"; exec bash --login -i'
 const BASH_RUN_ONLY = 'eval "$MULTITERM_COMMAND"'
 const ZSH = '/bin/zsh'
 // trap: 없으면 명령을 Ctrl+C로 멈출 때 zsh도 함께 끝나 탭이 닫힌다. (실측)
-const ZSH_RUN_THEN_STAY = `trap : INT; eval "$MULTITERM_COMMAND"; trap - INT; exec ${ZSH} -l -i`
+// 맨 앞: 사용자의 셸 설정이 PATH를 다시 짠 뒤에도 Grizz의 mterm이 같은 이름의 다른 것보다 먼저 잡히게 한다. (ptyManager.ts)
+const ZSH_OWN_BIN = '[[ -n "$GRIZZ_BIN" ]] && path=("$GRIZZ_BIN" $path); '
+const ZSH_RUN_ONLY = `${ZSH_OWN_BIN}${BASH_RUN_ONLY}`
+const ZSH_RUN_THEN_STAY = `${ZSH_OWN_BIN}trap : INT; eval "$MULTITERM_COMMAND"; trap - INT; exec ${ZSH} -l -i`
 
 /** 한 줄짜리 명령인지 확인한다. (보조 터미널 명령 검사도 같은 규칙 cleanCommand를 쓴다) */
 export function validateCommand(command: string): Result<string> {
@@ -69,7 +72,7 @@ export function resolveShellLaunch(
     case 'zsh': {
       // 로그인 셸(-l)이라야 Dock에서 켠 앱에서도 사용자의 PATH를 읽는다. 명령은 Git Bash처럼 환경 변수로 넘긴다.
       if (!command) return { ok: true, data: { file: ZSH, args: ['-l', '-i'] } }
-      const args = ['-l', '-i', '-c', stayOpen ? ZSH_RUN_THEN_STAY : BASH_RUN_ONLY]
+      const args = ['-l', '-i', '-c', stayOpen ? ZSH_RUN_THEN_STAY : ZSH_RUN_ONLY]
       return { ok: true, data: { file: ZSH, args, env: { MULTITERM_COMMAND: command } } }
     }
     case 'gitbash': {

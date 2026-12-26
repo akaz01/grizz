@@ -6,7 +6,7 @@ import * as nodePty from 'node-pty'
 import { GLOBAL_SHELL_ID, IPC, type PtyCreated, type Result, type ShellKind } from '../shared/ipc'
 import { fromMainFrame, type IpcEvent } from './ipcGuards'
 import { isExternalUrl, isPtyId, isTerminalSize, parseCreateRequest } from './ipcValidation'
-import { cliProcesses, cliRunOf, consoleProcesses } from './pty/consoleProcesses'
+import { cliProcesses, cliRunOf, consoleProcesses, trackTerminal } from './pty/consoleProcesses'
 import { PtyManager } from './pty/ptyManager'
 import { PtyOwnership } from './pty/ptyOwnership'
 import { isDirectory, type ShellEnvironment } from './pty/shell'
@@ -28,9 +28,9 @@ import type { AutoAcceptMode } from '../shared/autoAccept'
 import type { TermExit, TermExitReason } from './orchestration/runModel'
 import { IS_MAC, IS_ORCHESTRATOR_READY } from '../shared/platform'
 import { SHELL_KINDS } from '../shared/settings'
-import { t, type TextKey } from '../shared/i18n'
+import { t } from '../shared/i18n'
+import { ORCHESTRATOR_NOT_READY } from './orchestration/notReady'
 
-const ORCHESTRATOR_NOT_READY: TextKey = '맥에서는 터미널로 보는 Orchestrator를 아직 쓸 수 없어요. 명령 확인 장치가 준비되면 열려요.'
 const notReady = (): Result<never> => ({ ok: false, error: t(ORCHESTRATOR_NOT_READY) })
 
 const FAKE_AGENTS_FOR_TESTS =
@@ -200,6 +200,7 @@ export function registerPtyIpc(
       }),
     shellEnv,
     isDirectory,
+    ...(IS_MAC ? { trackTerminal } : {}),
     onData: (id, data) => sendTo(id, IPC.ptyData, { id, data }),
     onExit: (id, exitCode) => {
       sendTo(id, IPC.ptyExit, { id, exitCode })
@@ -244,6 +245,7 @@ export function registerPtyIpc(
       shell: settings.get().defaultShell,
       worktreesRoot,
       fakeAgents: FAKE_AGENTS_FOR_TESTS,
+      isOrchestratorReady: IS_ORCHESTRATOR_READY,
       settingsFile,
       codexOrchestrator,
       takeHelperLaunch,

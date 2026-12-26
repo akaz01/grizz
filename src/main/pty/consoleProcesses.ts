@@ -12,22 +12,74 @@ const EXIT_GRACE_MS = 200
 const CLI_EXE: Readonly<Record<CliKind, string>> = { codex: 'codex.exe', agy: 'agy.exe' }
 
 /** 맥의 ps를 한 번 부른다. 실패하면 null */
-function ps(args: readonly string[]): Promise<string | null> {
+function ps(args: readonly string[], env?: NodeJS.ProcessEnv): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('/bin/ps', [...args], { timeout: TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve(error ? null : stdout))
+    execFile('/bin/ps', [...args], { timeout: TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, ...(env ? { env } : {}) }, (error, stdout) => resolve(error ? null : stdout))
   })
 }
 
-/** `ps -axo pid=,tty=` 에서 그 셸과 같은 터미널에 붙은 프로그램 번호들 (셸 자신은 뺀다). 셸이 없거나 터미널이 없으면 null */
+/** 켜진 때는 컴퓨터의 언어에 따라 다르게 적히므로, 읽을 때는 늘 같은 모양으로 받는다. */
+const PLAIN_DATES = { LC_ALL: 'C' }
+
+/**
+ * `ps -axo pid=,tty=,lstart=` 에서 그 셸과 같은 터미널에 붙은 프로그램 번호들 (셸 자신은 뺀다). 셸이 없거나 터미널이 없으면 null
+ * Windows의 콘솔 목록처럼 나중에 켠 것이 앞에 온다. (tabAgentFinder가 이 순서로 사용자가 켠 AI를 고른다)
+ */
 export function sameTerminal(output: string, shellPid: number): readonly number[] | null {
-  const rows = [...output.matchAll(/^\s*(\d+)\s+(\S+)/gm)].map((match) => ({ pid: Number(match[1]), tty: match[2] }))
+  const rows = [...output.matchAll(/^\s*(\d+)\s+(\S+)(.*)$/gm)].map((match) => ({ pid: Number(match[1]), tty: match[2], startedAt: Date.parse(match[3]) || 0 }))
   const tty = rows.find(({ pid }) => pid === shellPid)?.tty
   if (!tty || tty.startsWith('?')) return null
-  return rows.filter((row) => row.tty === tty && row.pid !== shellPid).map(({ pid }) => pid)
+  return rows
+    .filter((row) => row.tty === tty && row.pid !== shellPid)
+    .sort((a, b) => b.startedAt - a.startedAt || b.pid - a.pid)
+    .map(({ pid }) => pid)
 }
 
 /** 맥의 실행 파일 이름 → AI. (Homebrew의 agy는 antigravity라는 실행 파일을 켠다) */
 const MAC_CLI: ReadonlyMap<string, CliKind> = new Map([['codex', 'codex'], ['agy', 'agy'], ['antigravity', 'agy']])
+
+const GRACE_MS = 1_000
+const GRACE_POLL_MS = 200
+
+/** 프로그램 번호 → 켜진 때. (번호는 다시 쓰일 수 있어 켜진 때까지 같아야 같은 프로그램이다) */
+async function startTimes(): Promise<ReadonlyMap<number, string>> {
+  const output = (await ps(['-axo', 'pid=,lstart='], PLAIN_DATES)) ?? ''
+  return new Map([...output.matchAll(/^\s*(\d+)\s+(.+?)\s*$/gm)].map((match) => [Number(match[1]), match[2]] as const))
+}
+
+/**
+ * 맥: 셸을 끄기 직전에 그 터미널의 프로그램을 적어 두고, 끈 뒤 잠깐 기다렸다가 남은 것을 끄는 함수를 돌려준다.
+ * 맥은 셸에만 끝내라고 알려서, nohup으로 켜거나 그 신호를 무시하는 프로그램이 보이지 않게 남는다. (Windows는 함께 꺼진다)
+ */
+export async function trackTerminal(shellPid: number): Promise<() => Promise<void>> {
+  const [attached, times] = await Promise.all([consoleProcesses(shellPid), startTimes()])
+  const targets = [shellPid, ...(attached ?? [])].filter((pid) => times.has(pid))
+  const left = async (): Promise<number[]> => {
+    const now = await startTimes()
+    return targets.filter((pid) => now.get(pid) === times.get(pid))
+  }
+  /** 모두 끝나거나 시간이 다 될 때까지 기다리고, 그때까지 남은 것을 돌려준다. */
+  const waitForEnd = async (timeoutMs: number): Promise<number[]> => {
+    const deadline = Date.now() + timeoutMs
+    let remaining = await left()
+    while (remaining.length > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, GRACE_POLL_MS))
+      remaining = await left()
+    }
+    return remaining
+  }
+  return async () => {
+    const remaining = await waitForEnd(GRACE_MS)
+    for (const pid of remaining) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // 그사이 끝났다
+      }
+    }
+    if (remaining.length > 0) await waitForEnd(GRACE_POLL_MS * 2)
+  }
+}
 
 /** `ps -axo pid=,comm=` 에서 Codex·agy의 프로그램 번호들 (comm은 실행 파일의 전체 경로다) */
 export function parseCliList(output: string): ReadonlyMap<number, CliKind> {
@@ -51,7 +103,7 @@ function listAgentPath(): string {
  */
 export async function consoleProcesses(shellPid: number): Promise<readonly number[] | null> {
   if (IS_MAC) {
-    const output = await ps(['-axo', 'pid=,tty='])
+    const output = await ps(['-axo', 'pid=,tty=,lstart='], PLAIN_DATES)
     return output === null ? null : sameTerminal(output, shellPid)
   }
   return new Promise((resolve) => {
@@ -140,13 +192,22 @@ export function readAgyCommand(commandLine: string): CliRun {
   return { isChat: true, ...(sessionId && SESSION_ID_PATTERN.test(sessionId) ? { sessionId } : {}) }
 }
 
+/**
+ * 맥의 ps는 따옴표 없이 보여 주므로, 빈칸이 든 설치 경로가 인자로 쪼개지지 않게 실행 파일 경로를 짧은 이름으로 바꾼다.
+ * (`codex "review this"` 와 `codex review this` 는 ps로 가릴 수 없다: 이때는 한 번 일하는 명령으로 본다)
+ */
+export function withShortName(commandLine: string, executable: string, kind: CliKind): string {
+  return executable && commandLine.startsWith(executable) ? `${kind}${commandLine.slice(executable.length)}` : commandLine
+}
+
 const READ_COMMAND: Readonly<Record<CliKind, (commandLine: string) => CliRun>> = { codex: readCodexCommand, agy: readAgyCommand }
 
 /** 그 번호의 AI가 무엇을 하는지. 알 수 없으면 null (PowerShell을 켜서 느리므로 새 AI를 처음 볼 때만 부른다) */
 export async function cliRunOf(pid: number, kind: CliKind): Promise<CliRun | null> {
   if (IS_MAC) {
-    const line = (await ps(['-ww', '-o', 'command=', '-p', String(Math.trunc(pid))]))?.trim()
-    return line ? READ_COMMAND[kind](line) : null
+    const read = (column: string): Promise<string | null> => ps(['-ww', '-o', `${column}=`, '-p', String(Math.trunc(pid))])
+    const [line, executable] = await Promise.all([read('command'), read('comm')])
+    return line?.trim() ? READ_COMMAND[kind](withShortName(line.trim(), executable?.trim() ?? '', kind)) : null
   }
   const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const query = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Math.trunc(pid)}').CommandLine`

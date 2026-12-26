@@ -21,11 +21,11 @@ afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, f
 describe('findGit', () => {
   it('드라이브부터 적힌 PATH 폴더에서만 찾는다', () => {
     const all = (): boolean => true
-    expect(findGit('.;\\tools;bin;"C:\\Git\\cmd";D:\\x', all)).toBe('C:\\Git\\cmd\\git.exe')
-    expect(findGit('.;bin', all)).toBeNull()
-    expect(findGit('C:\\a;C:\\b', (file) => file.startsWith('C:\\b'))).toBe('C:\\b\\git.exe')
-    expect(findGit('', all)).toBeNull()
-    expect(findProgram('agy.exe', '.;\\tools;C:\\agy', all)).toBe('C:\\agy\\agy.exe')
+    expect(findGit('.;\\tools;bin;"C:\\Git\\cmd";D:\\x', all, 'win32')).toBe('C:\\Git\\cmd\\git.exe')
+    expect(findGit('.;bin', all, 'win32')).toBeNull()
+    expect(findGit('C:\\a;C:\\b', (file) => file.startsWith('C:\\b'), 'win32')).toBe('C:\\b\\git.exe')
+    expect(findGit('', all, 'win32')).toBeNull()
+    expect(findProgram('agy.exe', '.;\\tools;C:\\agy', all, 'win32')).toBe('C:\\agy\\agy.exe')
   })
 })
 

@@ -40,7 +40,7 @@ export function isMailboxPath(dir: string): boolean {
 
 /** 우편함 폴더를 만들고, 그 안의 파일이 git에 섞이지 않게 `.multiterm/.gitignore` 를 둔다. */
 async function prepare(dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true })
+  await mkdir(dir, { recursive: true, mode: 0o700 })
   await writeFile(join(dirname(dir), '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
 }
 
@@ -69,7 +69,7 @@ export async function sendViaMailbox(
   const response = join(dir, `${id}.res`)
   const claimed = `${response}.taken`
   // 다 쓴 뒤에 이름을 바꿔야 멀티텀이 반쯤 쓴 파일을 읽지 않는다.
-  await writeFile(`${request}.tmp`, `${line}\n`, 'utf8')
+  await writeFile(`${request}.tmp`, `${line}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
   await renameSoon(`${request}.tmp`, request)
 
   const deadline = Date.now() + timeoutMs

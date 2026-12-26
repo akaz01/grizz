@@ -47,6 +47,7 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
+- **Programs reading each other.** Everything runs as you, so a program in one terminal can look at another one's environment, including the key it uses to talk to Grizz (`mterm`). Commands that need your answer are still asked.
 - **AI tools you start yourself** in a normal terminal. They follow their own settings.
 - **`~/.codex` hooks.** The Codex Orchestrator starts with `--dangerously-bypass-hook-trust`, because without it Codex skips Grizz's check. This also runs hooks you put in your own `~/.codex` without a review. If the project or a folder above it has a `.codex`, Grizz does not start the Codex Orchestrator there.
 
@@ -103,6 +104,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.
+- **프로그램끼리 들여다보기.** 모두 내 권한으로 돌기 때문에, 한 터미널의 프로그램이 다른 터미널의 환경 변수와 그 안의 Grizz 연결 열쇠(`mterm`)를 볼 수 있습니다. 물어야 하는 명령은 그래도 묻습니다.
 - **보통 터미널에서 직접 켠 AI 도구.** 그 도구의 설정을 따릅니다.
 - **`~/.codex`의 hook.** Codex Orchestrator는 `--dangerously-bypass-hook-trust`를 붙여 켭니다. 이것이 없으면 Codex가 Grizz의 확인 장치를 건너뛰기 때문입니다. 그래서 내가 `~/.codex`에 둔 hook도 검토 없이 돕니다. 프로젝트나 그 위 폴더에 `.codex`가 있으면 Codex Orchestrator를 켜지 않습니다.
 

@@ -32,7 +32,8 @@ describe('zsh 띄우기', () => {
     expect(stay.ok && stay.data.env).toEqual({ MULTITERM_COMMAND: 'npm run dev & # 서버' })
     expect(stay.ok && stay.data.args.at(-1)).toContain('exec /bin/zsh -l -i')
     const once = resolveShellLaunch('zsh', 'claude', env, false)
-    expect(once.ok && once.data.args).toEqual(['-l', '-i', '-c', 'eval "$MULTITERM_COMMAND"'])
+    expect(once.ok && once.data.args.slice(0, 3)).toEqual(['-l', '-i', '-c'])
+    expect(once.ok && once.data.args.at(-1)).toMatch(/eval "\$MULTITERM_COMMAND"$/)
   })
 })
 

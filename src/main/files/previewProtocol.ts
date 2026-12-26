@@ -13,7 +13,7 @@ import type { Result } from '../../shared/ipc'
 import { ENGINE_SCHEME, extensionOf, FILE_SCHEME, type PreviewInfo } from '../../shared/previewKind'
 import { locateInside, safeRelative } from './projectFiles'
 import { t } from '../../shared/i18n'
-import { hostPath } from '../hostPath'
+import { hostPath, nameForm } from '../hostPath'
 
 export type PreviewScope = 'file' | 'page' | 'live-page'
 
@@ -118,7 +118,7 @@ export class PreviewFiles {
     // 앱의 폴더(.multiterm)에는 붙여넣은 화면 그림이 있다: 켜 둔 페이지가 밖으로 보내지 못하게
     if (!isTarget && grant.scope === 'live-page' && actual.split('/').some((part) => part.toLowerCase() === APP_FOLDER)) return refuse(403)
     const folder = grant.path.slice(0, grant.path.lastIndexOf('/') + 1)
-    if (!isTarget && grant.scope === 'live-page' && READABLE_BY_SCRIPTS.has(extensionOf(actual)) && !actual.startsWith(folder)) return refuse(403)
+    if (!isTarget && grant.scope === 'live-page' && READABLE_BY_SCRIPTS.has(extensionOf(actual)) && !nameForm(actual).startsWith(nameForm(folder))) return refuse(403)
     return sendFile(request, file, {
       // 앱 화면이 문서를, 켜 둔 웹 페이지가 자기 모듈·글꼴을 읽을 수 있게 (주소를 모르면 읽지 못한다)
       'access-control-allow-origin': '*',

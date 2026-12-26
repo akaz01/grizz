@@ -10,6 +10,8 @@ import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
 import type { ScriptGuard } from '../orchestration/scriptGuard'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
 import { t } from '../../shared/i18n'
+import { IS_ORCHESTRATOR_READY } from '../../shared/platform'
+import { ORCHESTRATOR_NOT_READY } from '../orchestration/notReady'
 
 /** 기억해 두는 사건 수 (화면을 다시 열 때 보여 줄 만큼) */
 const MAX_LOG_EVENTS = 1500
@@ -187,7 +189,7 @@ export class ChatHub {
   private launch(tabId: string, entry: Entry, tab: TerminalTab, cwd: string): ChatResult {
     const claude = this.deps.findClaude()
     if (!claude) {
-      const message = t('Claude Code를 찾지 못했어요. 설치했는지 확인하거나, 위쪽의 [터미널로 보기]를 써 주세요.')
+      const message = !IS_ORCHESTRATOR_READY ? t(ORCHESTRATOR_NOT_READY) : t('Claude Code를 찾지 못했어요. 설치했는지 확인하거나, 위쪽의 [터미널로 보기]를 써 주세요.')
       this.record(tabId, { type: 'status', status: 'error', message })
       return { ok: false, error: message }
     }

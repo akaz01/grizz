@@ -33,7 +33,7 @@ async function isLinkedFolder(path: string): Promise<boolean> {
 /** 지휘 폴더를 만들고 `.multiterm` 전체가 git에 섞이지 않게 한다. (`.multiterm` 이 링크면 따라가지 않는다) */
 export async function ensureRunFolder(projectPath: string, runId: string): Promise<void> {
   if (await isLinkedFolder(hostPath.join(projectPath, MAILBOX_PARENT))) return
-  await mkdir(hostPath.join(projectPath, runFolderOf(runId)), { recursive: true })
+  await mkdir(hostPath.join(projectPath, runFolderOf(runId)), { recursive: true, mode: 0o700 })
   await writeFile(hostPath.join(projectPath, MAILBOX_PARENT, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
 }
 

@@ -1,8 +1,9 @@
 // 통로(pipe)에 접속하지 못하는 곳(Codex의 Windows 보안 상자 등)을 위한 우편함.
 // `mterm`이 프로젝트 폴더 안 `.multiterm/mailbox/<번호>.req` 에 요청을 쓰면,
 // 메인이 읽고 지운 뒤 `<번호>.res` 에 응답을 쓴다. 토큰 검사·속도 제한은 통로와 같다.
-import { realpathSync, watch, type FSWatcher } from 'node:fs'
-import { lstat, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { constants, realpathSync, watch, type FSWatcher } from 'node:fs'
+import { lstat, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { renameSoon } from '../../cli/mailboxClient'
 import {
@@ -45,6 +46,33 @@ async function isRealFolder(path: string): Promise<boolean> {
     return info.isDirectory() && !info.isSymbolicLink()
   } catch {
     return false
+  }
+}
+
+/** 링크를 따라가지 않고, 통로(FIFO)에서 멈추지 않게 연다. (Windows에는 없는 값이라 lstat으로만 거른다) */
+const OPEN_PLAIN = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+
+/**
+ * 요청 파일을 읽는다. 우편함은 프로젝트 안이라 무엇이든 놓일 수 있다: 받은 저장소에 든 링크, 끝없는 장치 파일 등.
+ * 보통 파일이 아니면 null, 너무 크면 line이 null. 크기 정보를 믿지 않고 한도까지만 읽는다.
+ */
+async function readRequest(path: string): Promise<{ line: string | null; modifiedAt: number } | null> {
+  if (!(await lstat(path)).isFile()) return null
+  const handle = await open(path, OPEN_PLAIN)
+  try {
+    const info = await handle.stat()
+    if (!info.isFile()) return null
+    const buffer = Buffer.alloc(Math.min(info.size, MAX_CONTROL_REQUEST_BYTES) + 1)
+    let total = 0
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total)
+      if (bytesRead === 0) break
+      total += bytesRead
+    }
+    const isTooLarge = total > MAX_CONTROL_REQUEST_BYTES
+    return { line: isTooLarge ? null : buffer.toString('utf8', 0, total).trim(), modifiedAt: info.mtimeMs }
+  } finally {
+    await handle.close()
   }
 }
 
@@ -129,9 +157,10 @@ export class ControlMailboxes {
     const requestPath = join(dir, `${id}.req`)
     let line: string | null
     try {
-      const info = await stat(requestPath)
-      line = info.size > MAX_CONTROL_REQUEST_BYTES ? null : (await readFile(requestPath, 'utf8')).trim()
-      if (line !== null && Date.now() - info.mtimeMs < FOREIGN_GRACE_MS && this.verifier.isForeign(line)) return
+      const request = await readRequest(requestPath)
+      if (!request) return await rm(requestPath, { force: true }) // 링크면 링크만 지워진다
+      line = request.line
+      if (line !== null && Date.now() - request.modifiedAt < FOREIGN_GRACE_MS && this.verifier.isForeign(line)) return
       await rm(requestPath, { force: true })
     } catch {
       return // 이미 처리했거나 지워졌다.
@@ -143,9 +172,11 @@ export class ControlMailboxes {
   private async reply(dir: string, id: string, line: string | null): Promise<void> {
     const tooLarge: ControlResponse = { ok: false, error: 'request too large' }
     const contents = line === null ? { body: toAsciiJson(tooLarge) } : await this.answerSigned(line)
-    const temporary = join(dir, `${id}.res.tmp`)
+    // 요청 번호로 이름을 지으면 그 이름의 링크를 미리 놓아 밖의 파일을 덮게 할 수 있다. 무작위 이름으로, 새 파일일 때만 쓴다.
+    const temporary = join(dir, `${randomBytes(16).toString('hex')}.res.tmp`)
+    if (!(await isRealFolder(dir)) || !(await isRealFolder(join(dir, '..')))) return
     try {
-      await writeFile(temporary, `${JSON.stringify(contents)}\n`, 'utf8')
+      await writeFile(temporary, `${JSON.stringify(contents)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
       // 받는 쪽이 같은 이름의 파일을 읽는 중이거나 백신이 검사 중이면 잠깐 실패하므로 몇 번 다시 해 본다.
       await renameSoon(temporary, join(dir, `${id}.res`))
     } catch {
@@ -163,7 +194,7 @@ export class ControlMailboxes {
 
   private async removeIfStale(path: string): Promise<void> {
     try {
-      const info = await stat(path)
+      const info = await lstat(path)
       if (Date.now() - info.mtimeMs > STALE_MS) await rm(path, { force: true })
     } catch {
       // 이미 없어졌다.

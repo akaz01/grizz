@@ -57,7 +57,7 @@ export const EN_MAIN = {
   '지휘를 찾을 수 없어요.': 'Couldn’t find the run.',
   'hook 규칙에 넣을 수 없는 글자가 있어요.': 'There’s a character that can’t be used in a hook rule.',
   '이 컴퓨터에서 Orchestrator의 명령 확인 장치(PowerShell)가 제대로 돌지 않아 터미널로 띄우지 않았어요. 채팅으로 보기에서 Orchestrator를 써 주세요.': 'The command check (PowerShell) for Orchestrator isn’t working on this PC, so it wasn’t started in a terminal. Use Orchestrator with View as chat.',
-  '맥에서는 터미널로 보는 Orchestrator를 아직 쓸 수 없어요. 명령 확인 장치가 준비되면 열려요.': 'Orchestrator can’t run in a terminal on Mac yet. It opens once the command check is ready.',
+  '맥에서는 Orchestrator를 아직 쓸 수 없어요. 명령 확인 장치가 준비되면 열려요.': 'Orchestrator isn’t available on Mac yet. It opens once the command check is ready.',
   'Orchestrator의 명령 확인 설정 파일을 만들지 못해 터미널로 띄우지 않았어요. 앱을 다시 켜 주세요.': 'Couldn’t create the command check settings for Orchestrator, so it wasn’t started in a terminal. Please restart the app.',
   '폴더를 찾을 수 없어요: {0}': 'Couldn’t find the folder: {0}',
   '셸을 시작하지 못했어요. ({0}) 자세한 내용: {1}': 'Couldn’t start the shell. ({0}) Details: {1}',

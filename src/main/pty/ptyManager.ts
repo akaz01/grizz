@@ -5,7 +5,7 @@ import { delimiter, posix, win32 } from 'node:path'
 import type { PtyCreated, Result, ShellKind } from '../../shared/ipc'
 import { resolveShellLaunch, type ShellEnvironment } from './shell'
 import { getLanguage, t, type Language } from '../../shared/i18n'
-import { HOST_PLATFORM, type HostPlatform } from '../../shared/platform'
+import { HOST_PLATFORM, IS_MAC, type HostPlatform } from '../../shared/platform'
 import { DEFAULT_SETTINGS } from '../../shared/settings'
 
 /** 메인 내부용: 실제로 셸을 띄울 때 필요한 값 (화면에서 직접 받지 않는다) */
@@ -59,6 +59,8 @@ export interface PtyManagerOptions {
   spawn: SpawnFn
   shellEnv: ShellEnvironment
   isDirectory(path: string): Promise<boolean>
+  /** 맥: 셸을 끄기 직전에 부른다. 돌려준 함수는 끈 뒤에도 남은 그 터미널의 프로그램을 끈다. */
+  trackTerminal?(shellPid: number): Promise<() => Promise<void>>
   onData(id: string, data: string): void
   onExit(id: string, exitCode: number): void
   /** 잘게 나뉜 출력을 모아 보내는 간격. 화면 갱신이 너무 잦아지는 것을 막는다. */
@@ -72,6 +74,8 @@ interface Session {
   dataSubscription: Disposable
   /** 셸 프로세스가 실제로 끝나면 풀리는 약속 */
   exited: Promise<void>
+  /** 끄기 시작했으면: 셸과 남은 프로그램이 모두 끝날 때 풀리는 약속 */
+  ended?: Promise<void>
   /** 화면으로 보냈지만 아직 처리했다는 알림이 오지 않은 글자 수 */
   unacked: number
   paused: boolean
@@ -147,7 +151,9 @@ export function buildShellEnv(
     if (value !== undefined && !PRIVATE_ENV.test(key)) env[key] = value
   }
   const base = withClaudeInstallDir({ ...withTextLocale(env), COLORTERM: 'truecolor', TERM_PROGRAM: 'grizz', ...extra })
-  return withPrependedPath(base, prependPath)
+  // 맥의 로그인 셸은 PATH를 다시 짜면서 앞에 붙인 폴더를 뒤로 보낸다. 셸 설정을 다 읽은 뒤 다시 앞에 붙이게 알려 준다. (shell.ts)
+  const hint: Record<string, string> = IS_MAC && prependPath ? { GRIZZ_BIN: prependPath } : {}
+  return withPrependedPath({ ...base, ...hint }, prependPath)
 }
 
 export class PtyManager {
@@ -256,23 +262,32 @@ export class PtyManager {
     this.clearTimer(session)
     session.buffer = ''
     session.dataSubscription.dispose()
-    this.closing.add(session.exited)
-    void session.exited.then(() => this.closing.delete(session.exited))
+    const ended = this.end(session)
+    session.ended = ended
+    this.closing.add(ended)
+    void ended.then(() => this.closing.delete(ended))
+  }
+
+  /** 셸을 끄고, 셸과 (맥에서는) 그 터미널에 남은 프로그램이 모두 끝나면 풀린다. */
+  private async end(session: Session): Promise<void> {
+    const { trackTerminal } = this.options
+    const finish = trackTerminal ? await trackTerminal(session.pty.pid).catch(() => null) : null
     try {
       session.pty.kill()
     } catch {
       // 이미 종료된 셸
     }
+    await Promise.all([session.exited, finish?.()])
   }
 
   /** 셸 하나를 끝내고, 실제로 끝나거나 시간 제한이 지날 때까지 기다린다. (같은 대화의 Claude를 이어서 켜기 전) */
   async killAndWait(id: string, timeoutMs = DEFAULT_KILL_TIMEOUT_MS): Promise<void> {
-    const exited = this.sessions.get(id)?.exited
+    const session = this.sessions.get(id)
     this.kill(id)
-    if (!exited) return
+    if (!session?.ended) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))
-    await Promise.race([exited, timeout])
+    await Promise.race([session.ended, timeout])
     clearTimeout(timer)
   }
 

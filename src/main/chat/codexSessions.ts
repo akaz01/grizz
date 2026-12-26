@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { SESSION_ID_PATTERN } from '../../shared/chat'
 import { readTail, statOf } from '../context/fileTail'
 import { ROLE_KICKOFF } from '../workspace/workspaceModel'
-import { hostPath } from '../hostPath'
+import { hostPath, nameForm } from '../hostPath'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 이보다 오래 켜 둔 탭은 최근 날짜 폴더만 본다. */
@@ -54,7 +54,7 @@ async function readHead(file: string): Promise<string> {
   }
 }
 
-export const folderKey = (path: string): string => hostPath.resolve(path).toLowerCase()
+export const folderKey = (path: string): string => nameForm(hostPath.resolve(path)).toLowerCase()
 
 /** 사람이 터미널에서 그 폴더에 연 대화인지 (AI가 만든 하위 대화·`codex exec`·데스크톱 앱·지휘자·일꾼은 뺀다) */
 function isOwnConversation(head: string, id: string, cwd: string): boolean {

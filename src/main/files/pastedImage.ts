@@ -22,7 +22,7 @@ const fail = (error: string): { ok: false; error: string } => ({ ok: false, erro
 
 /** 폴더가 진짜 폴더인지 (없으면 만든다). 링크·정션이면 프로젝트 밖일 수 있어 거절한다. */
 async function ensureRealFolder(path: string): Promise<boolean> {
-  await mkdir(path).catch(() => undefined) // 이미 있으면 그대로 쓴다. (못 만들었으면 아래에서 걸린다)
+  await mkdir(path, { mode: 0o700 }).catch(() => undefined) // 이미 있으면 그대로 쓴다. (못 만들었으면 아래에서 걸린다)
   const info = await lstat(path).catch(() => null)
   return info !== null && info.isDirectory() && !info.isSymbolicLink()
 }

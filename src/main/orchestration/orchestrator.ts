@@ -1423,7 +1423,7 @@ export class Orchestrator implements OrchestrationApi {
       }
       await copyEnvFiles(project.path, dir)
       // 보고서 등 일꾼의 보조 파일이 그 브랜치에 커밋되지 않게
-      await mkdir(join(dir, MAILBOX_PARENT), { recursive: true })
+      await mkdir(join(dir, MAILBOX_PARENT), { recursive: true, mode: 0o700 })
       await writeFile(join(dir, MAILBOX_PARENT, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
       return { ok: true, data: { dir, branch } }
     })

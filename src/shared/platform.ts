@@ -20,5 +20,5 @@ export const IS_MAC = HOST_PLATFORM === 'darwin'
  */
 export const IS_AUTO_ACCEPT_READY = !IS_MAC
 
-/** 터미널로 보는 Orchestrator를 띄울 수 있는지. 명령 확인 장치(hook)가 아직 PowerShell·cmd로만 만들어져 있다. */
+/** Orchestrator를 (터미널로든 채팅으로든) 띄울 수 있는지. 명령 확인 장치(hook)가 아직 PowerShell·cmd로만 만들어져 있다. */
 export const IS_ORCHESTRATOR_READY = !IS_MAC

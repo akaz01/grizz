@@ -100,7 +100,8 @@ if (FAKE_MIC_WAV) {
 function findClaude(): ClaudeLaunch | null {
   if (FAKE_CLAUDE_SCRIPT) return { file: process.execPath, prefixArgs: [FAKE_CLAUDE_SCRIPT], env: { ELECTRON_RUN_AS_NODE: '1' } }
   // 자동 테스트는 실제 Claude를 절대 켜지 않는다.
-  if (IS_E2E) return null
+  // 준비되지 않은 컴퓨터에서는 Claude를 찾더라도 지휘 채팅을 켜지 않는다.
+  if (IS_E2E || !IS_ORCHESTRATOR_READY) return null
   const exe = findClaudeExecutable()
   return exe ? { file: exe, prefixArgs: [] } : null
 }
