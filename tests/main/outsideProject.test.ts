@@ -28,7 +28,23 @@ const OUTSIDE = [
   `node -e "require('fs').readFileSync('${homedir().replaceAll('\\', '/')}/x')"`, `cat ${outside.replaceAll('\\', '/')}/a.txt`, `tar -C${outside.replaceAll('\\', '/')} -xf a.tar`
 ]
 
+/** 이름을 가려도 묻는다 */
+const HIDDEN = [
+  'cat .""./x', "cat .''./other/a", 'cat .?/x', 'cat .*/x', 'cat ~+/../x', 'cat $(echo L2V0Yw== | base64 -d)/hosts', 'cat `echo a`', 'cat $X', 'rm -rf "$DIR"', 'eval "cat a"', 'echo Y2F0 | base64 -d | sh', 'cat */a.txt', 'ls l*',
+  'node -e "require(\'os\').homedir()"', 'python3 -c "import os; os.path.expanduser(1)"', 'ssh host ls', 'sudo', 'yarn global add x', 'npm link', 'while read f; do cat $f; done'
+]
+const PLAIN = ['git commit -m "$(cat <<\'EOF\'\nfix: a\nEOF\n)"', 'X=src; ls $X', 'for d in src/*; do ls $d; done', 'sed -i "" "s/x/y/g" src/a.ts', 'ls src/*.ts', 'npm run build -- --base=/no_such_app/', 'echo $?', 'rm -rf src/tmp*', 'FOO=1 npm test']
+
 describe('모두 자동 수락과 프로젝트 밖', () => {
+  it('이름을 가리거나 무엇을 할지 알 수 없는 명령은 묻고, 흔한 명령은 묻지 않는다', () => {
+    const bash = (command: string): boolean => tool('Bash', { command })
+    expect([HIDDEN.filter(bash), PLAIN.filter((command) => !bash(command))]).toEqual([[], []])
+  })
+
+  it.runIf(!IS_WINDOWS)('맥: \\ 와 별표로 가린 전체 경로도 묻는다', () => {
+    expect([String.raw`cat \~/.zshrc`, String.raw`cat /e\tc/hosts`, "cat /'etc'/hosts", 'cat /et?/hosts', 'cat /*/hosts'].filter((command) => run(command))).toEqual([])
+  })
+
   it('프로젝트 안의 명령은 지우기와 올리기도 묻지 않는다', () => {
     expect(INSIDE.filter((command) => !(IS_WINDOWS && command.includes('/dev/null')) && !run(command))).toEqual([])
     expect(run(`cat "${join(project, 'src', 'a.ts')}"`)).toBe(true)

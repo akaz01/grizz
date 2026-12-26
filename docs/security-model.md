@@ -44,7 +44,7 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 ### What it cannot stop
 
 - **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
-- **Programs that leave the project on their own.** Grizz reads the command, so it asks when the command names a place outside the project, moves there, or installs for the whole computer. It cannot see which files a program opens by itself.
+- **Programs that leave the project on their own.** Grizz reads the command, so it asks when the command names a place outside the project, moves there, installs for the whole computer, or hides where it goes (for example behind a variable or `$(...)`). It cannot see which files a program opens by itself.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
 - **Secrets under ordinary names.** Auto-accept asks before a folder search or `git diff` that would show a secret file such as `.env`. It recognizes these files by name, so a password inside a file like `notes.txt` is not noticed.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
@@ -104,7 +104,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 ### 막지 못하는 것
 
 - **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
-- **프로그램이 스스로 여는 프로젝트 밖의 파일.** Grizz는 명령을 읽고, 프로젝트 밖의 곳이 적혀 있거나 그리로 옮기거나 컴퓨터 전체에 설치하면 묻습니다. 실행된 프로그램이 스스로 어떤 파일을 여는지는 볼 수 없습니다.
+- **프로그램이 스스로 여는 프로젝트 밖의 파일.** Grizz는 명령을 읽고, 프로젝트 밖의 곳이 적혀 있거나 그리로 옮기거나 컴퓨터 전체에 설치하거나, 변수나 `$(...)`처럼 어디로 가는지 알 수 없게 적혀 있으면 묻습니다. 실행된 프로그램이 스스로 어떤 파일을 여는지는 볼 수 없습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
 - **평범한 이름의 파일에 든 비밀.** 폴더 전체 찾기나 `git diff`에 `.env` 같은 비밀 파일이 나오면 자동 수락에서도 묻습니다. 이름으로 알아보므로 `notes.txt` 같은 파일에 적은 비밀번호는 알지 못합니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
