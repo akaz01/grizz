@@ -160,10 +160,11 @@ const CMDLET_RULES: Readonly<Record<string, ProgramRule>> = {
   'set-content': cmdlet({ textAt: 1 }),
   'add-content': cmdlet({ textAt: 1 }),
   'new-item': newItem,
+  mkdir: newItem,
   'select-string': selectStringSafe,
   'invoke-webrequest': webRequest,
   'invoke-restmethod': webRequest,
-  ...Object.fromEntries(list('write-output write-host start-sleep get-date get-location get-command where-object clear-host out-null').map((name) => [name, nothing]))
+  ...Object.fromEntries(list('write-output write-host start-sleep get-date get-location get-command where-object clear-host out-null format-table format-list').map((name) => [name, nothing]))
 }
 const PLAIN_CMDLET = cmdlet()
 export const cmdletRule = (name: string): ProgramRule => CMDLET_RULES[name] ?? PLAIN_CMDLET
@@ -172,8 +173,11 @@ export const cmdletRule = (name: string): ProgramRule => CMDLET_RULES[name] ?? P
 const TAKES_PATHS = list(`get-content get-childitem get-item remove-item copy-item move-item rename-item clear-content new-item mkdir test-path resolve-path split-path join-path
   get-filehash import-csv compress-archive expand-archive invoke-webrequest invoke-restmethod`)
 /** 결과에 아무 속성이나 담을 수 있는 것: 뒤의 명령이 Path 속성을 경로로 쓴다 */
-const MAKES_OBJECTS = list('convertfrom-json import-csv invoke-restmethod invoke-webrequest')
+const MAKES_OBJECTS = list('get-command convertfrom-json import-csv invoke-restmethod invoke-webrequest')
 const LISTS_FILES = list('get-childitem get-item')
+
+/** 받은 것을 경로로 쓰는 명령인지 */
+export const takesPaths = (name: string): boolean => TAKES_PATHS.includes(cmdletOf(name) ?? '')
 
 /** 파이프로 이어진 앞 명령들의 결과를 받아도 되는지 */
 export function canTakePiped(name: string, before: readonly (readonly ShellWord[])[]): boolean {
@@ -226,10 +230,11 @@ export const whereIs: ProgramRule = (args) => (args.every(({ text }) => /^[\w.-]
 const clock: ProgramRule = (args) => (args.length === 1 && /^\/t$/i.test(args[0].text) ? { words: [] } : null)
 
 export const CMD_RULES: Readonly<Record<string, ProgramRule>> = {
-  ...Object.fromEntries(list('rd rmdir md mkdir ren rename type more find').map((name) => [name, builtin()])),
+  ...Object.fromEntries(list('rd rmdir md mkdir type more find').map((name) => [name, builtin()])),
   ...Object.fromEntries(list('del erase dir').map((name) => [name, builtin(hasSubfolders)])),
   where: whereIs,
-  move: builtin(() => true),
+  // 링크가 든 폴더의 이름을 바꾸면 새 이름으로는 링크를 볼 수 없다
+  ...Object.fromEntries(list('move ren rename').map((name) => [name, builtin(() => true)])),
   tree: builtin(() => true),
   sort: (args, place) => (args.some(({ text }) => /^\/[ot]/i.test(text)) ? null : builtin()(args, place)),
   copy,

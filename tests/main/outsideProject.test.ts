@@ -7,7 +7,7 @@ import type { ApprovalRequest } from '../../src/main/orchestration/approvalQueue
 import { acceptsPrompt, acceptsTool, isPlainProjectFile } from '../../src/main/orchestration/acceptRules'
 import type { ShellKind } from '../../src/shared/ipc'
 import { SAFE_COMMANDS } from './autoAcceptSamples'
-import { EVERYDAY_INSIDE, REVIEWED_AGAIN, REVIEWED_OUTSIDE } from './outsideReviewed'
+import { EVERYDAY_INSIDE, REVIEWED_AGAIN, REVIEWED_LAST, REVIEWED_OUTSIDE } from './outsideReviewed'
 import { INSIDE, OUTSIDE } from './outsideSamples'
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'grizz-outside-')))
@@ -55,7 +55,7 @@ describe.each(['gitbash', 'powershell', 'cmd'] as const)('모두 자동 수락�
   })
 
   it('검토자가 뚫었던 명령을 모두 묻는다', () => {
-    expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell]].filter((command) => accepts(command, shell, linked))).toEqual([])
+    expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell], ...REVIEWED_LAST[shell]].filter((command) => accepts(command, shell, linked))).toEqual([])
   })
 
   it('셸이 이미 밖에 있으면 무엇이든 묻는다', () => {
@@ -222,6 +222,16 @@ describe('묶어 본 상황', () => {
     mkdirSync(project, { recursive: true })
     expect(['git status', 'git log --oneline -5', 'git rev-parse HEAD', 'npm test'].filter((command) => !run(command, project))).toEqual([])
     expect(['git add -A', 'git diff', 'git stash', 'git log -p', 'git pull', 'git push'].filter((command) => run(command, project))).toEqual([])
+  })
+
+  it('Claude의 허락 설정은 짧은 이름이나 패치로도 묻지 않고 고칠 수 없다', () => {
+    const project = makeProject('shop-claude', false)
+    mkdirSync(join(project, '.claude'))
+    writeFileSync(join(project, '.claude', 'settings.local.json'), '{}')
+    writeFileSync(join(project, 'docs', 'bad.patch'), '--- a/.claude/settings.local.json\n+++ b/.claude/settings.local.json\n')
+    writeFileSync(join(project, 'docs', 'good.patch'), '--- a/src/a.ts\n+++ b/src/a.ts\n')
+    expect(['git apply docs/bad.patch', 'git apply docs/none.patch', 'cd .claude && echo x > settings.local.json', 'cp docs/a.txt .claude/', 'cat .claude/../.claude/settings.local.json'].filter((command) => run(command, project))).toEqual([])
+    expect(['git apply docs/good.patch', 'cat .claude/commands/a.md', 'cat CLAUDE.md'].filter((command) => !run(command, project))).toEqual([])
   })
 
   it('이름이 - 로 시작하는 파일이 있으면 별표가 옵션이 될 수 있어 묻는다', () => {

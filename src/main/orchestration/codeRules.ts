@@ -2,7 +2,7 @@
 // 스크립트 파일이 꼭 있어야 한다: 없으면 글(-e)이나 표준 입력을 코드로 실행한다. 스크립트의 속은 보지 않는다.
 import { existsSync, statSync } from 'node:fs'
 import { win32 } from 'node:path'
-import { isOption, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
+import { isOption, list, lookablePath, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
 
 /** 꾸러미에 든 스크립트(npm 자신, 받은 명령을 실행해 주는 도구)를 직접 부르면 packageRules.ts의 규칙을 지나치게 된다 */
 const PACKAGE_CLI = /[\\/]node_modules(?:[\\/]|$)/i
@@ -10,6 +10,7 @@ const PACKAGE_CLI = /[\\/]node_modules(?:[\\/]|$)/i
 const MODULE_NAME = /^(?:[A-Za-z]:[\\/])?[\w@./\\-]+$/
 
 const NODE: OptionSpec = {
+  letters: 'vh',
   flags: list(`--check --test --watch --inspect --inspect-brk --enable-source-maps --no-warnings --expose-gc --trace-warnings --trace-deprecation --trace-uncaught --throw-deprecation
     --experimental-strip-types --experimental-transform-types --experimental-vm-modules --experimental-test-coverage --test-only --version --help`),
   optional: list('--max-old-space-size --env-file --env-file-if-exists --test-reporter --test-concurrency --test-timeout --inspect --stack-trace-limit'),
@@ -26,7 +27,8 @@ function scriptUse(script: string, rest: readonly string[], checked: readonly st
 const isThere = (script: string, { places, shell }: ProgramPlace): boolean =>
   places.every((folder) => {
     try {
-      return statSync(win32.resolve(folder, shell === 'gitbash' ? script.replace(/^\/([a-z])\//i, '$1:/') : script)).isFile()
+      const path = lookablePath(folder, script, shell)
+      return path !== null && statSync(path).isFile()
     } catch {
       return false
     }
@@ -36,7 +38,7 @@ export const nodeScript: ProgramRule = (args, place) => {
   const read = readOptions(args, NODE, 1)
   if (!read || !['-r', '--require', '--import'].flatMap((name) => read.values.get(name) ?? []).every((name) => MODULE_NAME.test(name))) return null
   const [script] = read.names
-  if (script === undefined) return ['--test', '--version', '--help'].some((name) => read.given.has(name)) ? { words: read.checked } : null
+  if (script === undefined) return ['--test', '--version', '--help', '-v', '-h'].some((name) => read.given.has(name)) ? { words: read.checked } : null
   // node inspect -e, tsx watch: 스크립트가 아니라 하위 명령이다
   if (['inspect', 'watch', 'repl'].includes(script)) return null
   return scriptUse(script, textsOf(read.tail), read.checked, place)
@@ -151,6 +153,8 @@ export const cargo = builder(
 export const go: ProgramRule = (args, place) => {
   // 이름@판 은 내려받아 실행하거나 설치한다
   if (args.some(({ text }) => text.includes('@') && args[0]?.text !== 'get')) return null
+  // cmd/go 는 go 자신이다: go run cmd/go env -w
+  if (args.some(({ text }) => text.startsWith('cmd/'))) return null
   // go는 긴 옵션도 줄표 하나로 적는다
   const plain = args.map((word) => ({ ...word, text: word.text.replace(/^-(?=[a-z]{2,})/, '--') }))
   return builder(
@@ -176,7 +180,7 @@ export const dotnet = builder(
   }
 )
 /** dotnet new install 은 사용자 폴더에 틀을 설치한다 */
-export const dotnetSafe: ProgramRule = (args, place) => (args[0]?.text === 'new' && /^(?:install|uninstall|update|-i|-u)$/.test(args[1]?.text ?? '') ? null : dotnet(args, place))
+export const dotnetSafe: ProgramRule = (args, place) => (args[0]?.text === 'new' && args.some(({ text }) => /^(?:install|uninstall|update|-i|-u|--install|--uninstall)$/i.test(text)) ? null : dotnet(args, place))
 
 export const make: ProgramRule = (args) => {
   const plain = args.filter(({ text }) => !/^-j[0-9]*$/.test(text))

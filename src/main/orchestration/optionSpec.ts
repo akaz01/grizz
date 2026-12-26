@@ -1,5 +1,6 @@
 // 프로그램의 인자를 옵션과 이름으로 나눈다. 적어 둔 옵션만 받는다: 모르는 옵션이 하나라도 있으면 null(묻는다).
 // 막을 것을 적지 않는 까닭: 프로그램은 긴 옵션을 줄여 쓰거나(--upl), 값을 붙이거나(-u'…'), 줄표를 하나만 써도 알아듣는다.
+import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import type { ShellWord } from '../../shared/shellWords'
 
@@ -8,6 +9,8 @@ export interface OptionSpec {
   letters?: string
   /** 값이 없는 긴 옵션 */
   flags?: readonly string[]
+  /** 이 가운데 - 를 표준 입력의 글로 읽는 것 (git commit -F -) */
+  readsInput?: readonly string[]
   /** 수를 붙여서만 받는 한 글자 옵션들 (-U3) */
   joined?: string
   /** 값을 = 로만 받는 긴 옵션 (없어도 된다) */
@@ -45,6 +48,7 @@ export const joinSpecs = (...specs: readonly OptionSpec[]): OptionSpec => ({
   flags: specs.flatMap(({ flags }) => flags ?? []),
   optional: specs.flatMap(({ optional }) => optional ?? []),
   joinedTexts: specs.flatMap(({ joinedTexts }) => joinedTexts ?? []),
+  readsInput: specs.flatMap(({ readsInput }) => readsInput ?? []),
   paths: specs.flatMap(({ paths }) => paths ?? []),
   texts: specs.flatMap(({ texts }) => texts ?? []),
   hasNumbers: specs.some(({ hasNumbers }) => hasNumbers),
@@ -66,10 +70,10 @@ export function readOptions(args: readonly ShellWord[], spec: OptionSpec, maxNam
   }
   const take = (name: string, value: string | undefined): boolean => {
     // 경로 자리의 - 는 표준 입력을 설정이나 코드로 읽으라는 뜻이다 (make -f -)
-    if (value === undefined || (value === '-' && spec.paths?.includes(name))) return false
+    if (value === undefined || (value === '-' && spec.paths?.includes(name) && !spec.readsInput?.includes(name))) return false
     given.add(name)
     values.set(name, [...(values.get(name) ?? []), value])
-    if (spec.paths?.includes(name)) checked.push(value)
+    if (spec.paths?.includes(name) && value !== '-') checked.push(value)
     return true
   }
   const readLong = (word: string): boolean => {
@@ -140,6 +144,15 @@ export type ProgramRule = (args: readonly ShellWord[], place: ProgramPlace) => P
 
 export const textsOf = (args: readonly ShellWord[]): string[] => args.map(({ text }) => text)
 export const isOption = (word: string): boolean => word.startsWith('-') && word.length > 1
+/**
+ * 규칙이 파일을 들여다보기 전에 쓰는 전체 경로. 네트워크 폴더(\\\\서버)면 null:
+ * 있는지 보기만 해도 그 서버에 접속하고, 답이 없으면 앱이 오래 멈춘다.
+ */
+export function lookablePath(folder: string, name: string, shell: ShellKind): string | null {
+  const path = win32.resolve(folder, shell === 'gitbash' ? name.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : name)
+  return /^[\\/]{2}/.test(path) && !/^[\\/]{2}/.test(folder) ? null : path
+}
+
 /** 받은 글을 보여 주기만 하거나 경로를 받지 않는다 (감싸지 않은 별표는 insideCommand.ts가 따로 본다) */
 export const nothing: ProgramRule = () => ({ words: [] })
 /** 어떤 인자든 경로로 확인하면 되는 것 */

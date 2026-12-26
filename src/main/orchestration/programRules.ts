@@ -9,7 +9,7 @@ import { KNOWN_TOOL_NAMES, launch, packageTool, toolRule } from './packageRules'
 import { UNIX_RULES } from './unixRules'
 import { CMD_RULES, cmdletOf, cmdletRule, whereIs } from './windowsRules'
 
-export { canTakePiped, cmdletOf, hasAttachedText } from './windowsRules'
+export { canTakePiped, cmdletOf, hasAttachedText, takesPaths } from './windowsRules'
 export { readSearch, type SearchTool } from './unixRules'
 export type { ProgramUse } from './optionSpec'
 
@@ -47,6 +47,13 @@ const PROGRAMS: Readonly<Record<string, ProgramRule>> = {
   mterm: nothing
 }
 
+/** 셸이 펼치지 않은 별표를 Git의 도구는 스스로 펼친다: 글 자리에 있어도 파일 이름이 된다 */
+const withoutGlobs =
+  (rule: ProgramRule): ProgramRule =>
+  (args, place) => {
+    const use = rule(args, place)
+    return use && { ...use, words: [...use.words, ...textsOf(args).filter((text) => /[*?[{]/.test(text))] }
+  }
 /** PowerShell 5.1의 curl은 Invoke-WebRequest이고 7의 curl은 진짜 curl이다: 진짜 curl로 읽히면서, 모든 낱말이 안이어야 한다 */
 const eitherCurl: ProgramRule = (args, place) => {
   const use = UNIX_RULES.curl(args, place)
@@ -61,7 +68,7 @@ export function programRule(name: string, shell: ShellKind): ProgramRule | undef
   if (cmdlet) return cmdletRule(cmdlet)
   if (shell === 'powershell' && name.toLowerCase() === 'curl') return eitherCurl
   const key = name.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, '')
-  for (const table of shell === 'cmd' ? [CMD_RULES, PROGRAMS, UNIX_RULES] : [PROGRAMS, UNIX_RULES]) if (Object.hasOwn(table, key)) return shell !== 'gitbash' && key === 'find' ? eitherFind : table[key]
+  for (const table of shell === 'cmd' ? [CMD_RULES, PROGRAMS, UNIX_RULES] : [PROGRAMS, UNIX_RULES]) if (Object.hasOwn(table, key)) return shell === 'gitbash' || table !== UNIX_RULES ? table[key] : key === 'find' ? eitherFind : withoutGlobs(table[key])
   return undefined
 }
 

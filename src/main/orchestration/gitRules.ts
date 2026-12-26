@@ -1,9 +1,9 @@
 // git과 gh가 받을 수 있는 하위 명령과 옵션. (programRules.ts가 모은다)
 // 다른 프로그램을 부르는 것(-c, --exec, --upload-pack, bisect run), 다른 저장소나 설정을 쓰는 것(--git-dir, config --global)은 적지 않았으므로 묻는다.
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import type { ShellWord } from '../../shared/shellWords'
-import { isOption, joinSpecs, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse, type ReadOptions } from './optionSpec'
+import { isOption, joinSpecs, list, lookablePath, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse, type ReadOptions } from './optionSpec'
 import { gitGrep } from './unixRules'
 
 const DIFF: OptionSpec = {
@@ -20,7 +20,7 @@ const DIFF: OptionSpec = {
 const LOG: OptionSpec = joinSpecs(DIFF, {
   letters: 'cmi',
   flags: list(`--oneline --graph --all --decorate --no-decorate --merges --no-merges --first-parent --reverse --follow --tags --branches --remotes --abbrev-commit --no-abbrev-commit
-    --left-right --date-order --topo-order --boundary --cherry-pick --cherry --all-match --regexp-ignore-case --not`),
+    --left-right --date-order --topo-order --boundary --cherry-pick --cherry --all-match --regexp-ignore-case --not --count`),
   optional: list('--decorate --tags --branches --remotes'),
   joinedTexts: list('--pretty --format --date'),
   texts: list('-n --author --committer --grep --since --until --after --before --max-count --skip')
@@ -44,6 +44,7 @@ export const GIT_READS: Readonly<Record<string, OptionSpec>> = {
   blame: { letters: 'welstnfpCM', flags: list('--porcelain --line-porcelain --show-email --root'), optional: list('--date --abbrev'), texts: list('-L --since') },
   'merge-base': { letters: 'a', flags: list('--all --is-ancestor --octopus --fork-point --independent') },
   'count-objects': { letters: 'vH' },
+  'check-ignore': { letters: 'vqn', flags: list('--verbose --quiet --non-matching --no-index') },
   version: { flags: ['--build-options'] }
 }
 export const GIT_CHANGES: Readonly<Record<string, OptionSpec>> = {
@@ -72,7 +73,8 @@ export const GIT_CHANGES: Readonly<Record<string, OptionSpec>> = {
     letters: 'aqvsnpei',
     flags: list(`--all --amend --no-edit --edit --no-verify --verify --quiet --signoff --allow-empty --allow-empty-message --verbose --no-gpg-sign --dry-run --patch --only --include --reset-author --short --status --no-status`),
     texts: list('-m -C -c --message --author --date --fixup --squash --reuse-message --reedit-message --trailer --cleanup'),
-    paths: list('-F --file')
+    paths: list('-F --file'),
+    readsInput: list('-F --file')
   },
   diff: DIFF,
   fetch: { letters: 'apqvtfPkn', flags: list('--all --prune --tags --no-tags --force --quiet --verbose --unshallow --dry-run --prune-tags --multiple --progress --recurse-submodules'), texts: list('--depth --deepen --shallow-since -j --jobs') },
@@ -117,6 +119,8 @@ const TRANSPORT = /^[A-Za-z0-9+.-]+::|^(?:file|ext|fd):/i
 /** 다른 프로그램을 부르거나 다른 곳을 가리키게 하지 않는 저장소 설정 */
 const GIT_PLAIN_KEY = /^(?:user\.(?:name|email)|pull\.(?:rebase|ff)|push\.(?:default|autosetupremote|followtags)|core\.(?:autocrlf|eol|safecrlf|filemode|ignorecase|quotepath|longpaths)|branch\..+\.(?:merge|rebase)|fetch\.prune|rebase\.autostash|merge\.ff)$/i
 
+const GIT_KNOWN_KEY = /^(?:user\.(?:name|email)|remote\.[^.]+\.(?:url|fetch|pushurl)|(?:branch|core|init|pull|push|merge|rebase|fetch|commit|tag|diff|log|status)\..+)$/i
+
 const config: ProgramRule = (args) => {
   const read = readOptions(args, { letters: 'l', flags: list('--get --get-all --local --unset --list --show-origin --name-only --add') })
   if (!read) return null
@@ -126,7 +130,8 @@ const config: ProgramRule = (args) => {
   const isWord = ['get', 'set', 'unset'].includes(read.names[0])
   const [key, ...values] = isWord ? read.names.slice(1) : read.names
   if (!key) return null
-  if (values.length === 0 && !isWriting && read.names[0] !== 'unset') return /^(?:http|credential|url|remote)\b/i.test(key) && !read.given.has('--local') ? null : { words: [], repository: 'reads' }
+  // 사용자의 전체 설정에는 토큰도 있다: 아는 이름이거나 이 저장소의 설정일 때만
+  if (values.length === 0 && !isWriting && read.names[0] !== 'unset') return GIT_KNOWN_KEY.test(key) || read.given.has('--local') ? { words: [], repository: 'reads' } : null
   return GIT_PLAIN_KEY.test(key) ? { words: values, repository: 'changes' } : null
 }
 
@@ -143,9 +148,18 @@ const remote: ProgramRule = (args) => {
   if (!read || (read.names[0] !== undefined && !list('add set-url get-url remove rm rename show prune update set-head set-branches').includes(read.names[0]))) return null
   return { words: read.names, repository: read.names.length > 0 ? 'changes' : 'reads' }
 }
-function isLinkedWorktree(folder: string): boolean {
+/** 읽을 수 있고, Claude의 허락 설정을 고치지 않는 패치인지 (표준 입력의 패치는 볼 수 없다) */
+function isPlainPatch(file: string | null): boolean {
   try {
-    return statSync(win32.join(folder, '.git')).isFile()
+    return file !== null && !/\.claude/i.test(readFileSync(file, 'utf8'))
+  } catch {
+    return false
+  }
+}
+
+function isLinkedWorktree(folder: string | null): boolean {
+  try {
+    return folder !== null && statSync(win32.join(folder, '.git')).isFile()
   } catch {
     return false
   }
@@ -158,7 +172,7 @@ const worktree: ProgramRule = (args, place) => {
   if (!read || !['list', 'add', 'remove', 'prune'].includes(sub)) return null
   if (sub === 'prune') return null
   // 적은 이름이 프로젝트 안의 진짜 작업 폴더(.git 파일이 있다)일 때만
-  if (sub === 'remove' && !place.places.every((folder) => isLinkedWorktree(win32.resolve(folder, target ?? '')))) return null
+  if (sub === 'remove' && !place.places.every((folder) => isLinkedWorktree(lookablePath(folder, target ?? '', place.shell)))) return null
   return { words: [...read.checked, ...read.names.slice(1)], repository: 'changes' }
 }
 
@@ -184,6 +198,8 @@ function gitUse(sub: string, args: readonly ShellWord[], place: ProgramPlace): P
   const read = readOptions(args, isReading ? GIT_READS[sub] : GIT_CHANGES[sub])
   if (!read) return null
   if (sub in GIT_INNER && read.names[0] !== undefined && !GIT_INNER[sub].includes(read.names[0])) return null
+  const isResuming = ['--abort', '--continue', '--skip', '--quit'].some((name) => read.given.has(name))
+  if ((sub === 'apply' || (sub === 'am' && !isResuming)) && !(read.names.length > 0 && read.names.every((name) => place.places.every((folder) => isPlainPatch(lookablePath(folder, name, place.shell)))))) return null
   // 맨 위 폴더를 뜻하는 git의 표기
   const words = [...read.checked, ...read.names].filter((word) => word !== ':/' && word !== '-')
   const showsNames = sub === 'log' && !['-p', '-u', '-U', '--patch', '--cc', '-c'].some((name) => read.given.has(name))
@@ -212,7 +228,8 @@ export const GH: OptionSpec = {
   optional: list('--latest --draft'),
   texts: list(`-t -b -q -l -a -r -B -H -L -R -j -e -X --title --body --notes --json --jq --search --label --assignee --reviewer --milestone --base --head --state --limit --repo --author --template
     --add-label --remove-label --add-assignee --remove-assignee --add-reviewer --job --event --branch --workflow --commit --status --user --reason --subject --match-head-commit --target --tag --method --header --description`),
-  paths: list('-F -D -T -s -O -o --body-file --notes-file --dir --input --output --field --raw-field --interval --recover --remote --pattern')
+  paths: list('-F -D -T -s -O -o --body-file --notes-file --dir --input --output --field --raw-field --interval --recover --remote --pattern'),
+  readsInput: list('--body-file --notes-file')
 }
 export const gh: ProgramRule = (args) => {
   const read = readOptions(args, GH)

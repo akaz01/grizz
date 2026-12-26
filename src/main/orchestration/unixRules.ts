@@ -133,6 +133,9 @@ const date: ProgramRule = (args) => {
 }
 /** 이름이 어디 있는지만 보여 주는 command -v */
 const commandWord: ProgramRule = (args) => (args.length === 2 && /^-[vV]$/.test(args[0].text) ? { words: [] } : null)
+/** -v 는 변수를 바꾸거나(printf), 배열 번호 속의 $(...)를 실행한다(test) */
+const printf: ProgramRule = (args) => (args[0]?.text.startsWith('-') && args[0].text !== '--' ? null : { words: [] })
+const check: ProgramRule = (args, place) => (args.some(({ text }) => /^-[vR]$|[$`]/.test(text)) ? null : everyWord(args, place))
 /** 첫 낱말은 권한이다 */
 const chmod: ProgramRule = (args) => {
   const read = readOptions(args.filter(({ text }) => !/^-[rwx]+$/.test(text)), { letters: 'Rvfc', flags: ['--recursive'] })
@@ -140,8 +143,10 @@ const chmod: ProgramRule = (args) => {
 }
 
 export const UNIX_RULES: Readonly<Record<string, ProgramRule>> = {
-  ...Object.fromEntries(list('echo printf sleep true false pwd which tr seq exit').map((name) => [name, nothing])),
-  ...Object.fromEntries(list('test [ basename dirname').map((name) => [name, everyWord])),
+  ...Object.fromEntries(list('echo sleep true false pwd which tr seq exit').map((name) => [name, nothing])),
+  ...Object.fromEntries(list('basename dirname').map((name) => [name, everyWord])),
+  ...Object.fromEntries(list('test [').map((name) => [name, check])),
+  printf,
   cat: withSpec({ letters: 'AbeEnstTuv', takesInput: true }),
   head: withSpec({ letters: 'qvz', texts: list('-n -c --lines --bytes'), hasNumbers: true, takesInput: true }),
   tail: withSpec({ letters: 'qvzfF', flags: ['--follow'], texts: list('-n -c --lines --bytes'), hasNumbers: true, takesInput: true }),

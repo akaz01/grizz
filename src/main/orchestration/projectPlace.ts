@@ -35,6 +35,8 @@ const WILDCARD = /[*?]|\[[^\]]*\]/
 const EXPANDED_START = /^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{|PWD|PROFILE))/i
 /** 어느 곳에 있든 환경 변수로 읽힐 수 있는 것 */
 const VARIABLE = /%[A-Za-z_][\w()]+%|\$(?:HOME|PROFILE|PSHOME|env:)|\$\{/i
+/** 글을 코드로 불러오는 주소(data:text/javascript,…)와, JSON이 다른 글자로 푸는 \\u002e */
+const HIDDEN_CODE = /(?:^|[^\w])data:[^\s,]*,|\\u[0-9a-f]{4}/i
 /** 셸마다 아무 데도 아닌 곳 */
 const NOWHERE: Readonly<Record<ShellKind, RegExp>> = { gitbash: /^\/dev\/null$/, powershell: /^nul$/i, cmd: /^nul$/i }
 
@@ -239,7 +241,7 @@ const PROVIDER = /(?:^|[\s=,;"'@(:\\])(?:HK(?:LM|CU|CR|U|CC)|HKEY_\w+|Registry|F
  * --out=../a, -C../a, @../a, HEAD:../a, "a ../b" 처럼 붙여 적은 것도 풀어 본다.
  */
 export function isWordInside(word: string, where: Where): boolean {
-  if (VARIABLE.test(word)) return false
+  if (VARIABLE.test(word) || HIDDEN_CODE.test(word)) return false
   if (where.shell === 'powershell' && PROVIDER.test(word)) return false
   const names = expandBraces(word)
   return names !== null && names.every((name) => isPartInside(name, where))

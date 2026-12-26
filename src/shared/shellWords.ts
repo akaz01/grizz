@@ -231,7 +231,10 @@ class Reader {
       } else if (char === '`') fail()
       else if (char === '{') {
         const plain = this.take(BASH_LITERAL_BRACES)
-        text += plain ? plain[0] : /^[\w.@/]/.test(text) && !isQuoted ? (this.take(BASH_NAME_BRACES) ?? fail())[0] : fail()
+        const names = plain ?? (/^[\w.@/]/.test(text) && !isQuoted ? this.take(BASH_NAME_BRACES) : null) ?? fail()
+        // {Y..a} 는 두 글자 사이의 모든 글자가 된다: 그 사이에는 \\ 와 ` 도 있다
+        if (names[0].includes('..')) fail()
+        text += names[0]
         isExpanded ||= !plain
       } else {
         isExpanded ||= /[*?[]/.test(char)
@@ -278,6 +281,8 @@ class Reader {
     const start = this.at
     this.skipHeredoc({ tag, isIndented: false, isLiteral: true })
     const body = this.text.slice(start, this.at).replace(/\n$/, '').slice(0, -tag.length)
+    // $( ) 안에서는 EOF 로 시작하기만 해도 끝으로 읽는 bash가 있다: 그러면 나머지가 명령이 된다
+    if (body.split('\n').some((line) => line.trimStart().startsWith(tag))) fail()
     if (!this.take(/[ \t\n]*\)/y)) fail()
     return body.replace(/\n+$/, '')
   }

@@ -5,7 +5,7 @@ import { win32 } from 'node:path'
 import { isOrdinaryScript } from '../../shared/scriptRuns'
 import type { ShellWord } from '../../shared/shellWords'
 import { nodeScript } from './codeRules'
-import { everyWord, isOption, joinSpecs, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
+import { everyWord, isOption, joinSpecs, list, lookablePath, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
 
 const PACKAGE: OptionSpec = {
   letters: 'DESOPByfsqdrRv',
@@ -68,9 +68,10 @@ function isScript(name: string, { places, project }: ProgramPlace): boolean {
 }
 
 /** 프로젝트의 .npmrc가 설치할 곳이나 실행할 프로그램을 바꾸는지. 읽지 못하면 그렇다고 본다 */
-function isRedirected({ places, project }: ProgramPlace, extra: readonly string[]): boolean {
-  const starts = places.flatMap((folder) => [folder, ...extra.map((path) => win32.resolve(folder, path))])
-  const files = new Set(starts.flatMap((from) => [...upward(from, project)].map((folder) => win32.join(folder, '.npmrc'))))
+function isRedirected({ places, project, shell }: ProgramPlace, extra: readonly string[]): boolean {
+  const starts = places.flatMap((folder) => [folder, ...extra.map((path) => lookablePath(folder, path, shell))])
+  if (starts.includes(null)) return true
+  const files = new Set(starts.flatMap((from) => [...upward(from ?? project, project)].map((folder) => win32.join(folder, '.npmrc'))))
   return [...files].some((file) => {
     if (!existsSync(file)) return false
     try {

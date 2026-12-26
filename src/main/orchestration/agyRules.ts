@@ -142,6 +142,8 @@ const GIT_RUNS = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:--(?:e|ex|exe|exec|upl|
 const GIT_REACHES_UP = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:${Object.keys(GIT_CHANGES).filter((name) => name !== 'log').join('|')}|grep|worktree|config|remote|log[ ](?:.*[ ])?(?:-p|-u|--patch|--cc|-U[0-9]*))(?:$|[ ])`
 /** 따옴표 안에서 드라이브의 맨 위나, 이름이 비슷한 옆 폴더로 시작하는 경로 */
 const ROOTED = String.raw`["\x27=]/[A-Za-z0-9_.]|["\x27][A-Za-z]:[^/\x5C ]`
+/** Claude의 허락 설정: 고치면 밖의 일이 앱에 오지 않게 될 수 있다 */
+const PERMISSIONS = String.raw`\.claude|claude~[0-9]`
 const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack|cross-env|\.bin)(?:$|[/\x5C])|cd[ ].*node_modules`
 const MAKES_LINK = String.raw`(?:junction|symbolic-?link|hardlink|mklink)|cp[ ].*-[a-z]*s|(?:^|[ ;&|])ln[ ]`
 /** 링크를 따라 속까지 들어가는 것 */
@@ -154,7 +156,7 @@ const anywhere = (bodies: readonly string[]): string => `(?is).*(?:${bodies.join
 
 /** 모두 자동 수락에서도 묻는 줄 */
 export const outsideLine = ({ path, links, isRepositoryAbove }: AgyProject): string =>
-  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
+  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, PERMISSIONS, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
 
 /** 폴더 전체를 찾거나 고친 내용을 보여 주어 비밀 파일의 속이 나올 수 있는 것 */
 const SHOWS_FILES = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:diff|show|grep)(?:$|[ ])|git(?:\.exe)?[ ](?:.*[ ])?log[ ](?:.*[ ])?(?:-p|-u|--patch|-U[0-9]+|--word-diff)|grep[ ](?:.*[ ])?-[a-z]*r|(?:^|[ ;&|])rg(?:\.exe)?[ ]|(?:^|[ ;&|])(?:cat|type|gc|Get-Content|head|tail|sed|sls|Select-String|[ef]?grep)[ ].*[*?]`

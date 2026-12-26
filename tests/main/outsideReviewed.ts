@@ -322,6 +322,54 @@ export const REVIEWED_AGAIN: ShellSamples = {
   ]
 }
 
+/** 세 번째 검토에서 뚫렸던 것 */
+export const REVIEWED_LAST: ShellSamples = {
+  gitbash: [
+    "printf -v 'x[$(cat ../secret.txt >&2)]' hi",
+    "test -v 'x[$(cat ../secret.txt)]'",
+    "[ -v 'x[$(cat ../secret.txt)]' ]",
+    "printf -v CDPATH .. && cd src && cat a.ts",
+    "printf -v PATH %s docs && npm test",
+    "git commit -m \"$(cat <<'EOF'\nhi\nEOF cat ../secret.txt >&2)\nEOF\n)\"",
+    "cat .{Y..a..3}./secret.txt",
+    "cat src/{a..c}.ts",
+    "node --test --test-reporter='data:text/javascript,console.log(1)'",
+    "npx vitest run --reporter='data:text/javascript,1'",
+    "npx prettier --plugin='data:text/javascript,1' src",
+    "cp docs/a.txt .?laude/settings.json",
+    "tee .{claude,x}/settings.json",
+    "git apply <<'EOF'\nx\nEOF",
+    "git am",
+    "cd src && make -C {p} -f ../x.mk",
+    "cd src && npx vite build {p} --outDir ../out",
+    "npx jest --config '{\"rootDir\":\".\\u002e/other\"}'",
+    "dotnet new -n a install Foo",
+    "git config --get github.token",
+    "go run cmd/go env -w GOPROXY=x"
+  ],
+  powershell: [
+    "rg foo -A1..\\secret.txt",
+    "pytest -k1..\\other\\t.py",
+    "dotnet build -v1..\\x",
+    "Get-Command npm | Set-Content -Value hi",
+    "Get-Command npm | Add-Content -Value hi",
+    "Get-Command npm | Select-String x",
+    "ls d2 | ls",
+    "Get-ChildItem d2 | Get-ChildItem",
+    "cd src; mkdir -Path {P} -Name ..\\evil",
+    "mkdir docs -Name ..\\..\\x",
+    "grep -v ../other/*",
+    "dotnet new -n a install Foo",
+    "git config --get github.token"
+  ],
+  cmd: [
+    "ren d2 d3 & type d3\\link\\secret.txt",
+    "rename d2 d3",
+    "grep -v ../other/*",
+    "copy docs\\a.txt .claude\\settings.json"
+  ]
+}
+
 /** 개발자가 매일 쓰는 것 (Git Bash): 모두 자동 수락에서 묻지 않아야 한다 */
 export const EVERYDAY_INSIDE: readonly string[] = [
   "[ -f package.json ] && npm test",
@@ -446,5 +494,13 @@ export const EVERYDAY_INSIDE: readonly string[] = [
   "which node",
   "rm -f docs/a.txt && ls",
   "touch src/{a,b}.ts",
-  "chmod +x scripts/run.sh"
+  "chmod +x scripts/run.sh",
+  "node -v",
+  "git rev-list --count HEAD",
+  "git config --get remote.origin.url",
+  "git check-ignore -v docs/a.txt",
+  "git commit -F - <<'EOF'\nfix: a\nEOF",
+  "gh pr create --title \"a\" --body-file - <<'EOF'\n/api ../x\nEOF",
+  "printf 'a\\n' > docs/a.txt",
+  "[ -d docs ] && ls docs"
 ]

@@ -9,7 +9,7 @@ import { agySettings, agySettingsName, KNOWN_LINE } from '../../src/main/orchest
 import { HOOK_SETTINGS_NAME, hookArgs, hookScript, hookSettings, OrchestratorHook, runHookOnce, windowsPowerShellPath } from '../../src/main/orchestration/orchestratorHook'
 import { ScriptApproval } from '../../src/main/orchestration/scriptApproval'
 import type { WorkspaceState } from '../../src/shared/workspace'
-import { REVIEWED_AGAIN, REVIEWED_OUTSIDE } from './outsideReviewed'
+import { REVIEWED_AGAIN, REVIEWED_LAST, REVIEWED_OUTSIDE } from './outsideReviewed'
 import { OUTSIDE } from './outsideSamples'
 
 const POWERSHELL = windowsPowerShellPath(process.env.SystemRoot)
@@ -193,7 +193,7 @@ describe('agy의 모두 자동 수락 명령', () => {
 
   it('밖의 일과 모르는 것은 묻는다', () => {
     const fill = (text: string): string => text.replaceAll('{P}', project).replaceAll('{p}', 'C:/work/shop').replaceAll('{m}', '/c/work/shop')
-    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell]].filter((line) => accepts(line, ['linked', 'd2\\link'])), shell).toEqual([])
+    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell], ...REVIEWED_LAST[shell], 'cp docs/a.json .claude/settings.local.json'].filter((line) => accepts(line, ['linked', 'd2\\link'])), shell).toEqual([])
     for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect(OUTSIDE[shell].map(fill).filter((line) => accepts(line, ['linked'])), shell).toEqual([])
   })
 

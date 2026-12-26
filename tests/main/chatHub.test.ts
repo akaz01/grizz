@@ -257,7 +257,7 @@ describe('ChatHub', async () => {
     })
 
     it('사용자가 허락한 명령이 다른 글자로 옮겼을 수 있어도 모르는 것으로 본다', async () => {
-      for (const [index, command] of ['c\\d ..', '$(echo cd) ..', 'eval "c"d ..', '(cd .. && ls)', '. ./move.sh'].entries()) {
+      for (const [index, command] of ['c\\d ..', '$(echo cd) ..', 'eval "c"d ..', '(cd .. && ls)', '. ./move.sh', 'command cd ..', 'builtin cd ..', 'X=1 cd ..', '! cd ..', 'if true; then cd ..; fi'].entries()) {
         const { ask, decide } = await open()
         expect(await ask(`a${index}`, command), command).toBe(true)
         decide(`a${index}`, 'allow')
