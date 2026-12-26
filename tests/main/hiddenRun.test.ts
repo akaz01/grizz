@@ -1,4 +1,5 @@
 // mterm exec 실행기: 셸별 실행 방법, 통로 환경 변수 빼기, 출력 끝 64KB, 실제 실행(종료 코드·한글·시간 초과로 자식 트리만 끄기).
+import { IS_MAC } from '../../src/shared/platform'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -109,8 +110,9 @@ describe('publicEnv와 OutputTail', () => {
   })
 })
 
+// PowerShell·cmd로 돌리는 것은 Windows에서만. 맥의 zsh로 같은 것을 보는 시험은 macTerminal.test.ts에 있다.
 describe('runHidden (실제 실행)', () => {
-  it('PowerShell: 출력(한글)과 종료 코드를 돌려준다', async () => {
+  it.skipIf(IS_MAC)('PowerShell: 출력(한글)과 종료 코드를 돌려준다', async () => {
     const result = await runHidden(launch('Write-Output 실행-OK; [Console]::Error.WriteLine("에러-줄"); exit 3'), deps())
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -119,12 +121,12 @@ describe('runHidden (실제 실행)', () => {
     expect(result.data.output).toContain('에러-줄')
   }, 60_000)
 
-  it('통로 환경 변수(MULTITERM_*)는 명령 안에서 보이지 않는다', async () => {
+  it.skipIf(IS_MAC)('통로 환경 변수(MULTITERM_*)는 명령 안에서 보이지 않는다', async () => {
     const result = await runHidden(launch('Write-Output "[$env:MULTITERM_TOKEN][$env:KEEP_ME]"'), deps({ MULTITERM_TOKEN: 'secret', KEEP_ME: 'yes' }))
     expect(result.ok && result.data.output).toContain('[][yes]')
   }, 60_000)
 
-  it('cmd: 출력(한글을 쓸 수 있는 콘솔이면 한글)과 종료 코드', async () => {
+  it.skipIf(IS_MAC)('cmd: 출력(한글을 쓸 수 있는 콘솔이면 한글)과 종료 코드', async () => {
     // 영어 Windows처럼 콘솔의 코드 페이지에 한글이 없으면 cmd가 스스로 ?로 바꿔 쓴다 (앱이 되살릴 수 없다)
     const text = CMD_ENCODING === 'euc-kr' || CMD_ENCODING === 'utf-8' ? '한글-OK' : 'text-OK'
     const result = await runHidden(launch(`echo ${text}& exit /b 4`, { shell: 'cmd' }), deps())
@@ -138,7 +140,7 @@ describe('runHidden (실제 실행)', () => {
     expect(result.ok && result.data.output).toContain('bash-OK')
   }, 60_000)
 
-  it('출력이 64KB를 넘으면 끝부분만 돌려주고 truncated', async () => {
+  it.skipIf(IS_MAC)('출력이 64KB를 넘으면 끝부분만 돌려주고 truncated', async () => {
     const result = await runHidden(launch("Write-Output ('x' * 70000); Write-Output END-MARK"), deps())
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -147,7 +149,7 @@ describe('runHidden (실제 실행)', () => {
     expect(result.data.output).toContain('END-MARK')
   }, 60_000)
 
-  it('시간이 다 되면 우리가 만든 프로세스 트리(손자 포함)만 끄고 timedOut', async () => {
+  it.skipIf(IS_MAC)('시간이 다 되면 우리가 만든 프로세스 트리(손자 포함)만 끄고 timedOut', async () => {
     const pidFile = join(temp, 'grandchild.pid')
     const killed: number[] = []
     const inner = `Set-Content -Path $env:PIDFILE -Value $PID; Start-Sleep 60`
@@ -163,7 +165,7 @@ describe('runHidden (실제 실행)', () => {
     expect(isAlive(process.pid)).toBe(true) // 시험을 돌리는 프로세스는 그대로
   }, 60_000)
 
-  it('셸이 이미 끝났으면 그 뒤 시간 초과가 와도 끄지 않는다 (번호가 다른 프로세스에 다시 쓰일 수 있다)', async () => {
+  it.skipIf(IS_MAC)('셸이 이미 끝났으면 그 뒤 시간 초과가 와도 끄지 않는다 (번호가 다른 프로세스에 다시 쓰일 수 있다)', async () => {
     const killed: number[] = []
     // 손자가 8초 동안 출력 통로를 쥐고 있다가 스스로 끝난다: 셸은 1초 안팎에 끝나고, 시간 초과(2.5초)는 그 뒤·출력 마감(끝난 뒤 2초) 전에 온다.
     const command = 'cmd /c "start /b powershell -NoProfile -Command Start-Sleep 8"; Write-Output early-exit'
@@ -174,7 +176,7 @@ describe('runHidden (실제 실행)', () => {
     expect(result.ok && result.data.output).toContain('early-exit')
   }, 60_000)
 
-  it('지휘가 끝나면(신호) 끄고 stopped, 이미 끝난 신호면 실행하지 않는다', async () => {
+  it.skipIf(IS_MAC)('지휘가 끝나면(신호) 끄고 stopped, 이미 끝난 신호면 실행하지 않는다', async () => {
     const controller = new AbortController()
     const running = runHidden(launch('Start-Sleep 60'), deps(), controller.signal)
     setTimeout(() => controller.abort(), 1_500)

@@ -1,3 +1,4 @@
+import { IS_MAC } from '../../src/shared/platform'
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { resolveShellLaunch, type ShellEnvironment } from '../../src/main/pty/shell'
@@ -80,7 +81,7 @@ describe('cmd 명령줄 (실제 cmd.exe로 무해한 echo만 실행)', () => {
   const QUOTE = String.fromCharCode(34)
   const shown = `${QUOTE}echo${QUOTE} A & echo ${QUOTE}B & echo INJECTED${QUOTE}`
 
-  it('따옴표로 시작하는 명령도 보인 그대로 실행한다', () => {
+  it.skipIf(IS_MAC)('따옴표로 시작하는 명령도 보인 그대로 실행한다', () => {
     const launch = resolveShellLaunch('cmd', shown, fakeEnv({}), false)
     if (!launch.ok || typeof launch.data.args !== 'string') throw new Error('cmd launch must be a command line string')
     expect(launch.data.args).toBe(`/S /C ${QUOTE}${shown}${QUOTE}`)

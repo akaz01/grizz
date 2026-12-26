@@ -1,6 +1,5 @@
 // 화면의 프로젝트·탭 요청을 받아 규칙대로 바꾸고 저장한다.
 import { randomUUID } from 'node:crypto'
-import { win32 } from 'node:path'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { IPC, type Result, type WorkspaceChangedEvent, type WorkspaceCommand, type WorkspaceNotice } from '../../shared/ipc'
 import type { Orchestrator } from '../orchestration/orchestrator'
@@ -10,7 +9,9 @@ import { parseWorkspaceCommand } from '../ipcValidation'
 import { isDirectory } from '../pty/shell'
 import * as model from './workspaceModel'
 import type { WorkspaceStore } from './workspaceStore'
+import { IS_AUTO_ACCEPT_READY, IS_MAC } from '../../shared/platform'
 import { t } from '../../shared/i18n'
+import { hostPath } from '../hostPath'
 
 interface WorkspaceIpcDeps {
   store: WorkspaceStore
@@ -33,8 +34,8 @@ const notAllowed = (): Result<WorkspaceState> => ({ ok: false, error: t('허용�
 export function registerWorkspaceIpc({ store, killTab, orchestrator }: WorkspaceIpcDeps): void {
   async function addFolder(rawPath: string): Promise<Result<WorkspaceState>> {
     // 상대 경로는 앱을 켠 위치에 따라 뜻이 바뀌므로 받지 않는다.
-    if (!win32.isAbsolute(rawPath)) return { ok: false, error: t('폴더의 전체 경로가 필요해요. (예: C:\\projects\\shop)') }
-    const path = win32.resolve(rawPath)
+    if (!hostPath.isAbsolute(rawPath)) return { ok: false, error: IS_MAC ? t('폴더의 전체 경로가 필요해요. (예: /Users/me/shop)') : t('폴더의 전체 경로가 필요해요. (예: C:\\projects\\shop)') }
+    const path = hostPath.resolve(rawPath)
     // 네트워크 폴더는 확인만 해도 접속이 일어나고 오래 멈출 수 있어 막는다.
     if (path.startsWith('\\\\')) return { ok: false, error: t('네트워크 폴더는 아직 지원하지 않아요. 내 컴퓨터의 폴더를 골라 주세요.') }
     if (!(await isDirectory(path))) return { ok: false, error: t('폴더를 찾을 수 없어요: {0}', path) }
@@ -75,6 +76,7 @@ export function registerWorkspaceIpc({ store, killTab, orchestrator }: Workspace
       case 'setActive':
         return store.update((state) => model.setActive(state, command.projectId, command.tabId))
       case 'setAutoAccept':
+        if (!IS_AUTO_ACCEPT_READY && command.mode !== 'ask') return { ok: false, error: t('맥에서는 아직 매번 물어봐요. 안전 확인이 준비되면 열려요.') }
         return store.update((state) => model.setAutoAccept(state, command.tabId, command.mode, command.isKept))
       case 'startOrchestrator':
         return orchestrator.startOrchestrator(command.projectId)

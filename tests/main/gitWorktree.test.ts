@@ -1,4 +1,5 @@
 // 별도 작업 폴더 지우기: 쓰는 중이라 한 번 실패해도 다음에 지워지고, 폴더 안의 링크 너머 원본은 지우지 않는다.
+import { IS_MAC } from '../../src/shared/platform'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,7 +26,8 @@ async function setup(): Promise<{ root: string; project: string; dir: string }> 
 }
 
 describe('별도 작업 폴더', { timeout: 60_000 }, () => {
-  it('셸이 폴더를 잡고 있어 지우지 못했어도, 놓아주면 다음 시도에 지워진다', async () => {
+  // 맥은 쓰는 중인 폴더도 지울 수 있다
+  it.skipIf(IS_MAC)('셸이 폴더를 잡고 있어 지우지 못했어도, 놓아주면 다음 시도에 지워진다', async () => {
     const { project, dir } = await setup()
     writeFileSync(join(dir, 'a.txt'), 'x')
     const holder = spawn(process.execPath, ['-e', 'console.log("on"); setInterval(() => {}, 1000)'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] })

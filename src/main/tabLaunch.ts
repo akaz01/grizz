@@ -1,6 +1,5 @@
 // 탭의 셸을 어떤 폴더·명령·셸로 띄울지 정한다. (Electron 없이 시험할 수 있게 ipc.ts에서 떼어 냄)
 // 화면이 보낸 경로·명령은 믿지 않고, 저장된 탭 정보와 메인이 가진 승인본만 쓴다.
-import { win32 } from 'node:path'
 import type { Result, ShellKind } from '../shared/ipc'
 import type { TerminalTab, WorkspaceState } from '../shared/workspace'
 import type { WorkerModel } from '../shared/workerModels'
@@ -8,6 +7,7 @@ import type { ClaudeSession } from './chat/claudeFiles'
 import { agyRoleOf, findTabLaunch, isClaudeOrchestrator, isCodexOrchestrator, isPlainAgent } from './workspace/workspaceModel'
 import { codexTabEnv, type CodexLaunch } from './orchestration/codexOrchestratorGuard'
 import { t, type TextKey } from '../shared/i18n'
+import { hostPath } from './hostPath'
 
 export interface Launch {
   cwd: string
@@ -58,8 +58,8 @@ const AGY_ENV: Readonly<Record<string, string>> = { NoDefaultCurrentDirectoryInE
 
 function isInsideFolder(root: string | null, path: string): boolean {
   if (!root) return false
-  const relative = win32.relative(root, path)
-  return relative !== '' && relative.split(/[\\/]/)[0] !== '..' && !win32.isAbsolute(relative)
+  const relative = hostPath.relative(root, path)
+  return relative !== '' && relative.split(/[\\/]/)[0] !== '..' && !hostPath.isAbsolute(relative)
 }
 
 export function resolveTabLaunch(input: TabLaunchInput): Result<Launch> {

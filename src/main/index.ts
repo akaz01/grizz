@@ -18,12 +18,12 @@ import { ScriptApproval } from './orchestration/scriptApproval'
 import { ScriptGuard } from './orchestration/scriptGuard'
 import { prepareAgySettings } from './orchestration/agySettings'
 import type { ApprovalOutcome, ApprovalRequest } from './orchestration/approvalQueue'
-import { autoAcceptOf } from './workspace/workspaceModel'
+import { autoAcceptOf, withoutAutoAccept } from './workspace/workspaceModel'
 import { createCodexGuard, createHiddenRunner } from './orchestration/codexSetup'
 import { buildShellEnv } from './pty/ptyManager'
 import { ControlMailboxes } from './control/controlMailbox'
 import { MailboxVerifier } from './control/mailboxSignature'
-import { createControlAnswerer, newPipePath, startControlServer } from './control/controlServer'
+import { createControlAnswerer, openControlServer } from './control/controlServer'
 import { ControlTokens } from './control/controlTokens'
 import { registerPtyIpc, type PtyControl, type PtyIpc } from './ipc'
 import { registerStatsIpc } from './stats/statsIpc'
@@ -50,6 +50,7 @@ import { createGithubUpdater } from './update/githubUpdater'
 import { broadcastUpdate, registerUpdateIpc } from './update/updateIpc'
 import { UpdateManager, type Updater } from './update/updateManager'
 import { WorkspaceStore } from './workspace/workspaceStore'
+import { IS_AUTO_ACCEPT_READY, IS_MAC, IS_ORCHESTRATOR_READY } from '../shared/platform'
 import { getLanguage, languageOf, setLanguage, t, type Language } from '../shared/i18n'
 
 /** 위 막대 높이 (화면의 --bar-height 와 같아야 창 버튼이 막대에 자연스럽게 붙는다) */
@@ -124,7 +125,7 @@ function applyWindowTheme(theme: Theme): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed()) continue
     win.setBackgroundColor(WINDOW_COLORS[theme].background)
-    win.setTitleBarOverlay(titleBarOf(theme))
+    if (!IS_MAC) win.setTitleBarOverlay(titleBarOf(theme)) // 맥에는 없는 기능이다
   }
 }
 
@@ -307,6 +308,8 @@ if (!app.requestSingleInstanceLock()) {
     const settings = await SettingsStore.open(join(app.getPath('userData'), 'settings.json'), undefined, systemLanguage)
     setLanguage(settings.get().language)
     const store = await WorkspaceStore.open(join(app.getPath('userData'), 'workspace.json'))
+    // 다른 컴퓨터에서 가져온 목록에 자동 수락이 켜져 있어도, 안전 판정이 없는 맥에서는 묻는다.
+    if (!IS_AUTO_ACCEPT_READY) store.update((state) => ({ ok: true, data: withoutAutoAccept(state) }))
     const shellEnv = createSystemShellEnvironment()
     // 탭 안의 `mterm` 명령이 접속할 통로. 실패해도 앱은 그대로 쓸 수 있다.
     const tokens = new ControlTokens()
@@ -399,7 +402,7 @@ if (!app.requestSingleInstanceLock()) {
       checkHook: (grant, args, caller) => scriptApproval.answerHook(grant, args, caller)
     }))
     const mailboxes = new ControlMailboxes(answer, new MailboxVerifier(tokens))
-    const controlServer = await startControlServer({ pipePath: newPipePath(), answer }).catch(() => null)
+    const controlServer = await openControlServer(answer).catch(() => null)
     const control = controlServer ? await prepareControl(tokens, controlServer.pipePath, mailboxes, (tab) => orchestrator.grantFor(tab)) : null
     // 터미널을 켜기 직전에 같은 탭의 채팅을 끈다. (채팅 담당은 아래에서 연결)
     let stopChatBeforePty: (tabId: string) => Promise<void> | void = () => {}
@@ -408,10 +411,10 @@ if (!app.requestSingleInstanceLock()) {
       dir: app.getPath('userData'),
       powershellPath: windowsPowerShellPath(process.env.SystemRoot)
     })
-    void orchestratorHook.prepare()
+    if (IS_ORCHESTRATOR_READY) void orchestratorHook.prepare()
     // Codex 지휘자의 셸 명령 hook: 실행 파일을 만들고 이 컴퓨터에서 제대로 막는지 미리 한 번 확인한다. (뒤에서)
     const codexGuard = createCodexGuard(app.getPath('userData'), __dirname)
-    void codexGuard.prepare()
+    if (IS_ORCHESTRATOR_READY) void codexGuard.prepare()
     let watchChatReturn: (tabId: string) => () => boolean = () => () => false
     const ptyIpc = registerPtyIpc(
       store,

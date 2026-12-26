@@ -1,10 +1,12 @@
 // 실제 셸(터미널 속 프로그램)들을 만들고, 입력·출력·크기·종료를 관리한다.
 import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, posix, win32 } from 'node:path'
 import type { PtyCreated, Result, ShellKind } from '../../shared/ipc'
 import { resolveShellLaunch, type ShellEnvironment } from './shell'
-import { t } from '../../shared/i18n'
+import { getLanguage, t, type Language } from '../../shared/i18n'
+import { HOST_PLATFORM, type HostPlatform } from '../../shared/platform'
+import { DEFAULT_SETTINGS } from '../../shared/settings'
 
 /** 메인 내부용: 실제로 셸을 띄울 때 필요한 값 (화면에서 직접 받지 않는다) */
 export interface PtyLaunchRequest {
@@ -83,9 +85,14 @@ const MAX_BUFFER_CHARS = 64 * 1024
 const PRIVATE_ENV = /^(MULTITERM_|ELECTRON_RENDERER_URL$|ELECTRON_RUN_AS_NODE$)/
 
 /** Windows는 환경 변수 이름의 대소문자를 구분하지 않으므로, 이미 있는 PATH(Path) 이름을 그대로 쓴다. */
+function pathKey(env: Record<string, string>, platform: HostPlatform): string {
+  if (platform !== 'win32') return 'PATH'
+  return Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+}
+
 function withPrependedPath(env: Record<string, string>, dir: string | undefined): Record<string, string> {
   if (!dir) return env
-  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+  const key = pathKey(env, HOST_PLATFORM)
   const current = env[key]
   return { ...env, [key]: current ? `${dir}${delimiter}${current}` : dir }
 }
@@ -99,7 +106,7 @@ function isFile(path: string): boolean {
 }
 
 /**
- * Claude Code 공식 설치 프로그램은 ~/.local/bin 에 claude.exe를 두는데, 그 폴더가 PATH에 빠져 있을 때가 있다.
+ * Claude Code 공식 설치 프로그램은 ~/.local/bin 에 claude.exe(맥은 claude)를 두는데, 그 폴더가 PATH에 빠져 있을 때가 있다.
  * (npm 설치에서 자동으로 옮겨 간 직후 등) 그러면 Claude 탭에서 `claude`를 찾지 못하므로,
  * Grizz가 띄우는 셸에만 그 폴더를 PATH 맨 뒤에 붙인다. 컴퓨터의 PATH 설정은 바꾸지 않는다.
  * 맨 뒤라서 PATH에 이미 있는 다른 프로그램을 가리지 않는다.
@@ -107,15 +114,28 @@ function isFile(path: string): boolean {
 export function withClaudeInstallDir(
   env: Record<string, string>,
   home = homedir(),
-  fileExists: (path: string) => boolean = isFile
+  fileExists: (path: string) => boolean = isFile,
+  platform: HostPlatform = HOST_PLATFORM
 ): Record<string, string> {
-  const dir = join(home, '.local', 'bin')
-  if (!fileExists(join(dir, 'claude.exe'))) return env
-  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+  const isWindows = platform === 'win32'
+  const path = isWindows ? win32 : posix
+  const dir = path.join(home, '.local', 'bin')
+  if (!fileExists(path.join(dir, isWindows ? 'claude.exe' : 'claude'))) return env
+  const key = pathKey(env, platform)
   const current = env[key] ?? ''
-  const same = (entry: string): boolean => resolve(entry).toLowerCase() === resolve(dir).toLowerCase()
-  if (current.split(delimiter).filter(Boolean).some(same)) return env
-  return { ...env, [key]: current ? `${current}${delimiter}${dir}` : dir }
+  const plain = (entry: string): string => (isWindows ? path.resolve(entry).toLowerCase() : path.resolve(entry))
+  if (current.split(path.delimiter).filter(Boolean).some((entry) => plain(entry) === plain(dir))) return env
+  return { ...env, [key]: current ? `${current}${path.delimiter}${dir}` : dir }
+}
+
+/** Dock에서 켠 맥 앱에는 글자 설정(LANG)이 없어 셸에서 한글이 깨진다. 아무것도 정해지지 않았을 때만 UTF-8로 정한다. */
+export function withTextLocale(
+  env: Record<string, string>,
+  language: Language = getLanguage(),
+  platform: HostPlatform = HOST_PLATFORM
+): Record<string, string> {
+  if (platform === 'win32' || env.LANG || env.LC_ALL || env.LC_CTYPE) return env
+  return { ...env, LANG: language === 'ko' ? 'ko_KR.UTF-8' : 'en_US.UTF-8' }
 }
 
 export function buildShellEnv(
@@ -126,7 +146,7 @@ export function buildShellEnv(
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !PRIVATE_ENV.test(key)) env[key] = value
   }
-  const base = withClaudeInstallDir({ ...env, COLORTERM: 'truecolor', TERM_PROGRAM: 'grizz', ...extra })
+  const base = withClaudeInstallDir({ ...withTextLocale(env), COLORTERM: 'truecolor', TERM_PROGRAM: 'grizz', ...extra })
   return withPrependedPath(base, prependPath)
 }
 
@@ -148,7 +168,7 @@ export class PtyManager {
     if (!(await this.options.isDirectory(request.cwd))) {
       return { ok: false, error: t('폴더를 찾을 수 없어요: {0}', request.cwd) }
     }
-    const launch = resolveShellLaunch(request.shell ?? 'powershell', request.command, this.options.shellEnv, request.stayOpen ?? true)
+    const launch = resolveShellLaunch(request.shell ?? DEFAULT_SETTINGS.defaultShell, request.command, this.options.shellEnv, request.stayOpen ?? true)
     if (!launch.ok) return launch
 
     let pty: PtyLike

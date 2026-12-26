@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mergeSettings, parseSettings } from '../../src/main/settings/settingsModel'
 import { MAX_SAVED_REQUESTS, MAX_SAVED_REQUEST_LENGTH } from '../../src/shared/savedRequests'
-import { DEFAULT_SETTINGS } from '../../src/shared/settings'
+import { DEFAULT_SETTINGS, WINDOWS_SHELL_KINDS } from '../../src/shared/settings'
 
 describe('parseSettings (저장 파일 읽기)', () => {
   it('올바른 값은 그대로 읽는다', () => {
@@ -22,7 +22,7 @@ describe('parseSettings (저장 파일 읽기)', () => {
       theme: 'light',
       hasSeenAcceptAll: true
     }
-    expect(parseSettings(saved)).toEqual(saved)
+    expect(parseSettings(saved, 'ko', WINDOWS_SHELL_KINDS)).toEqual(saved)
   })
 
   it('테마는 예전 저장 파일에 없거나 틀리면 다크이고, 아는 것만 바꿀 수 있다', () => {
@@ -76,9 +76,7 @@ describe('parseSettings (저장 파일 읽기)', () => {
   })
 
   it('틀리거나 없는 항목은 기본값으로 채운다', () => {
-    expect(parseSettings({ defaultAgent: 'gpt', defaultShell: 'zsh', fontSize: 99 })).toEqual(
-      DEFAULT_SETTINGS
-    )
+    expect(parseSettings({ defaultAgent: 'gpt', defaultShell: 'zsh', fontSize: 99 }, 'ko', WINDOWS_SHELL_KINDS)).toEqual({ ...DEFAULT_SETTINGS, defaultShell: 'powershell' })
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS)
   })
 })
@@ -90,7 +88,7 @@ describe('mergeSettings (화면이 보낸 변경 적용)', () => {
   })
 
   it('보낸 항목만 바꾼다', () => {
-    expect(mergeSettings(DEFAULT_SETTINGS, { defaultShell: 'cmd' })).toEqual({
+    expect(mergeSettings(DEFAULT_SETTINGS, { defaultShell: 'cmd' }, WINDOWS_SHELL_KINDS)).toEqual({
       ok: true,
       data: { ...DEFAULT_SETTINGS, defaultShell: 'cmd' }
     })

@@ -10,7 +10,7 @@ import {
   CONTROL_ENV_PIPE,
   CONTROL_ENV_TAB,
   CONTROL_ENV_TOKEN,
-  CONTROL_PIPE_PREFIX,
+  isControlPipe,
   toAsciiJson,
   type ControlArgs,
   type ControlResponse,
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   const token = process.env[CONTROL_ENV_TOKEN]
   if (!pipe || !token) fail('not inside a Grizz tab (MULTITERM_PIPE / MULTITERM_TOKEN missing)', EXIT_UNREACHABLE)
   // 엉뚱한 곳(다른 컴퓨터의 통로 등)으로 토큰을 보내지 않는다.
-  if (!pipe.startsWith(CONTROL_PIPE_PREFIX)) fail('MULTITERM_PIPE is not a Grizz pipe address', EXIT_UNREACHABLE)
+  if (!isControlPipe(pipe)) fail('MULTITERM_PIPE is not a Grizz pipe address', EXIT_UNREACHABLE)
 
   try {
     const response = await sendAnyWay({ pipe, token, command, args, timeoutMs: clientTimeoutMs(command, args) })

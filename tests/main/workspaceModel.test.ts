@@ -1,3 +1,4 @@
+import { IS_MAC } from '../../src/shared/platform'
 import { describe, expect, it } from 'vitest'
 import {
   addProject,
@@ -34,8 +35,14 @@ function withShop(): WorkspaceState {
 describe('프로젝트', () => {
   it('폴더를 추가하면 폴더 이름이 프로젝트 이름이 되고 바로 선택된다', () => {
     const state = withShop()
-    expect(state.projects).toEqual([{ id: 'p1', name: 'shop', path: 'C:\\projects\\shop' }])
+    expect(state.projects).toEqual([{ id: 'p1', name: IS_MAC ? 'C:\\projects\\shop' : 'shop', path: 'C:\\projects\\shop' }])
     expect(state.activeProjectId).toBe('p1')
+  })
+
+  it.runIf(IS_MAC)('맥 폴더도 이름을 따고, 끝의 / 가 달라도 두 번 추가하지 않는다', () => {
+    const state = unwrap(addProject(EMPTY_WORKSPACE, { id: 'p1', path: '/Users/me/내 가게' }))
+    expect(state.projects[0].name).toBe('내 가게')
+    expect(addProject(state, { id: 'p2', path: '/Users/me/내 가게/' }).ok).toBe(false)
   })
 
   it('원래 상태는 바꾸지 않는다', () => {

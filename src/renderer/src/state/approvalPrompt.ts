@@ -3,7 +3,7 @@
 import type { ApprovalPrompt, CommandApprovalPrompt, LimitApprovalPrompt, RelayApprovalPrompt, ShellKind, WorkerApprovalPrompt } from '../../../shared/ipc'
 import { AGENT_KINDS } from '../../../shared/settings'
 
-const SHELLS: readonly ShellKind[] = ['powershell', 'cmd', 'gitbash']
+const SHELLS: readonly ShellKind[] = ['powershell', 'cmd', 'gitbash', 'zsh']
 /** 일꾼 수 늘리기 확인으로 받을 수 있는 한도 (기본 5명보다 많고 10명까지) */
 const LIMIT_RAISE_MIN = 6
 const LIMIT_MAX = 10

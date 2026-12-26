@@ -5,6 +5,8 @@
   --bar-height: 40px;
   /* 오른쪽 위 Windows 창 버튼 세 개의 자리 */
   --winctl-width: 140px;
+  /* 왼쪽 위 맥 창 단추 세 개의 자리 (Windows와 전체 화면에서는 0) */
+  --winctl-left: env(titlebar-area-x, 0px);
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI', 'Pretendard', 'Malgun Gothic', sans-serif;
 }
 

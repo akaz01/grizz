@@ -97,7 +97,7 @@ export const IPC = {
   updateChanged: 'update:changed'
 } as const
 
-export type ShellKind = 'powershell' | 'cmd' | 'gitbash'
+export type ShellKind = 'powershell' | 'cmd' | 'gitbash' | 'zsh'
 
 /** 왼쪽 [파일] 목록의 한 줄 */
 export interface FolderEntry {
@@ -130,7 +130,7 @@ export interface FilesTouchedEvent {
 export type ChangedFiles = Record<string, 'changed' | 'new'>
 
 /** 화면은 탭 번호만 보낸다. 실제 폴더와 명령은 메인이 저장된 정보에서 찾는다. */
-/** 프로젝트와 상관없이 늘 쓸 수 있는 PowerShell 창의 번호 (탭 번호와 겹치지 않음) */
+/** 프로젝트와 상관없이 늘 쓸 수 있는 PowerShell(맥은 터미널) 창의 번호 (탭 번호와 겹치지 않음) */
 export const GLOBAL_SHELL_ID = 'global-powershell'
 
 export interface PtyCreateRequest {

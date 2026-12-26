@@ -5,6 +5,7 @@
 // 넣을 칸(Orchestrator 입력칸 / 아래 입력창)은 넣는 순간 그 탭을 어떻게 보고 있는지로 정한다.
 // (녹음 중 지휘 탭을 채팅 ↔ 터미널 보기로 바꿔도 글이 사라지거나 다른 터미널로 가지 않게)
 import { GLOBAL_SHELL_ID } from '../../../shared/ipc'
+import { globalShellName } from '../../../shared/settings'
 import type { TerminalTab } from '../../../shared/workspace'
 import { useChat } from '../state/chatStore'
 import type { DictationPlace } from '../state/inputBridge'
@@ -40,7 +41,7 @@ function focusedOrchestrator(): DictationTarget | null {
 }
 
 function terminalTarget(): DictationTarget | null {
-  if (useUi.getState().isGlobalShellActive) return { kind: 'terminal', tabId: GLOBAL_SHELL_ID, label: 'PowerShell' }
+  if (useUi.getState().isGlobalShellActive) return { kind: 'terminal', tabId: GLOBAL_SHELL_ID, label: globalShellName() }
   const workspace = useWorkspace.getState().workspace
   const tab = centerTabOf(workspace, useChat.getState().views)
   if (!tab) return null

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { GLOBAL_SHELL_ID } from '../../shared/ipc'
+import { globalShellName } from '../../shared/settings'
 import { InputBar, type InputTarget } from './components/InputBar'
 import { OrchestratorPanel } from './components/ChatView'
 import { AutoAcceptChip } from './components/AutoAcceptChip'
@@ -136,7 +137,7 @@ export function App() {
       : undefined
   const { status, autoTitle } = useSessionSnapshot(activeSession)
   const inputTarget: InputTarget | undefined = isGlobalShellActive
-    ? { name: 'PowerShell', kind: 'powershell' }
+    ? { name: globalShellName(), kind: 'powershell' }
     : activeTab
       ? {
           name: pickTabTitle(activeTab, autoTitle),

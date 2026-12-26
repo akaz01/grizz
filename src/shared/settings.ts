@@ -1,5 +1,6 @@
 // 사용자 설정의 모양과 기본값 (메인이 settings.json에 저장한다)
 import type { ShellKind } from './ipc'
+import { IS_MAC } from './platform'
 import { type Language, t } from './i18n'
 import { DEFAULT_THEME, type Theme } from './theme'
 
@@ -46,7 +47,10 @@ export interface Settings {
 }
 
 export const AGENT_KINDS: readonly AgentKind[] = ['claude', 'codex', 'agy']
-export const SHELL_KINDS: readonly ShellKind[] = ['powershell', 'cmd', 'gitbash']
+export const WINDOWS_SHELL_KINDS: readonly ShellKind[] = ['powershell', 'cmd', 'gitbash']
+export const MAC_SHELL_KINDS: readonly ShellKind[] = ['zsh']
+/** 이 컴퓨터에서 고를 수 있는 셸 (맨 앞이 기본) */
+export const SHELL_KINDS = IS_MAC ? MAC_SHELL_KINDS : WINDOWS_SHELL_KINDS
 export const SPEECH_KEYS: readonly SpeechKey[] = ['F2', 'F3', 'F4', 'F7', 'F8', 'F9']
 /** 마이크 번호의 최대 길이 (화면이 보낸 값을 믿지 않는다) */
 export const MAX_MIC_ID_LENGTH = 512
@@ -60,7 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // 화면 Terra(화면 작업·눈으로 확인), 조사 Haiku(많은 양을 빠르게). 사용량이 한쪽에 몰리지 않게도 나눴다.
   autoAgents: { design: 'claude', build: 'codex', visual: 'codex', research: 'claude' },
   orchestratorAgent: 'claude',
-  defaultShell: 'powershell',
+  defaultShell: SHELL_KINDS[0],
   fontSize: 14,
   notifyWhenDone: true,
   expertMode: false,
@@ -81,7 +85,13 @@ export type SettingsPatch = Partial<Omit<Settings, 'version' | 'savedRequests' |
 
 export function shellLabel(shell: ShellKind): string {
   if (shell === 'cmd') return t('명령 프롬프트 (cmd)')
+  if (shell === 'zsh') return 'zsh'
   return shell === 'gitbash' ? 'Git Bash' : 'PowerShell'
+}
+
+/** 프로젝트와 상관없이 늘 있는 맨 앞 탭의 이름 */
+export function globalShellName(): string {
+  return IS_MAC ? t('터미널') : 'PowerShell'
 }
 
 export const AGENT_LABEL: Record<AgentKind, string> = { claude: 'Claude', codex: 'Codex', agy: 'Gemini (agy)' }

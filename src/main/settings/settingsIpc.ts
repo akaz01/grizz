@@ -5,14 +5,16 @@ import type { AvailableShells, Settings } from '../../shared/settings'
 import { fromMainFrame } from '../ipcGuards'
 import { resolveShellLaunch, type ShellEnvironment } from '../pty/shell'
 import type { SettingsStore } from './settingsStore'
+import { IS_MAC } from '../../shared/platform'
 import { getLanguage, setLanguage, t } from '../../shared/i18n'
 import type { Theme } from '../../shared/theme'
 
 /** 이 컴퓨터에서 실제로 실행할 수 있는 셸 (Git Bash는 설치되어 있어야 함) */
 export function availableShells(shellEnv: ShellEnvironment): AvailableShells {
   return {
-    powershell: true,
-    cmd: true,
+    powershell: !IS_MAC,
+    cmd: !IS_MAC,
+    zsh: IS_MAC,
     gitbash: resolveShellLaunch('gitbash', undefined, shellEnv).ok
   }
 }

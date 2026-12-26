@@ -18,6 +18,8 @@ import { PinIcon } from './icons'
 import { RenameInput } from './RenameInput'
 import { AttentionBadge, HelperMark, KnotIcon, StatusDot, TaskMark } from './TabMarks'
 import { useReveal } from './useReveal'
+import { IS_MAC } from '../../../shared/platform'
+import { globalShellName } from '../../../shared/settings'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
 
@@ -84,14 +86,14 @@ function GlobalShellTab() {
       role="tab"
       aria-selected={isActive}
       tabIndex={isActive ? 0 : -1}
-      title={t('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
+      title={IS_MAC ? t('터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`') : t('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
       onClick={showGlobalShell}
       onKeyDown={(event) => handleTabKey(event, showGlobalShell)}
     >
       <span className="tab__ps" aria-hidden="true">
         &gt;_
       </span>
-      <span className="tab__title">PowerShell</span>
+      <span className="tab__title">{globalShellName()}</span>
       <StatusDot status={status} activity={activity} />
       <span className="tab__slot">
         {/* 보고 있을 때만 둔다. (안 보는 탭의 끝을 잘못 눌러 돌던 작업이 꺼지지 않게) */}
@@ -99,8 +101,8 @@ function GlobalShellTab() {
           <button
             type="button"
             className="tab__close tab__reopen"
-            title={t('PowerShell 다시 열기 (돌던 작업은 멈춰요)')}
-            aria-label={t('PowerShell 다시 열기')}
+            title={t('{0} 다시 열기 (돌던 작업은 멈춰요)', globalShellName())}
+            aria-label={t('{0} 다시 열기', globalShellName())}
             onClick={(event) => {
               event.stopPropagation()
               reopenGlobalShell()

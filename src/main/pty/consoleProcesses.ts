@@ -1,14 +1,44 @@
-// 터미널 속에서 도는 프로그램 알아보기 (Windows 전용 부분을 여기에 모아 둔다. 맥 버전은 이 파일만 새로 만들면 된다)
+// 터미널 속에서 도는 프로그램 알아보기 (운영체제마다 다른 부분을 여기에 모아 둔다. 맥은 모두 ps로 본다)
 import { execFile, fork, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { SESSION_ID_PATTERN } from '../../shared/chat'
+import { IS_MAC } from '../../shared/platform'
 import type { CliKind, CliRun } from '../chat/tabAgentFinder'
 
 const TIMEOUT_MS = 5_000
 const EXIT_GRACE_MS = 200
 /** AI마다 실행 파일 이름 */
 const CLI_EXE: Readonly<Record<CliKind, string>> = { codex: 'codex.exe', agy: 'agy.exe' }
+
+/** 맥의 ps를 한 번 부른다. 실패하면 null */
+function ps(args: readonly string[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile('/bin/ps', [...args], { timeout: TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => resolve(error ? null : stdout))
+  })
+}
+
+/** `ps -axo pid=,tty=` 에서 그 셸과 같은 터미널에 붙은 프로그램 번호들 (셸 자신은 뺀다). 셸이 없거나 터미널이 없으면 null */
+export function sameTerminal(output: string, shellPid: number): readonly number[] | null {
+  const rows = [...output.matchAll(/^\s*(\d+)\s+(\S+)/gm)].map((match) => ({ pid: Number(match[1]), tty: match[2] }))
+  const tty = rows.find(({ pid }) => pid === shellPid)?.tty
+  if (!tty || tty.startsWith('?')) return null
+  return rows.filter((row) => row.tty === tty && row.pid !== shellPid).map(({ pid }) => pid)
+}
+
+/** 맥의 실행 파일 이름 → AI. (Homebrew의 agy는 antigravity라는 실행 파일을 켠다) */
+const MAC_CLI: ReadonlyMap<string, CliKind> = new Map([['codex', 'codex'], ['agy', 'agy'], ['antigravity', 'agy']])
+
+/** `ps -axo pid=,comm=` 에서 Codex·agy의 프로그램 번호들 (comm은 실행 파일의 전체 경로다) */
+export function parseCliList(output: string): ReadonlyMap<number, CliKind> {
+  const rows = [...output.matchAll(/^\s*(\d+)\s+(.+?)\s*$/gm)]
+  return new Map(
+    rows.flatMap((match) => {
+      const kind = MAC_CLI.get(basename(match[2]))
+      return kind ? [[Number(match[1]), kind] as const] : []
+    })
+  )
+}
 
 /** node-pty에 들어 있는 "콘솔 목록" 도우미. (설치된 앱에서는 압축 파일 밖에 있다) */
 function listAgentPath(): string {
@@ -19,7 +49,11 @@ function listAgentPath(): string {
  * 그 셸의 콘솔에 붙어 있는 프로그램 번호들 (셸 자신은 뺀다). 알 수 없으면 null
  * 콘솔 하나에는 프로그램이 하나만 붙어 볼 수 있어서, 잠깐 켜지는 도우미가 대신 본다. (실측 0.05초)
  */
-export function consoleProcesses(shellPid: number): Promise<readonly number[] | null> {
+export async function consoleProcesses(shellPid: number): Promise<readonly number[] | null> {
+  if (IS_MAC) {
+    const output = await ps(['-axo', 'pid=,tty='])
+    return output === null ? null : sameTerminal(output, shellPid)
+  }
   return new Promise((resolve) => {
     let agent: ChildProcess
     try {
@@ -61,6 +95,10 @@ function processesNamed(exe: string): Promise<ReadonlySet<number> | null> {
 
 /** 이 컴퓨터에서 도는 Codex·agy의 프로그램 번호들. 알 수 없으면 null (이름으로 거르면 전체를 보는 것보다 빨라서 나눠서 함께 본다) */
 export async function cliProcesses(): Promise<ReadonlyMap<number, CliKind> | null> {
+  if (IS_MAC) {
+    const output = await ps(['-axo', 'pid=,comm='])
+    return output === null ? null : parseCliList(output)
+  }
   const [codexes, agys] = await Promise.all([processesNamed(CLI_EXE.codex), processesNamed(CLI_EXE.agy)])
   if (!codexes || !agys) return null
   return new Map<number, CliKind>([...[...codexes].map((pid) => [pid, 'codex'] as const), ...[...agys].map((pid) => [pid, 'agy'] as const)])
@@ -105,7 +143,11 @@ export function readAgyCommand(commandLine: string): CliRun {
 const READ_COMMAND: Readonly<Record<CliKind, (commandLine: string) => CliRun>> = { codex: readCodexCommand, agy: readAgyCommand }
 
 /** 그 번호의 AI가 무엇을 하는지. 알 수 없으면 null (PowerShell을 켜서 느리므로 새 AI를 처음 볼 때만 부른다) */
-export function cliRunOf(pid: number, kind: CliKind): Promise<CliRun | null> {
+export async function cliRunOf(pid: number, kind: CliKind): Promise<CliRun | null> {
+  if (IS_MAC) {
+    const line = (await ps(['-ww', '-o', 'command=', '-p', String(Math.trunc(pid))]))?.trim()
+    return line ? READ_COMMAND[kind](line) : null
+  }
   const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const query = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Math.trunc(pid)}').CommandLine`
   return new Promise((resolve) => {

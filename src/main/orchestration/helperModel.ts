@@ -1,9 +1,9 @@
 // 보조 터미널(지휘자가 화면을 계속 봐야 하는 명령을 돌리려고 여는 앱 안의 터미널 탭)의 순수 규칙.
 // 이름·명령·이유·실행 폴더 검사, 한도, 중복. (거절 뒤 되묻기는 confirmDenials.ts) 실제로 탭을 열고 닫는 일은 helperTerminals.ts가 한다.
 import { realpath, stat } from 'node:fs/promises'
-import { win32 } from 'node:path'
 import type { Result, ShellKind } from '../../shared/ipc'
 import { cleanCommand } from '../pty/commandRule'
+import { hostPath } from '../hostPath'
 
 /** 한 지휘에서 동시에 열어 둘 수 있는 보조 터미널 수 */
 export const MAX_HELPERS_PER_RUN = 3
@@ -89,7 +89,7 @@ function withoutQuoted(text: string): string {
 function isDetached(command: string, shell: ShellKind): boolean {
   const unquoted = withoutQuoted(command)
   if (START_AT_COMMAND.test(unquoted) || DETACHED_ANYWHERE.some((pattern) => pattern.test(command))) return true
-  return shell === 'gitbash' && BASH_DETACHED.some((pattern) => pattern.test(unquoted))
+  return (shell === 'gitbash' || shell === 'zsh') && BASH_DETACHED.some((pattern) => pattern.test(unquoted))
 }
 
 /**
@@ -125,8 +125,8 @@ export function cleanHelperWhy(raw: string): string {
 
 /** parent 안이거나 같은 폴더인지 (대소문자 무시) */
 function isSameOrInside(parent: string, child: string): boolean {
-  const relative = win32.relative(parent, child)
-  return relative === '' || (relative.split(/[\\/]/)[0] !== '..' && !win32.isAbsolute(relative))
+  const relative = hostPath.relative(parent, child)
+  return relative === '' || (relative.split(/[\\/]/)[0] !== '..' && !hostPath.isAbsolute(relative))
 }
 
 /**
@@ -137,8 +137,8 @@ function isSameOrInside(parent: string, child: string): boolean {
 export async function resolveHelperCwd(projectPath: string, raw: string): Promise<Result<string>> {
   const asked = raw.trim()
   const outside: Result<string> = { ok: false, error: '--cwd must be a folder inside the project, written relative to it (no .., no absolute paths)' }
-  if (asked && (win32.isAbsolute(asked) || /^[A-Za-z]:/.test(asked) || asked.split(/[\\/]/).includes('..'))) return outside
-  const target = win32.resolve(projectPath, asked || '.')
+  if (asked && (hostPath.isAbsolute(asked) || /^[A-Za-z]:/.test(asked) || asked.split(/[\\/]/).includes('..'))) return outside
+  const target = hostPath.resolve(projectPath, asked || '.')
   if (!isSameOrInside(projectPath, target)) return outside
   const [realProject, realTarget] = await Promise.all([realpath(projectPath).catch(() => null), realpath(target).catch(() => null)])
   if (!realProject || !realTarget) return { ok: false, error: `folder not found: ${asked || '.'}` }

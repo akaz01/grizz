@@ -28,21 +28,21 @@ const isWorkerChoice = (value: unknown): value is WorkerChoice => value === 'aut
 /** 일마다 맡는 AI: 아는 칸만 읽고, 틀린 칸은 fallback으로 채운다 */
 const readAutoAgents = (source: Fields, fallback: Settings['autoAgents']): Settings['autoAgents'] =>
   Object.fromEntries(AUTO_JOBS.map((job) => [job, isAgent(source[job]) ? source[job] : fallback[job]])) as Record<AutoJob, AgentKind>
-const isShell = (value: unknown): value is ShellKind => SHELL_KINDS.includes(value as ShellKind)
+const isShell = (value: unknown, shells: readonly ShellKind[]): value is ShellKind => shells.includes(value as ShellKind)
 const isSpeechKey = (value: unknown): value is SpeechKey => SPEECH_KEYS.includes(value as SpeechKey)
 const isMicId = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_MIC_ID_LENGTH
 const isFontSize = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= MIN_FONT_SIZE && value <= MAX_FONT_SIZE
 
 /** 저장 파일을 읽는다. 틀리거나 없는 항목은 기본값으로 채운다. (언어는 컴퓨터의 언어) */
-export function parseSettings(raw: unknown, systemLanguage: Language = DEFAULT_SETTINGS.language): Settings {
+export function parseSettings(raw: unknown, systemLanguage: Language = DEFAULT_SETTINGS.language, shells: readonly ShellKind[] = SHELL_KINDS): Settings {
   const source = isRecord(raw) ? raw : {}
   return {
     version: 1,
     defaultAgent: isWorkerChoice(source.defaultAgent) ? source.defaultAgent : DEFAULT_SETTINGS.defaultAgent,
     autoAgents: readAutoAgents(isRecord(source.autoAgents) ? source.autoAgents : {}, DEFAULT_SETTINGS.autoAgents),
     orchestratorAgent: isAgent(source.orchestratorAgent) ? source.orchestratorAgent : DEFAULT_SETTINGS.orchestratorAgent,
-    defaultShell: isShell(source.defaultShell) ? source.defaultShell : DEFAULT_SETTINGS.defaultShell,
+    defaultShell: isShell(source.defaultShell, shells) ? source.defaultShell : shells[0],
     fontSize: isFontSize(source.fontSize) ? source.fontSize : DEFAULT_SETTINGS.fontSize,
     notifyWhenDone: typeof source.notifyWhenDone === 'boolean' ? source.notifyWhenDone : DEFAULT_SETTINGS.notifyWhenDone,
     expertMode: typeof source.expertMode === 'boolean' ? source.expertMode : DEFAULT_SETTINGS.expertMode,
@@ -59,7 +59,7 @@ export function parseSettings(raw: unknown, systemLanguage: Language = DEFAULT_S
 }
 
 /** 화면이 보낸 일부 변경을 검사해서 적용한 새 설정을 만든다. */
-export function mergeSettings(current: Settings, patch: unknown): Result<Settings> {
+export function mergeSettings(current: Settings, patch: unknown, shells: readonly ShellKind[] = SHELL_KINDS): Result<Settings> {
   const invalid: Result<Settings> = { ok: false, error: t('설정 값이 올바르지 않아요.') }
   if (!isRecord(patch)) return invalid
   const next: Settings = { ...current }
@@ -78,7 +78,7 @@ export function mergeSettings(current: Settings, patch: unknown): Result<Setting
     next.orchestratorAgent = patch.orchestratorAgent
   }
   if ('defaultShell' in patch) {
-    if (!isShell(patch.defaultShell)) return invalid
+    if (!isShell(patch.defaultShell, shells)) return invalid
     next.defaultShell = patch.defaultShell
   }
   if ('notifyWhenDone' in patch) {

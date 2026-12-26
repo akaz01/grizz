@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Result } from '../../shared/ipc'
+import { IS_MAC } from '../../shared/platform'
 import { buildShellEnv } from '../pty/ptyManager'
 import { findGitBash, type ShellEnvironment } from '../pty/shell'
 import { CodexOrchestratorGuard } from './codexOrchestratorGuard'
@@ -51,7 +52,7 @@ export function hiddenPowerShell(shellEnv: ShellEnvironment): string {
 export function createHiddenRunner(shellEnv: ShellEnvironment): (launch: HiddenLaunch, signal: AbortSignal) => Promise<Result<HiddenRunResult>> {
   let cmdEncoding: Promise<string | null> | null = null
   return async (launch, signal) => {
-    cmdEncoding ??= cmdOutputEncoding()
+    cmdEncoding ??= IS_MAC ? Promise.resolve(null) : cmdOutputEncoding()
     const encoding = await cmdEncoding
     return runHidden(
       launch,

@@ -2,10 +2,11 @@
 // 기록: <Codex 폴더>/sessions/<년>/<월>/<일>/rollout-<켠 때>-<번호>.jsonl (안 쓰면 .zst로 압축됨).
 // 말을 처음 보낼 때 생기고, 폴더와 이름의 때는 이 컴퓨터 시간이다.
 import { open, readdir, stat } from 'node:fs/promises'
-import { join, win32 } from 'node:path'
+import { join } from 'node:path'
 import { SESSION_ID_PATTERN } from '../../shared/chat'
 import { readTail, statOf } from '../context/fileTail'
 import { ROLE_KICKOFF } from '../workspace/workspaceModel'
+import { hostPath } from '../hostPath'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 이보다 오래 켜 둔 탭은 최근 날짜 폴더만 본다. */
@@ -53,7 +54,7 @@ async function readHead(file: string): Promise<string> {
   }
 }
 
-export const folderKey = (path: string): string => win32.resolve(path).toLowerCase()
+export const folderKey = (path: string): string => hostPath.resolve(path).toLowerCase()
 
 /** 사람이 터미널에서 그 폴더에 연 대화인지 (AI가 만든 하위 대화·`codex exec`·데스크톱 앱·지휘자·일꾼은 뺀다) */
 function isOwnConversation(head: string, id: string, cwd: string): boolean {

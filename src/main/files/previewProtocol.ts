@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
-import { join, win32 } from 'node:path'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { GUARDED_NAME } from '../../shared/autoAccept'
@@ -13,6 +13,7 @@ import type { Result } from '../../shared/ipc'
 import { ENGINE_SCHEME, extensionOf, FILE_SCHEME, type PreviewInfo } from '../../shared/previewKind'
 import { locateInside, safeRelative } from './projectFiles'
 import { t } from '../../shared/i18n'
+import { hostPath } from '../hostPath'
 
 export type PreviewScope = 'file' | 'page' | 'live-page'
 
@@ -112,7 +113,7 @@ export class PreviewFiles {
     const file = await this.locate(grant.root, path)
     if (!file) return refuse(404)
     // 링크를 따라간 실제 이름으로도 다시 본다
-    const actual = win32.relative(await realpath(grant.root), file).replaceAll('\\', '/')
+    const actual = hostPath.relative(await realpath(grant.root), file).replaceAll('\\', '/')
     if (!isTarget && !isPagePart(actual)) return refuse(403)
     // 앱의 폴더(.multiterm)에는 붙여넣은 화면 그림이 있다: 켜 둔 페이지가 밖으로 보내지 못하게
     if (!isTarget && grant.scope === 'live-page' && actual.split('/').some((part) => part.toLowerCase() === APP_FOLDER)) return refuse(403)

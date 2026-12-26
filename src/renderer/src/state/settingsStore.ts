@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, type AvailableShells, type Settings, type SettingsPat
 import { changeLanguage } from './language'
 import { getTheme } from './theme'
 import { applyFontSize, applyTheme } from '../terminal/sessionRegistry'
+import { IS_MAC } from '../../../shared/platform'
 import { getLanguage, t } from '../../../shared/i18n'
 
 interface SettingsUiState {
@@ -18,7 +19,7 @@ interface SettingsUiState {
 
 export const useSettings = create<SettingsUiState>((set) => ({
   settings: { ...DEFAULT_SETTINGS, language: getLanguage(), theme: getTheme() },
-  shells: { powershell: true, cmd: true, gitbash: false },
+  shells: { powershell: !IS_MAC, cmd: !IS_MAC, gitbash: false, zsh: IS_MAC },
   error: null,
   async load() {
     try {

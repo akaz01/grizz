@@ -1,4 +1,5 @@
 // Codex 모델 목록(models_cache.json) 읽기와 Codex 일꾼 배정 (지휘 계획 5단계)
+import { IS_MAC } from '../../src/shared/platform'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -125,7 +126,8 @@ describe('models_cache.json 읽기', () => {
     })
 
     it('경로: CODEX_HOME이 있으면 그 아래, 없으면 사용자 폴더의 .codex (같은 폴더의 다른 파일은 읽지 않는다)', () => {
-      expect(codexCachePath({ CODEX_HOME: 'D:\\codex' }, 'C:\\Users\\me')).toBe(join('D:\\codex', 'models_cache.json'))
+      const codexHome = IS_MAC ? '/Volumes/data/codex' : 'D:\\codex'
+      expect(codexCachePath({ CODEX_HOME: codexHome }, 'C:\\Users\\me')).toBe(join(codexHome, 'models_cache.json'))
       expect(codexCachePath({}, 'C:\\Users\\me')).toBe(join('C:\\Users\\me', '.codex', 'models_cache.json'))
       expect(codexCachePath({ CODEX_HOME: 'relative' }, 'C:\\Users\\me')).toBe(join('C:\\Users\\me', '.codex', 'models_cache.json'))
     })

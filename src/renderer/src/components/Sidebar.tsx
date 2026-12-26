@@ -21,6 +21,8 @@ import { PcStatus } from './PcStatus'
 import { ProjectItem } from './ProjectItem'
 import { ProjectRail } from './SidebarParts'
 import { UpdateButton } from './UpdateParts'
+import { IS_MAC } from '../../../shared/platform'
+import { globalShellName } from '../../../shared/settings'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
 
@@ -197,18 +199,18 @@ function GlobalShellRow() {
         type="button"
         className="session__open"
         aria-current={isActive ? 'true' : undefined}
-        title={t('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
+        title={IS_MAC ? t('터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`') : t('PowerShell: 어느 프로젝트에서든 늘 쓸 수 있어요 (C:\\Windows\\System32에서 시작) · Ctrl+`')}
         onClick={showGlobalShell}
       >
         <span className={`session__dot session__dot--${state}`} aria-hidden="true" />
-        <span className="session__name">PowerShell</span>
+        <span className="session__name">{globalShellName()}</span>
       </button>
       {isActive && (
         <button
           type="button"
           className="session__close"
-          title={t('PowerShell 다시 열기 (돌던 작업은 멈춰요)')}
-          aria-label={t('PowerShell 다시 열기')}
+          title={t('{0} 다시 열기 (돌던 작업은 멈춰요)', globalShellName())}
+          aria-label={t('{0} 다시 열기', globalShellName())}
           onClick={reopenGlobalShell}
         >
           ↻

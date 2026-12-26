@@ -1,6 +1,5 @@
 // 프로젝트·탭 목록을 바꾸는 규칙. 원래 상태는 건드리지 않고 항상 새 상태를 돌려준다.
 import { randomUUID } from 'node:crypto'
-import { win32 } from 'node:path'
 import type { AutoAcceptMode } from '../../shared/autoAccept'
 import { SESSION_ID_PATTERN } from '../../shared/chat'
 import type { Result } from '../../shared/ipc'
@@ -23,6 +22,7 @@ import { quoteShellArg } from './shellQuote'
 import { t, type TextKey } from '../../shared/i18n'
 import { AGENT_LABEL, type AgentKind } from '../../shared/settings'
 import { localTabTitle, shellTitle } from '../../shared/tabTitle'
+import { hostPath } from '../hostPath'
 
 const MAX_NAME_LENGTH = 60
 /** 탭마다 셸이 하나씩 뜨므로 너무 많이 열지 못하게 한다. */
@@ -48,7 +48,7 @@ const fail = (error: string): Result<WorkspaceState> => ({ ok: false, error })
 
 /** 같은 폴더인지 비교하기 위한 형태 (Windows는 대소문자 구분 없음) */
 function samePathKey(path: string): string {
-  return win32.normalize(path).replace(/[\\/]+$/, '').toLowerCase()
+  return hostPath.normalize(path).replace(/[\\/]+$/, '').toLowerCase()
 }
 
 function cleanName(name: string): string | null {
@@ -79,7 +79,7 @@ export function addProject(state: WorkspaceState, input: { id: string; path: str
   if (state.projects.some((project) => samePathKey(project.path) === key)) {
     return fail(t('이미 추가된 폴더예요.'))
   }
-  const name = cleanName(input.name ?? win32.basename(input.path.replace(/[\\/]+$/, ''))) ?? input.path
+  const name = cleanName(input.name ?? hostPath.basename(input.path.replace(/[\\/]+$/, ''))) ?? input.path
   const project: Project = { id: input.id, name, path: input.path }
   return ok({ ...state, projects: [...state.projects, project], activeProjectId: project.id })
 }
@@ -329,6 +329,11 @@ export function setAutoAccept(state: WorkspaceState, tabId: string, mode: AutoAc
   return ok({ ...state, tabs: state.tabs.map((candidate) => (candidate.id === tabId ? updated : candidate)) })
 }
 
+/** 저장된 자동 수락을 모두 "매번 묻기"로 돌린다. (안전 판정이 준비되지 않은 컴퓨터에서 켤 때) */
+export function withoutAutoAccept(state: WorkspaceState): WorkspaceState {
+  return { ...state, tabs: state.tabs.map(({ autoAccept: _mode, acceptBefore: _before, isAcceptKept: _kept, ...plain }) => plain) }
+}
+
 /** 그 탭의 자동 수락 (지휘자가 아니면 늘 매번 묻기) */
 export function autoAcceptOf(state: WorkspaceState, tabId: string | null | undefined): AutoAcceptMode {
   const tab = state.tabs.find((candidate) => candidate.id === tabId)
@@ -542,7 +547,7 @@ function roleFields(
   }
   if (item.role === 'orchestrator') Object.assign(fields, acceptFields(item))
   // 시작 폴더는 일꾼 탭만, 절대 경로만 (실제로 쓸 수 있는 폴더인지는 셸을 띄울 때 다시 확인한다)
-  if (item.role === 'worker' && typeof item.workdir === 'string' && win32.isAbsolute(item.workdir)) fields.workdir = item.workdir
+  if (item.role === 'worker' && typeof item.workdir === 'string' && hostPath.isAbsolute(item.workdir)) fields.workdir = item.workdir
   return fields
 }
 

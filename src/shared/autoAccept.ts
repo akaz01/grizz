@@ -176,14 +176,14 @@ const UNSAFE_IN_POWERSHELL = new RegExp(UNSAFE_IN_POWERSHELL_BODY, 'i')
 
 /**
  * 묻지 않고 실행해도 되는 명령인지. 셸마다 다르게 읽는 것:
- * cmd는 따옴표·이음 글자를 읽는 법이 달라 늘 묻는다.
+ * cmd는 따옴표·이음 글자를 읽는 법이 달라 늘 묻는다. zsh는 맥용 판정이 준비될 때까지 늘 묻는다.
  * 역슬래시는 PowerShell에서는 경로 구분이라 /로 보고 견주고, Bash에서는 뒤 글자를 숨길 수 있어 그대로 둔다(따옴표 밖이면 묻게 된다).
  * 출력을 버리는 곳은 그 셸의 것만(/dev/null, $null): 다른 셸에서는 진짜 파일이나 빈 이름이 된다.
  * npx로 부르는 도구가 설치되어 있는지는 따로 본다(npxToolsOf).
  */
 export function isPlainCommand(command: unknown, projectPath?: string, shell: ShellKind = 'gitbash'): boolean {
   if (typeof command !== 'string' || !command.trim() || command.length > MAX_AUTO_COMMAND_LENGTH) return false
-  if (shell === 'cmd' || ESCAPED_QUOTE.test(command) || (shell === 'powershell' && UNSAFE_IN_POWERSHELL.test(command))) return false
+  if (shell === 'cmd' || shell === 'zsh' || ESCAPED_QUOTE.test(command) || (shell === 'powershell' && UNSAFE_IN_POWERSHELL.test(command))) return false
   const local = projectPath ? withoutProjectPath(command, projectPath, shell) : command
   const text = shell === 'gitbash' ? local : local.replaceAll('\\', '/')
   if (text.toLowerCase().includes(shell === 'powershell' ? '/dev/null' : '$null')) return false

@@ -9,6 +9,7 @@ import { hasUnsafeChar, isShortcutFile } from '../../shared/unsafeText'
 import { runSafeGit } from '../git/safeGit'
 import { unifiedDiff } from './lineDiff'
 import { t } from '../../shared/i18n'
+import { hostPath } from '../hostPath'
 
 const GIT_TIMEOUT_MS = 8000
 /** 파일 찾기에 넘길 최대 수 */
@@ -36,8 +37,8 @@ export function safeRelative(raw: unknown): string | null {
 }
 
 export function isInside(parent: string, child: string): boolean {
-  const relativePath = win32.relative(parent, child)
-  return Boolean(relativePath) && relativePath.split(/[\\/]/)[0] !== '..' && !win32.isAbsolute(relativePath)
+  const relativePath = hostPath.relative(parent, child)
+  return Boolean(relativePath) && relativePath.split(/[\\/]/)[0] !== '..' && !hostPath.isAbsolute(relativePath)
 }
 
 export type Located = { kind: 'found'; path: string } | { kind: 'missing' } | { kind: 'outside' }

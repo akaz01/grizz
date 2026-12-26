@@ -12,7 +12,7 @@ const LEADING_MARKS = /^[^\p{L}\p{N}([{【「『]+/u
 // oxlint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g
 // 프로그램 이름뿐인 제목은 무슨 일을 하는지 알려 주지 않으므로 쓰지 않는다. (원래 탭 이름을 둔다)
-const PROGRAM_NAMES = new Set(['claude', 'claude code', 'codex', 'codex cli', 'agy', 'gemini', 'antigravity', 'antigravity cli', 'windows powershell', 'powershell', 'pwsh', 'bash', 'cmd', 'node'])
+const PROGRAM_NAMES = new Set(['claude', 'claude code', 'codex', 'codex cli', 'agy', 'gemini', 'antigravity', 'antigravity cli', 'windows powershell', 'powershell', 'pwsh', 'bash', 'zsh', 'cmd', 'node'])
 // 셸이 넣는 제목: 경로(C:\…, ~/…, /…), 프로그램 파일(…exe), Git Bash(MINGW64:…), 관리자 창, user@pc: …
 const SHELL_TITLE = /^[a-z]:[\\/]|\\|^[~/]|\.exe$|^mingw(32|64)?:|^(administrator|관리자):|^[\w.-]+@[\w.-]+:/i
 

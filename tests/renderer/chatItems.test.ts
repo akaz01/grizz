@@ -1,3 +1,4 @@
+import { IS_MAC } from '../../src/shared/platform'
 import { describe, expect, it } from 'vitest'
 import type { ChatEvent } from '../../src/shared/chat'
 import { applyChatEvent, chatFromHistory, EMPTY_CHAT, hasPendingPermission, turnEndOf, MAX_ITEMS } from '../../src/renderer/src/state/chatItems'
@@ -61,7 +62,7 @@ describe('채팅 말풍선 만들기', () => {
     ])
     expect(state.items[0]).toMatchObject({ kind: 'assistant', text: '하던 말', isStreaming: false })
     expect(state.items[1]).toMatchObject({ kind: 'notice', tone: 'error', needsLogin: true })
-    expect((state.items[1] as { text: string }).text).toContain('PowerShell에서 claude')
+    expect((state.items[1] as { text: string }).text).toContain(IS_MAC ? '터미널에서 claude' : 'PowerShell에서 claude')
   })
 
   it('상태와 모델을 기억한다', () => {

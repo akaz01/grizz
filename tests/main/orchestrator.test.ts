@@ -1294,7 +1294,7 @@ describe('보조 터미널 (지휘 계획 3단계)', () => {
     const asked = env.askCommandApproval.mock.calls[0][0]
     expect(asked).toMatchObject({ projectName: 'shop', command: DEV, shell: 'powershell', why: '화면 확인용 개발 서버' })
     expect(env.askCommandApproval.mock.calls[0][1]).toBe(boss.runId)
-    expect(asked.cwd.toLowerCase().endsWith('\\shop\\web')).toBe(true)
+    expect(asked.cwd.toLowerCase().endsWith(join('shop', 'web'))).toBe(true)
     expect(opened).toMatchObject({ term: 'X1', title: 'X1 dev', cwd: asked.cwd, shell: 'powershell' })
     const tabId = opened.tabId as string
     expect(tabOf(env, tabId)).toEqual({ id: tabId, projectId: 'p1', kind: 'shell', title: 'X1 dev', role: 'helper', runId: boss.runId })

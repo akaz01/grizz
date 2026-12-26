@@ -20,6 +20,7 @@ export function quoteShellArg(value: string, shell: ShellKind): string | null {
     case 'cmd':
       return CMD_EXPANDS.test(value) ? null : `"${value}"`
     case 'gitbash':
+    case 'zsh':
       // 작은따옴표 글 안은 모두 글자 그대로다. 작은따옴표만 '\'' 로 끊어 넣는다.
       return `'${value.replace(/'/g, `'${BACKSLASH}''`)}'`
   }

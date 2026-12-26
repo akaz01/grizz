@@ -83,7 +83,7 @@ describe('PtyManager', () => {
   const request = { cwd: 'C:\\projects\\shop', cols: 80, rows: 24 }
 
   it('지정한 폴더에서 셸을 시작하고 번호를 돌려준다', async () => {
-    const result = await manager.create(request)
+    const result = await manager.create({ ...request, shell: 'powershell' })
     expect(result).toEqual({ ok: true, data: { id: 'pty-1', pid: 4242 } })
     expect(spawn).toHaveBeenCalledWith(
       'powershell.exe',

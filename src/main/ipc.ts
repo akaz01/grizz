@@ -1,4 +1,5 @@
 // 화면에서 오는 터미널 요청을 받아 PtyManager에 넘기고, 출력은 그 화면으로 돌려보낸다.
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, ipcMain, shell } from 'electron'
 import * as nodePty from 'node-pty'
@@ -25,7 +26,12 @@ import { agyRoleOf, autoAcceptOf, isClaudeOrchestrator, isClaudeWorker, isCodexO
 import type { HookRole } from './orchestration/orchestratorHook'
 import type { AutoAcceptMode } from '../shared/autoAccept'
 import type { TermExit, TermExitReason } from './orchestration/runModel'
-import { t } from '../shared/i18n'
+import { IS_MAC, IS_ORCHESTRATOR_READY } from '../shared/platform'
+import { SHELL_KINDS } from '../shared/settings'
+import { t, type TextKey } from '../shared/i18n'
+
+const ORCHESTRATOR_NOT_READY: TextKey = '맥에서는 터미널로 보는 Orchestrator를 아직 쓸 수 없어요. 명령 확인 장치가 준비되면 열려요.'
+const notReady = (): Result<never> => ({ ok: false, error: t(ORCHESTRATOR_NOT_READY) })
 
 const FAKE_AGENTS_FOR_TESTS =
   !app.isPackaged && process.env.MULTITERM_E2E === '1' && process.env.MULTITERM_E2E_FAKE_AGENTS === '1'
@@ -33,8 +39,9 @@ const FAKE_AGENTS_FOR_TESTS =
 // 한 번에 붙여 넣을 수 있는 최대 글자 수 (실수로 거대한 내용을 보내는 것 방지)
 const MAX_WRITE_CHARS = 1_000_000
 
-/** 상시 PowerShell 창은 Windows의 보통 PowerShell처럼 C:\Windows\System32에서 시작한다. */
+/** 상시 PowerShell 창은 Windows의 보통 PowerShell처럼 C:\Windows\System32에서, 맥은 터미널 앱처럼 홈 폴더에서 시작한다. */
 function globalShellDirectory(): string {
+  if (IS_MAC) return homedir()
   return join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
 }
 
@@ -220,7 +227,7 @@ export function registerPtyIpc(
   const ownedBy = (event: IpcEvent, id: unknown): id is string =>
     fromMainFrame(event) && isPtyId(id) && ownership.owner(id) === event.sender
 
-  /** 탭이면 저장된 프로젝트 폴더·명령으로, 상시 PowerShell 창이면 System32의 PowerShell로 띄운다. */
+  /** 탭이면 저장된 프로젝트 폴더·명령으로, 상시 창이면 System32의 PowerShell(맥은 홈 폴더의 zsh)로 띄운다. */
   function resolveLaunch(
     tabId: string,
     settingsFile: Result<string> | null,
@@ -228,7 +235,7 @@ export function registerPtyIpc(
     agent: AgentLaunch = {}
   ): Result<Launch> {
     if (tabId === GLOBAL_SHELL_ID) {
-      return { ok: true, data: { cwd: globalShellDirectory(), command: undefined, shell: 'powershell', stayOpen: true } }
+      return { ok: true, data: { cwd: globalShellDirectory(), command: undefined, shell: SHELL_KINDS[0], stayOpen: true } }
     }
     // 설정의 기본 터미널 위에서 실행한다. (AI 탭도 이 셸 안에서 실행됨. 보조 터미널은 확인할 때 정한 셸)
     return resolveTabLaunch({
@@ -249,9 +256,11 @@ export function registerPtyIpc(
   async function settingsFileFor(tabId: string): Promise<Result<string> | null> {
     const tab = store.get().tabs.find((candidate) => candidate.id === tabId)
     const mode = autoAcceptOf(store.get(), tabId)
+    if (tab && !IS_ORCHESTRATOR_READY && (isClaudeOrchestrator(tab) || isClaudeWorker(tab))) return notReady()
     if (tab && isClaudeOrchestrator(tab)) return prepareClaudeHook('orchestrator', mode)
     if (tab && isClaudeWorker(tab)) return prepareClaudeHook('worker', 'ask')
     const agyRole = tab ? agyRoleOf(tab) : null
+    if (agyRole && !IS_ORCHESTRATOR_READY) return notReady()
     const folder = tab?.workdir ?? store.get().projects.find(({ id }) => id === tab?.projectId)?.path
     return agyRole && folder ? prepareAgy(agyRole, folder, mode) : null
   }
@@ -261,7 +270,8 @@ export function registerPtyIpc(
     const state = store.get()
     const tab = state.tabs.find((candidate) => candidate.id === tabId)
     const project = tab && state.projects.find((candidate) => candidate.id === tab.projectId)
-    return tab && project && isCodexOrchestrator(tab) ? prepareCodexOrchestrator(project.path) : null
+    if (!tab || !project || !isCodexOrchestrator(tab)) return null
+    return IS_ORCHESTRATOR_READY ? prepareCodexOrchestrator(project.path) : notReady()
   }
 
   /**

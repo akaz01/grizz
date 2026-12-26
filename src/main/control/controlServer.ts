@@ -1,8 +1,15 @@
-// 탭 안의 `mterm` 명령이 접속하는 통로(Windows named pipe). 요청 한 줄을 받고 응답 한 줄을 돌려준 뒤 닫는다.
+// 탭 안의 `mterm` 명령이 접속하는 통로(Windows named pipe, 맥은 Unix 소켓). 요청 한 줄을 받고 응답 한 줄을 돌려준 뒤 닫는다.
 import { randomBytes } from 'node:crypto'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import {
   CONTROL_PIPE_PREFIX,
+  CONTROL_SOCKET_DIR_PREFIX,
+  CONTROL_SOCKET_NAME,
+  isControlPipe,
   MAX_CONTROL_REQUEST_BYTES,
   APPROVAL_WAIT_SECONDS,
   clientTimeoutMs,
@@ -10,6 +17,7 @@ import {
   WAIT_MAX_SECONDS,
   type ControlResponse
 } from '../../shared/control'
+import { IS_MAC } from '../../shared/platform'
 import type { ControlContext } from './controlCommands'
 import { runControlCommand } from './controlCommands'
 import { parseControlRequest } from './controlProtocol'
@@ -38,8 +46,19 @@ export interface ControlServer {
   close(): Promise<void>
 }
 
+/** 맥의 소켓 경로는 이보다 짧아야 한다 (끝의 0까지 104바이트) */
+const MAX_SOCKET_PATH_BYTES = 103
+const SOCKET_PATH_TAIL = `/${CONTROL_SOCKET_DIR_PREFIX}XXXXXX/${CONTROL_SOCKET_NAME}`
+
+/** 본인만 드나드는 새 폴더(권한 700) 안의 소켓 경로. 다른 사용자는 소켓에 닿을 수 없다. */
+function newSocketPath(): string {
+  const base = Buffer.byteLength(tmpdir() + SOCKET_PATH_TAIL) <= MAX_SOCKET_PATH_BYTES ? tmpdir() : '/tmp'
+  return join(mkdtempSync(join(base, CONTROL_SOCKET_DIR_PREFIX)), CONTROL_SOCKET_NAME)
+}
+
 /** 다른 실행(개발 중 여러 개 등)과 겹치지 않는 통로 이름 */
 export function newPipePath(): string {
+  if (IS_MAC) return newSocketPath()
   return `${CONTROL_PIPE_PREFIX}${process.pid}-${randomBytes(8).toString('hex')}`
 }
 
@@ -78,6 +97,16 @@ export function createControlAnswerer(tokens: ControlTokens, context: () => Cont
       }
     }
   }
+}
+
+/** 맥: 닫은 소켓의 임시 폴더를 지운다. (우리가 만든 모양의 경로만) */
+async function removeSocketDir(pipePath: string): Promise<void> {
+  if (IS_MAC && isControlPipe(pipePath)) await rm(dirname(pipePath), { recursive: true, force: true }).catch(() => {})
+}
+
+/** 새 통로를 연다. 통로를 만들 폴더를 얻지 못한 것도 예외가 아니라 거절된 약속으로 알린다. (앱은 통로 없이도 켜져야 한다) */
+export async function openControlServer(answer: ControlAnswerer): Promise<ControlServer> {
+  return startControlServer({ pipePath: newPipePath(), answer })
 }
 
 export function startControlServer(options: { pipePath: string; answer: ControlAnswerer }): Promise<ControlServer> {
@@ -122,9 +151,10 @@ export function startControlServer(options: { pipePath: string; answer: ControlA
   return new Promise((resolve, reject) => {
     const server: Server = createServer(handle)
     server.maxConnections = MAX_CONNECTIONS
-    server.once('error', reject)
+    const fail = (error: Error): void => void removeSocketDir(options.pipePath).then(() => reject(error))
+    server.once('error', fail)
     server.listen(options.pipePath, () => {
-      server.off('error', reject)
+      server.off('error', fail)
       // 열린 뒤에 생기는 오류로 앱 전체가 멈추지 않게 받아 둔다. (통로만 못 쓰게 될 뿐)
       server.on('error', () => {})
       resolve({
@@ -132,7 +162,7 @@ export function startControlServer(options: { pipePath: string; answer: ControlA
         // 답을 기다리는 연결까지 끊는다. (그대로 두면 앱을 끌 때 답이 올 때까지 몇 분을 붙잡힌다)
         close: () =>
           new Promise<void>((done) => {
-            server.close(() => done())
+            server.close(() => void removeSocketDir(options.pipePath).then(done))
             for (const socket of sockets) socket.destroy()
           })
       })

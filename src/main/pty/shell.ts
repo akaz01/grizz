@@ -27,6 +27,9 @@ const GIT_BASH_CANDIDATES = [
 // 명령을 환경 변수로 받아 실행한 뒤 대화형 셸로 남는다. (명령 안의 &, #, 따옴표에 영향받지 않음)
 const BASH_RUN_THEN_STAY = 'eval "$MULTITERM_COMMAND"; exec bash --login -i'
 const BASH_RUN_ONLY = 'eval "$MULTITERM_COMMAND"'
+const ZSH = '/bin/zsh'
+// trap: 없으면 명령을 Ctrl+C로 멈출 때 zsh도 함께 끝나 탭이 닫힌다. (실측)
+const ZSH_RUN_THEN_STAY = `trap : INT; eval "$MULTITERM_COMMAND"; trap - INT; exec ${ZSH} -l -i`
 
 /** 한 줄짜리 명령인지 확인한다. (보조 터미널 명령 검사도 같은 규칙 cleanCommand를 쓴다) */
 export function validateCommand(command: string): Result<string> {
@@ -63,6 +66,12 @@ export function resolveShellLaunch(
       // 나머지는 그대로 실행한다. (/S가 없으면 명령이 따옴표로 시작할 때 다른 따옴표를 벗겨, 보인 명령과 다르게 실행될 수 있다)
       return { ok: true, data: { file: 'cmd.exe', args: command ? `/S ${stayOpen ? '/K' : '/C'} "${command}"` : [] } }
     }
+    case 'zsh': {
+      // 로그인 셸(-l)이라야 Dock에서 켠 앱에서도 사용자의 PATH를 읽는다. 명령은 Git Bash처럼 환경 변수로 넘긴다.
+      if (!command) return { ok: true, data: { file: ZSH, args: ['-l', '-i'] } }
+      const args = ['-l', '-i', '-c', stayOpen ? ZSH_RUN_THEN_STAY : BASH_RUN_ONLY]
+      return { ok: true, data: { file: ZSH, args, env: { MULTITERM_COMMAND: command } } }
+    }
     case 'gitbash': {
       const file = GIT_BASH_CANDIDATES.find((path) => env.fileExists(path))
       if (!file) {
@@ -89,7 +98,7 @@ export function findGitBash(env: ShellEnvironment): string | null {
   return GIT_BASH_CANDIDATES.find((path) => env.fileExists(path)) ?? null
 }
 
-/** 실제 Windows 환경을 보는 기본 구현. 실행 파일 위치는 한 번 찾으면 기억한다. */
+/** 실제 컴퓨터를 보는 기본 구현. 실행 파일 위치는 한 번 찾으면 기억한다. */
 export function createSystemShellEnvironment(): ShellEnvironment {
   const found = new Map<string, string | null>()
   return {

@@ -3,7 +3,7 @@
 
 /* ---------- 왼쪽: 목록 ---------- */
 .sidebar { display: flex; flex-direction: column; width: 226px; min-height: 0; background: var(--panel); }
-.sidebar__head { flex: none; display: flex; align-items: center; height: var(--bar-height); padding: 0 10px 0 20px; }
+.sidebar__head { flex: none; display: flex; align-items: center; height: var(--bar-height); padding: 0 10px 0 max(20px, calc(var(--winctl-left) + 6px)); }
 .sidebar__brand { flex: 1; font-size: 14px; font-weight: 600; }
 .sidebar__list { flex: 1; min-height: 0; margin: 0; padding: 0 10px 8px; overflow-y: auto; list-style: none; }
 .sidebar__list::-webkit-scrollbar { width: 6px; }
@@ -134,7 +134,9 @@
 .rail { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 52px; min-height: 0; padding: 0 0 8px; background: var(--panel); }
 /* 프로젝트가 많으면 이 칸만 넘긴다 (곰돌이·설정과 아래 입력칸이 창 밖으로 밀리지 않게). 여백은 배지가 잘리지 않을 만큼 */
 .rail__projects { flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; min-height: 0; padding: 4px 0; overflow-y: auto; scrollbar-width: none; }
-.rail__head { flex: none; display: grid; place-items: center; width: 100%; height: var(--bar-height); }
+/* 맥에서는 창 단추 오른쪽까지 넓혀 그 옆에 펴기 단추를 둔다. 탭 막대는 그만큼 물러난다 (끌기 영역이 겹치면 단추가 눌리지 않는다) */
+.rail__head { position: relative; z-index: 1; flex: none; align-self: flex-start; display: grid; place-items: center end; width: max(100%, calc(var(--winctl-left) + 44px)); height: var(--bar-height); padding-right: 8px; background: var(--panel); }
+.rail + .workspace .tabbar { margin-left: max(0px, calc(var(--winctl-left) - 8px)); padding-left: max(0px, calc(14px - var(--winctl-left))); }
 .rail__spacer { flex: 1; }
 .rail__project, .rail__btn { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 14px; font-weight: 600; }
 .rail__project:hover, .rail__btn:hover { background: var(--hover); color: var(--text); }

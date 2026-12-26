@@ -11,6 +11,7 @@ import { GitSummary } from './GitSummary'
 import { GridIcon, PlusIcon, ShieldIcon } from './icons'
 import { RunChip } from './RunChip'
 import { TabStrip } from './TabStrip'
+import { globalShellName } from '../../../shared/settings'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
 
@@ -65,7 +66,7 @@ function CurrentTitle() {
   const isGrid = useUi((state) => state.viewMode === 'grid')
   const gridScope = useUi((state) => state.gridScope)
   const tab = centerTabOf(workspace, views)
-  if (isGlobalShellActive) return <span className="tabbar__title">PowerShell</span>
+  if (isGlobalShellActive) return <span className="tabbar__title">{globalShellName()}</span>
   if (isGrid) return <span className="tabbar__title">{gridScope === 'all' ? t('모든 프로젝트') : activeProjectOf(workspace)?.name}</span>
   return tab ? <TabTitle tab={tab} /> : <span className="tabbar__title">{activeProjectOf(workspace)?.name}</span>
 }

@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import type { Result, ShellKind } from '../../shared/ipc'
+import { IS_MAC } from '../../shared/platform'
 
 export const MAX_EXEC_OUTPUT_BYTES = 64 * 1024
 /** 프로세스가 끝난 뒤 출력 통로가 닫히기를 기다리는 시간 (손자 프로세스가 통로를 쥐고 있을 수 있다) */
@@ -69,6 +70,8 @@ export function hiddenShellProgram(shell: ShellKind, command: string, programs: 
         verbatim: true,
         ...(programs.cmdEncoding ? { legacyEncoding: programs.cmdEncoding } : {})
       }
+    case 'zsh':
+      return { file: '/bin/zsh', args: ['-l', '-c', `eval "$${BASH_COMMAND_ENV}"`], verbatim: false, env: { [BASH_COMMAND_ENV]: command } }
     case 'gitbash':
       if (!programs.gitBash) return null
       // 명령은 환경 변수로 넘긴다 (명령 안의 따옴표·& 가 인자 처리에 섞이지 않게: 보조 터미널과 같은 방식)
@@ -138,8 +141,16 @@ export class OutputTail {
   }
 }
 
-/** 우리가 만든 프로세스와 그 자식들만 끈다. (taskkill /T: 그 번호 아래 트리) */
+/** 우리가 만든 프로세스와 그 자식들만 끈다. (taskkill /T: 그 번호 아래 트리. 맥: runHidden이 따로 묶어 띄운 프로세스 그룹) */
 export function killProcessTree(pid: number, systemRoot: string = process.env.SystemRoot ?? 'C:/Windows'): void {
+  if (IS_MAC) {
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch {
+      // 이미 모두 끝났다
+    }
+    return
+  }
   const child = spawn(join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
   child.on('error', () => {})
 }
@@ -180,6 +191,8 @@ export function runHidden(launch: HiddenLaunch, deps: HiddenRunDeps, signal?: Ab
       cwd: launch.cwd,
       env: publicEnv({ ...deps.env, ...program.env }),
       windowsHide: true,
+      // 맥: 자식들까지 한 그룹으로 묶어야 시간이 다 됐을 때 함께 끌 수 있다
+      detached: IS_MAC,
       windowsVerbatimArguments: program.verbatim,
       stdio: ['ignore', 'pipe', 'pipe']
     })

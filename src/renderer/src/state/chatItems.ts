@@ -1,5 +1,6 @@
 // 채팅 사건을 화면에 그릴 말풍선·카드 목록으로 바꾼다. (원래 목록은 건드리지 않고 새 목록을 돌려준다)
 import type { ChatDecision, ChatEvent, ChatPermission, ChatStatus } from '../../../shared/chat'
+import { IS_MAC } from '../../../shared/platform'
 import { t, type TextKey } from '../../../shared/i18n'
 
 export type ChatItem =
@@ -27,7 +28,9 @@ export const MAX_ITEMS = 800
 
 export const EMPTY_CHAT: ChatTabState = { status: 'off', statusMessage: null, model: null, items: [], nextId: 1, turnStartId: 1 }
 
-const LOGIN_HELP: TextKey = '로그인이 필요해 보여요. 왼쪽 목록 아래의 PowerShell에서 claude 를 실행해 로그인한 뒤 [다시 켜기]를 눌러 주세요.'
+const LOGIN_HELP: TextKey = IS_MAC
+  ? '로그인이 필요해 보여요. 왼쪽 목록 아래의 터미널에서 claude 를 실행해 로그인한 뒤 [다시 켜기]를 눌러 주세요.'
+  : '로그인이 필요해 보여요. 왼쪽 목록 아래의 PowerShell에서 claude 를 실행해 로그인한 뒤 [다시 켜기]를 눌러 주세요.'
 
 type NewItem = ChatItem extends infer Item ? (Item extends ChatItem ? Omit<Item, 'id'> : never) : never
 

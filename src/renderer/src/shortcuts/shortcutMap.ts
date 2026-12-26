@@ -2,6 +2,7 @@
 // 원칙: 터미널 속 프로그램(셸·Claude·Codex)이 쓰는 키는 절대 가로채지 않는다.
 //  - Ctrl+글자, Alt+글자는 셸과 Claude가 쓰므로 건드리지 않는다.
 //  - Ctrl+Shift+글자는 터미널이 Ctrl+글자와 구분하지 못해 프로그램들이 거의 쓰지 않으므로 앱 단축키로 쓴다.
+import { IS_MAC } from '../../../shared/platform'
 import type { TextKey } from '../../../shared/i18n'
 
 /** 키보드 이벤트 중 판단에 필요한 부분 (event.code는 한글 자판·입력기 상태와 상관없이 같은 값) */
@@ -49,7 +50,7 @@ export const SHORTCUT_HELP: { keys: string; /** 말로 적는 키 ({0}은 설정
   { keys: 'Ctrl+Shift+B', action: '프로젝트 목록 접기·펴기' },
   { keys: 'Ctrl+Shift+E', action: '왼쪽 목록: 터미널 ↔ 파일' },
   { keys: 'Ctrl+Shift+O', action: 'Orchestrator 패널 열기·닫기' },
-  { keys: 'Ctrl+`', action: 'PowerShell 탭 ↔ 보던 탭 (숫자 1 왼쪽 키)' },
+  { keys: 'Ctrl+`', action: IS_MAC ? '터미널 탭 ↔ 보던 탭 (숫자 1 왼쪽 키)' : 'PowerShell 탭 ↔ 보던 탭 (숫자 1 왼쪽 키)' },
   { keys: 'F6', action: '아래 입력창 ↔ 터미널 오가기' },
   { keys: '↑ / ↓', action: '빈 입력칸에서: 그 탭에 전에 보낸 말 다시 부르기' },
   { keys: 'F2', keysText: '{0} (누른 채로)', action: '말로 입력: 손을 떼면 받아써서 입력칸에 넣어요 (키는 설정에서 바꿀 수 있어요)' },

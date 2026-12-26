@@ -1,3 +1,4 @@
+import { IS_MAC } from '../../src/shared/platform'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import { codexSessionsBornSince, hasCodexSession } from '../../src/main/chat/cod
 
 // 번호(UUIDv7) 앞부분이 만든 때: 2026-12-22 09:46:37 (한국 시간)
 const ID = '01a29b36-ec46-7af1-867c-792a2362908f'
-const CWD = 'C:\\work\\shop'
+const CWD = IS_MAC ? '/work/shop' : 'C:\\work\\shop'
 
 let codexHome: string
 beforeEach(() => {
@@ -29,7 +30,7 @@ describe('막 생긴 Codex 대화 찾기', () => {
     codexSessionsBornSince({ cwd: CWD, bornAfter, startedAfter }, codexHome).then((found) => found.map(({ id }) => id))
 
   it('그 폴더에서 막 생긴 대화를 찾는다 (대소문자·빗금 모양은 달라도 같은 폴더)', async () => {
-    rollout(new Date(), meta('c:/work/SHOP'))
+    rollout(new Date(), meta(IS_MAC ? '/work/SHOP/' : 'c:/work/SHOP'))
     expect(await find(Date.now() - 5000)).toEqual([ID])
     expect(await find(Date.now() + 5000)).toEqual([])
   })

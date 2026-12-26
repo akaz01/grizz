@@ -32,6 +32,7 @@ const EVERYWHERE_OPTIONS: readonly string[] = ['--workspaces', '-ws', '-r', '--r
 /** 다른 셸에서는 없는 명령이라 옮기지 못한다 (Git Bash의 sl) */
 const MOVES: Readonly<Record<ShellKind, readonly string[]>> = {
   gitbash: ['cd', 'pushd'],
+  zsh: ['cd', 'chdir', 'pushd'],
   powershell: ['cd', 'sl', 'chdir', 'pushd', 'set-location', 'push-location'],
   cmd: ['cd', 'chdir', 'pushd']
 }

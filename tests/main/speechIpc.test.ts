@@ -1,3 +1,4 @@
+import { IS_MAC } from '../../src/shared/platform'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { speechPaths, toSamples } from '../../src/main/speech/speechIpc'
@@ -22,11 +23,12 @@ describe('화면에서 온 녹음 검사', () => {
 })
 
 describe('엔진과 모델 위치', () => {
-  const base = { resourcesPath: 'C:\\App\\resources', mainDir: 'C:\\repo\\out\\main', userDataDir: 'C:\\Users\\홍길동\\AppData\\Roaming\\Grizz' }
+  const REPO = IS_MAC ? '/repo' : 'C:\\repo'
+  const base = { resourcesPath: 'C:\\App\\resources', mainDir: join(REPO, 'out', 'main'), userDataDir: 'C:\\Users\\홍길동\\AppData\\Roaming\\Grizz' }
 
   test('설치판은 resources/whisper, 개발판은 저장소의 vendor/whisper', () => {
     expect(speechPaths({ ...base, isPackaged: true }).exePath).toBe(join('C:\\App\\resources', 'whisper', 'whisper-server.exe'))
-    expect(speechPaths({ ...base, isPackaged: false }).exePath).toBe(join('C:\\repo', 'vendor', 'whisper', 'whisper-server.exe'))
+    expect(speechPaths({ ...base, isPackaged: false }).exePath).toBe(join(REPO, 'vendor', 'whisper', 'whisper-server.exe'))
   })
 
   test('모델은 사용자 데이터 폴더의 speech 아래 (자동 시험에서만 위치를 바꿀 수 있다)', () => {

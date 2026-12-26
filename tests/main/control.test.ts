@@ -1,3 +1,4 @@
+import { delimiter } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseArgv } from '../../src/cli/argv'
 import { cmdLauncher, shLauncher } from '../../src/main/control/cliInstall'
@@ -179,7 +180,7 @@ describe('buildShellEnv', () => {
     const env = buildShellEnv({ MULTITERM_TOKEN: TOKEN }, 'C:\\mt-bin')
     const pathKeys = Object.keys(env).filter((key) => key.toUpperCase() === 'PATH')
     expect(pathKeys).toHaveLength(1)
-    expect(env[pathKeys[0]].startsWith('C:\\mt-bin;')).toBe(true)
+    expect(env[pathKeys[0]].startsWith(`C:\\mt-bin${delimiter}`)).toBe(true)
     expect(env.MULTITERM_TOKEN).toBe(TOKEN)
   })
 })
@@ -190,18 +191,18 @@ describe('withClaudeInstallDir', () => {
   const installed = (path: string): boolean => path === `${claudeDir}\\claude.exe`
 
   it('claude.exe가 설치돼 있는데 PATH에 없으면 그 폴더를 PATH 맨 뒤에 붙인다 (이미 있는 PATH 이름 그대로)', () => {
-    const env = withClaudeInstallDir({ Path: 'C:\\Windows;C:\\tools' }, home, installed)
+    const env = withClaudeInstallDir({ Path: 'C:\\Windows;C:\\tools' }, home, installed, 'win32')
     expect(env).toEqual({ Path: `C:\\Windows;C:\\tools;${claudeDir}` })
   })
 
   it('이미 PATH에 있으면(대소문자·끝의 \\ 달라도) 그대로 둔다', () => {
     const before = { PATH: `C:\\Windows;c:\\users\\ME\\.local\\bin\\` }
-    expect(withClaudeInstallDir(before, home, installed)).toBe(before)
+    expect(withClaudeInstallDir(before, home, installed, 'win32')).toBe(before)
   })
 
   it('claude.exe가 없으면 PATH를 건드리지 않는다', () => {
     const before = { PATH: 'C:\\Windows' }
-    expect(withClaudeInstallDir(before, home, () => false)).toBe(before)
+    expect(withClaudeInstallDir(before, home, () => false, 'win32')).toBe(before)
   })
 })
 

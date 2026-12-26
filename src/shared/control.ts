@@ -1,10 +1,21 @@
 // 탭 안의 프로그램(Claude·Codex·셸)이 `mterm` 명령으로 멀티텀에 부탁할 때 쓰는 약속.
 // 메인(통로 서버)과 `mterm` 명령(src/cli/mt.ts)이 함께 쓴다.
 
+import { HOST_PLATFORM, type HostPlatform } from './platform'
+
 /** 탭 안에서 치는 명령 이름 */
 export const CLI_NAME = 'mterm'
 /** 통로 주소는 늘 이 모양이다. (mterm이 엉뚱한 곳으로 토큰을 보내지 않게 확인) */
 export const CONTROL_PIPE_PREFIX = '\\\\.\\pipe\\multiterm-'
+/** 맥: 본인만 열 수 있는 임시 폴더(이 이름 + 무작위 6글자) 안의 소켓 */
+export const CONTROL_SOCKET_DIR_PREFIX = 'multiterm-'
+export const CONTROL_SOCKET_NAME = 'pipe'
+const CONTROL_SOCKET = /^\/(?:(?!\.\.?\/)[^/]+\/)*multiterm-[A-Za-z0-9]{6}\/pipe$/
+
+/** 앱이 만든 모양의 통로 주소인지 */
+export function isControlPipe(path: string, platform: HostPlatform = HOST_PLATFORM): boolean {
+  return platform === 'win32' ? path.startsWith(CONTROL_PIPE_PREFIX) : CONTROL_SOCKET.test(path)
+}
 
 /** 탭의 셸에만 넣어 주는 환경 변수 이름 */
 export const CONTROL_ENV_PIPE = 'MULTITERM_PIPE'
