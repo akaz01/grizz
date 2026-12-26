@@ -20,7 +20,7 @@ const NODE: OptionSpec = {
 
 function scriptUse(script: string, rest: readonly string[], checked: readonly string[], { places }: ProgramPlace): ProgramUse | null {
   if (places.some((folder) => PACKAGE_CLI.test(win32.resolve(folder, script)))) return null
-  return { words: [...checked, script, ...rest] }
+  return { words: [...checked, script, ...rest], script }
 }
 
 /** 어느 폴더에서 보아도 있는 파일인지: 없으면 bash는 PATH에서 같은 이름의 프로그램을 찾는다 */

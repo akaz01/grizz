@@ -133,6 +133,10 @@ export interface ProgramUse {
   skipsModules?: boolean
   /** 이 폴더들에서 보아도 안이어야 한다 (전체 경로) */
   alsoFrom?: readonly string[]
+  /** 베끼거나 옮기는 명령: 원래 있던 것들과 받는 곳 */
+  copies?: { sources: readonly string[]; target: string }
+  /** words 가운데 실행할 스크립트 (고치지 않는다) */
+  script?: string
   /** git -C 폴더: 이 폴더에서 실행한다 */
   folder?: string
   /** git 저장소를 건드린다. reads: 상태와 이름만 본다 */
@@ -145,13 +149,24 @@ export type ProgramRule = (args: readonly ShellWord[], place: ProgramPlace) => P
 export const textsOf = (args: readonly ShellWord[]): string[] => args.map(({ text }) => text)
 export const isOption = (word: string): boolean => word.startsWith('-') && word.length > 1
 /**
- * 규칙이 파일을 들여다보기 전에 쓰는 전체 경로. 네트워크 폴더(\\\\서버)면 null:
+ * 규칙이 파일을 들여다보기 전에 쓰는 전체 경로. 네트워크 폴더(\\\\서버)나 다른 드라이브면 null:
  * 있는지 보기만 해도 그 서버에 접속하고, 답이 없으면 앱이 오래 멈춘다.
  */
 export function lookablePath(folder: string, name: string, shell: ShellKind): string | null {
   const path = win32.resolve(folder, shell === 'gitbash' ? name.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : name)
-  return /^[\\/]{2}/.test(path) && !/^[\\/]{2}/.test(folder) ? null : path
+  // 다른 드라이브도 네트워크에 연결된 것일 수 있다
+  return win32.parse(path).root.toLowerCase() === win32.parse(win32.resolve(folder)).root.toLowerCase() ? path : null
 }
+
+/** 주소의 끝 이름: 저장할 이름을 적지 않으면 이 이름의 파일이 생긴다 */
+export const addressName = (address: string): string =>
+  address
+    .replace(/[?#].*$/s, '')
+    .split(/[\\/]/)
+    .pop() ?? ''
+
+/** 앞에 붙여도 프로그램이 하는 일이 바뀌지 않는 환경 변수 */
+export const PLAIN_VARIABLE = /^(?:NODE_ENV|CI|DEBUG|FORCE_COLOR|NO_COLOR|PORT|TZ|LANG|LC_ALL|RUST_BACKTRACE|RUST_LOG|PYTHONUNBUFFERED|PYTHONIOENCODING|HUSKY|VITE_\w+|NEXT_PUBLIC_\w+|REACT_APP_\w+|TEST_\w+)=/
 
 /** 받은 글을 보여 주기만 하거나 경로를 받지 않는다 (감싸지 않은 별표는 insideCommand.ts가 따로 본다) */
 export const nothing: ProgramRule = () => ({ words: [] })

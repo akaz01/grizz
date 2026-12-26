@@ -28,19 +28,20 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 
 | | Ask every time (default) | Auto-accept | Accept everything |
 |---|---|---|---|
-| Read or search project files | The AI tool's own rules | No, except when the contents of a secret file such as `.env` would show, also through a folder-wide search or `git diff`, `git show`, `git log -p` | No |
+| Read or search project files | The AI tool's own rules | No, except when the contents of a secret file such as `.env` would show, also through a folder-wide search or `git diff`, `git show`, `git log -p`. A search whose text is not in any secret file does not ask | No |
 | Edit project files (Claude, agy) | Yes | No in the chat view, except secrets and AI instruction files such as `CLAUDE.md`. Yes in the terminal view (Claude, agy) | No |
 | Search the web | Yes | No in the chat view. Opening a web address asks | No |
 | Tests, builds, lint, `git status`, `git commit` | Yes | No | No |
 | Run a script or `npm run` that changed after the chat started | Yes | **Yes**, with the reason. You can allow it for the whole chat | No |
 | Delete, push, send out, install into the project | Yes | Yes | No |
-| **Anything outside the project folder:** reading or changing files, moving there, computer-wide installs, user or system settings | Yes | Yes | **Yes** |
+| **Anything outside the project folder:** reading or changing files, moving there, computer-wide installs, user or system settings, and links inside a copied folder that lead outside | Yes | Yes | **Yes** |
+| Changing settings that decide what gets asked or runs by itself (`.claude`, `.codex`, `.gemini`, `.agents`, `.mcp.json`, `.npmrc`, git config and hooks) | Yes | Yes | **Yes** (reading them doesn't ask) |
 | A command that hides where it goes (variables, `$(...)`, wildcards that reach a link, code passed as text) | Yes | Yes | **Yes** |
 | Start a worker | Once per run | No, unless the project's git runs commands on its own | No |
 | Use a tab you opened, or run more than five workers | Yes | Yes | No |
 | Commands Grizz does not know | Yes | Yes | **Yes** |
 
-Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, or Grizz cannot tell where it is, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz knows a list of programs and their options; a program or option it does not know asks too. Claude's permission settings in the project (`.claude/settings*.json`) also always ask, because changing them could keep requests from reaching Grizz.
+Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, or Grizz cannot tell where it is, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz knows a list of programs and their options; a program or option it does not know asks too. So does a command too long to check quickly, for example one with a very long path or thousands of files. Changing the settings listed above asks even inside the project, because the next requests might then never reach Grizz. For the same reason, a file that an earlier part of the same line just fetched or changed (`git clone … && cat …`) asks when it is opened, and so does every patch sent as mail (`git am`).
 
 “Accept everything” goes back to the previous mode when the app restarts, unless you choose to keep it. AI tools may still ask on their own.
 
@@ -51,8 +52,10 @@ Outside means outside after following links, `..`, `~`, other drives, network fo
 - **What you already allowed in the AI tool itself.** If your own Claude Code settings allow a file tool everywhere, Claude does not ask Grizz about it.
 - **Tools from MCP servers.** Grizz looks for outside paths written in the request. It cannot know what the server does by itself.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
+- **Settings that arrive through git.** Writing to `.claude` and the other settings above asks, but `git pull`, `git merge`, `git checkout` and `git stash pop` don't, even when the commits they bring in change those files. Look at the changes before you pull from someone you don't know.
+- **Secrets in a pull request.** Auto-accept does not ask before `gh pr diff`: Grizz cannot tell what a pull request contains without asking GitHub.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
-- **Changes after agy (Gemini) starts.** Links that lead outside and secret files are looked up once, when it starts. It also does not tell Grizz which folder its shell is in. With “Accept everything”, agy asks about MCP tools, the browser, and any command that is not clearly inside the project, so it asks more often than Claude.
+- **Changes after agy (Gemini) starts.** Links that lead outside and secret files are looked up once, when it starts. It also does not tell Grizz which folder its shell is in. Its rules only see the text of a command, so they cannot see settings inside a folder that is copied, and reading a settings file with a command asks too. With “Accept everything”, agy asks about MCP tools, the browser, and any command that is not clearly inside the project, so it asks more often than Claude.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
 - **AI tools you start yourself** in a normal terminal. They follow their own settings.
@@ -92,19 +95,20 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 
 | | 매번 묻기 (처음 값) | 자동 수락 | 모두 자동 수락 |
 |---|---|---|---|
-| 프로젝트 파일 읽기와 찾기 | AI 도구의 규칙대로 | 묻지 않음 (`.env` 같은 비밀 파일의 속이 보일 때는 물음. 폴더 전체 찾기나 `git diff`, `git show`, `git log -p`로 보일 때도) | 묻지 않음 |
+| 프로젝트 파일 읽기와 찾기 | AI 도구의 규칙대로 | 묻지 않음 (`.env` 같은 비밀 파일의 속이 보일 때는 물음. 폴더 전체 찾기나 `git diff`, `git show`, `git log -p`로 보일 때도. 찾는 글이 비밀 파일에 없으면 묻지 않음) | 묻지 않음 |
 | 프로젝트 파일 고치기 (Claude·agy) | 물음 | 대화창은 묻지 않음 (비밀과 `CLAUDE.md` 같은 AI 지시문은 물음). 터미널로 볼 때(Claude·agy)는 물음 | 묻지 않음 |
 | 웹 검색 | 물음 | 대화창은 묻지 않음. 웹 주소 열기는 물음 | 묻지 않음 |
 | 시험, 빌드, 검사, `git status`, `git commit` | 물음 | 묻지 않음 | 묻지 않음 |
 | 대화를 시작한 뒤 바뀐 스크립트나 `npm run` 실행 | 물음 | 까닭과 함께 **물음**. 그 대화 동안 허용할 수 있음 | 묻지 않음 |
 | 지우기, 올리기, 외부로 보내기, 프로젝트 안에 설치 | 물음 | 물음 | 묻지 않음 |
-| **프로젝트 폴더 밖의 일:** 파일 읽기·고치기, 밖으로 이동, 컴퓨터 전체 설치, 사용자·시스템 설정 바꾸기 | 물음 | 물음 | **물음** |
+| **프로젝트 폴더 밖의 일:** 파일 읽기·고치기, 밖으로 이동, 컴퓨터 전체 설치, 사용자·시스템 설정 바꾸기, 베끼는 폴더 속 링크가 밖을 가리킬 때 | 물음 | 물음 | **물음** |
+| 묻는 규칙이나 저절로 도는 명령을 정하는 설정 고치기 (`.claude`, `.codex`, `.gemini`, `.agents`, `.mcp.json`, `.npmrc`, git의 설정과 hook) | 물음 | 물음 | **물음** (읽기는 묻지 않음) |
 | 어디로 가는지 가린 명령 (변수, `$(...)`, 링크에 닿는 별표, 글로 넘긴 코드) | 물음 | 물음 | **물음** |
 | 일꾼 띄우기 | 지휘마다 처음 한 번 | 묻지 않음 (프로젝트의 git이 스스로 명령을 실행하면 물음) | 묻지 않음 |
 | 내가 열어 둔 탭 맡기기, 일꾼을 다섯보다 늘리기 | 물음 | 물음 | 묻지 않음 |
 | Grizz가 모르는 명령 | 물음 | 물음 | **물음** |
 
-밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있거나 어디 있는지 알 수 없으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. Grizz는 아는 프로그램과 그 옵션의 목록을 가지고 있고, 모르는 프로그램이나 옵션도 묻습니다. 프로젝트 안에 있는 Claude의 허락 설정(`.claude/settings*.json`)을 고치는 것도 늘 묻습니다. 바꾸면 요청이 Grizz에 오지 않게 될 수 있기 때문입니다.
+밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있거나 어디 있는지 알 수 없으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. Grizz는 아는 프로그램과 그 옵션의 목록을 가지고 있고, 모르는 프로그램이나 옵션도 묻습니다. 아주 긴 경로나 수천 개의 파일을 적어 빨리 확인할 수 없는 명령도 묻습니다. 위에 적은 설정은 프로젝트 안에 있어도 고칠 때 늘 묻습니다. 바꾸면 다음 요청부터 Grizz에 오지 않게 될 수 있기 때문입니다. 같은 까닭으로, 같은 줄의 앞에서 방금 받거나 바꾼 파일을 여는 것(`git clone … && cat …`)과 메일로 된 패치(`git am`)도 묻습니다.
 
 “모두 자동 수락”은 유지를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아갑니다. AI 도구가 스스로 따로 물을 수는 있습니다.
 
@@ -115,8 +119,10 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 - **AI 도구에 직접 허락해 둔 것.** 내 Claude Code 설정에 파일 도구를 어디서나 허락해 두었다면, Claude는 그것을 Grizz에 묻지 않습니다.
 - **MCP 서버의 도구.** 요청에 적힌 밖의 경로는 찾지만, 서버가 스스로 무엇을 하는지는 알 수 없습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
+- **git으로 들어오는 설정.** 위의 `.claude` 같은 설정을 고치는 명령은 묻지만, `git pull`, `git merge`, `git checkout`, `git stash pop`으로 받아 온 커밋이 그 파일을 바꾸는 것은 묻지 않습니다. 모르는 사람의 저장소에서 받을 때는 바뀐 내용을 먼저 보세요.
+- **Pull Request에 든 비밀.** 자동 수락은 `gh pr diff`를 묻지 않습니다. 무엇이 들었는지는 GitHub에 물어보지 않고는 알 수 없습니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
-- **agy(Gemini)를 켠 뒤에 바뀐 것.** 밖을 가리키는 링크와 비밀 파일은 켤 때 한 번만 찾습니다. 셸이 어느 폴더에 있는지도 Grizz에 알려 주지 않습니다. “모두 자동 수락”에서 agy는 MCP 도구, 브라우저, 프로젝트 안의 일임이 뚜렷하지 않은 명령을 묻습니다. 그래서 Claude보다 자주 묻습니다.
+- **agy(Gemini)를 켠 뒤에 바뀐 것.** 밖을 가리키는 링크와 비밀 파일은 켤 때 한 번만 찾습니다. 셸이 어느 폴더에 있는지도 Grizz에 알려 주지 않습니다. 규칙이 명령의 글자만 보므로, 베끼는 폴더 속에 든 설정은 알아채지 못하고, 설정 파일을 명령으로 읽는 것도 묻습니다. “모두 자동 수락”에서 agy는 MCP 도구, 브라우저, 프로젝트 안의 일임이 뚜렷하지 않은 명령을 묻습니다. 그래서 Claude보다 자주 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.
 - **보통 터미널에서 직접 켠 AI 도구.** 그 도구의 설정을 따릅니다.

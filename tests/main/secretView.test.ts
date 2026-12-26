@@ -97,6 +97,27 @@ describe('검토에서 나온 길', () => {
     expect(await askedIn(folders, ['cat src/a.ts', 'grep -rn KEY data', 'cd src && cat a.ts'])).toEqual([])
   }, GIT_TEST_TIMEOUT_MS)
 
+  it('찾는 글이 그 비밀 파일에 없으면 묻지 않고, 읽을 수 없는 무늬면 묻는다 (맥에서 가져온 방법)', async () => {
+    const quiet = ['grep -rn useState deploy', 'grep -rn "abc|def" deploy', 'rg useState', 'git grep nothing_here', 'git grep nothing_here HEAD~1', 'cd deploy && grep -rn useState .  --include=*.ts']
+    expect(await askedIn(leaky, quiet)).toEqual([])
+    const loud = ['grep -rn "K.Y" deploy', 'grep -rnv useState deploy', 'grep -rn "[A-Z]*x" deploy', 'grep -rn -e useState -e KEY deploy', 'grep -rni key deploy', 'git grep -i key', 'git grep -v nothing_here']
+    expect(await askedIn(leaky, loud)).toEqual(loud)
+    const grep = (pattern: string): Promise<boolean> => grepShowsSecrets({ pattern, output_mode: 'content' }, [leaky], leaky)
+    expect([await grep('useState|other'), await grep('KEY'), await grep('K[E]Y')]).toEqual([false, true, true])
+    // 다른 글자 방식(UTF-16)으로 저장한 것은 읽을 수 없으니 묻는다
+    const wide = join(root, 'wide')
+    put(wide, { 'config/a.ts': 'a' })
+    writeFileSync(join(wide, 'config', 'secrets.json'), Buffer.from('\ufeff{"KEY":1}', 'utf16le'))
+    expect(await shows(wide, 'rg useState config')).toBe(true)
+  }, GIT_TEST_TIMEOUT_MS)
+
+  it('git 저장소가 아니면 보여 줄 것이 없으니 묻지 않고, 두 파일을 견주면 묻는다', async () => {
+    const bare = join(root, 'bare')
+    put(bare, { 'src/a.ts': 'a', 'b/.env': 'KEY' })
+    expect(await askedIn(bare, ['git diff', 'git log -p', 'git diff src/a.ts b/x'])).toEqual([])
+    expect(await shows(bare, 'git diff src/a.ts b')).toBe(true)
+  }, GIT_TEST_TIMEOUT_MS)
+
   it('무시 목록을 git과 찾기가 다르게 읽는 곳', async () => {
     const mixed = repo('mixed', { '.gitignore': '.env\ndata/\nsecrets.json\n', 'src/a.ts': 'KEY' })
     put(mixed, { 'data/secrets.json': 'KEY', 'secrets.json': 'KEY', 'src/a.ts': 'KEY' })
@@ -109,6 +130,24 @@ describe('검토에서 나온 길', () => {
     expect(await shows(mixed, 'rg KEY')).toBe(false)
     put(mixed, { '.ignore': '!secrets.json' })
     expect(await shows(mixed, 'rg KEY')).toBe(true)
+  }, GIT_TEST_TIMEOUT_MS)
+})
+
+describe('다섯째 검토에서 나온 길', () => {
+  it('git blame, 고친 글을 화면에 내보내는 prettier와 biome', async () => {
+    const tools = repo('tools', { 'src/a.ts': 'KEY', 'deploy/secrets.json': '{"a":"KEY"}', 'data/credentials.csv': 'KEY' })
+    for (const name of ['prettier', 'biome', 'eslint']) put(tools, { [`node_modules/.bin/${name}`]: '', [`node_modules/.bin/${name}.cmd`]: '' })
+    const asked = ['git blame data/*.csv', 'git blame data/credentials.csv', 'npx prettier deploy', 'npx prettier .', 'npx prettier deploy/*.json', 'cd deploy && npx prettier secrets.json', 'npx biome format deploy', 'npx biome check .', 'npx biome lint deploy']
+    expect(await askedIn(tools, asked)).toEqual(asked)
+    expect(await askedIn(tools, ['git blame src/a.ts', 'npx prettier src', 'npx prettier --check .', 'npx prettier --write .', 'npx prettier -c deploy', 'npx biome format --write deploy', 'npx biome check src', 'npx biome check data', 'npx eslint .'])).toEqual([])
+  }, GIT_TEST_TIMEOUT_MS)
+
+  it('Grep 도구: 비밀이 섞일 수 있는 종류와, 줄바꿈에도 맞는 점', async () => {
+    const mixed = join(root, 'types')
+    put(mixed, { 'a/secrets.properties': 'KEY=1', 'b/.env': 'KEY=1\r\nabc', 'c/a.ts': 'KEY' })
+    const grep = (input: object): Promise<boolean> => grepShowsSecrets({ pattern: 'KEY', output_mode: 'content', ...input }, [mixed], mixed)
+    expect([await grep({ type: 'java' }), await grep({ type: 'sh' }), await grep({ pattern: 'KEY=1.', path: 'b' }), await grep({ pattern: '1..abc', multiline: true, path: 'b' })]).toEqual([true, true, true, true])
+    expect([await grep({ type: 'ts' }), await grep({ pattern: 'nothing.', path: 'b' })]).toEqual([false, false])
   }, GIT_TEST_TIMEOUT_MS)
 })
 

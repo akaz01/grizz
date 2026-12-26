@@ -1,16 +1,18 @@
 // 자동 수락에서, 폴더 전체 찾기나 git diff·show·log -p 가 비밀 파일(.env 등)의 속을 실제로 보여 주는지 본다. 보여 줄 때만 묻는다.
 // 파일을 하나 적어 읽는 것은 이름으로 이미 가려진다. (plainCommand.ts의 SECRET_READ_BODY, acceptRules.ts)
-// 이름만 본다: 비밀 파일의 속은 읽지 않는다. git이 답하지 못하거나 다 훑지 못하면 보여 준다고 본다.
-import { readdir, stat } from 'node:fs/promises'
+// 찾기는 찾는 글이 그 파일에 정말 있는지까지 본다 (앱 안에서만 읽고 어디에도 남기지 않는다. 맥용 가지의 secretFiles.ts에서 가져온 방법).
+// git이 답하지 못하거나 다 훑지 못하면 보여 준다고 본다.
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import { SECRET_NAME_BODY } from '../../shared/plainCommand'
 import type { ShellWord } from '../../shared/shellWords'
-import { runSafeGit } from '../git/safeGit'
+import { BASE_GIT_ARGS, runGitRaw, runSafeGit } from '../git/safeGit'
 import { readCommandPlace } from './insideCommand'
 import { readSearch } from './programRules'
-import { realLocation, type Places } from './projectPlace'
+import { realLocation, withoutTail, type Places } from './projectPlace'
 import { couldMatch } from './readOnlyCommand'
+import { programOf } from './settingsTouch'
 
 const GIT_OPTIONS = { timeoutMs: 4000, maxBuffer: 8 * 1024 * 1024, usesPathspecs: true }
 /** 훑는 파일과 폴더의 최대 수 */
@@ -23,8 +25,8 @@ const SECRET = new RegExp(`^(?:${SECRET_NAME_BODY}|\\.npmrc|\\.netrc)$`, 'i')
 const TEMPLATE = /^\.env\.(?:example|sample|template|dist|defaults?)$/i
 /** 비밀이 들지 않는 코드와 글 (secrets 라는 이름의 폴더에 든 코드는 비밀이 아니다) */
 const CODE = /\.(?:[cm]?[jt]sx?|css|scss|html?|vue|svelte|md|py|go|rs|java|kt|swift|dart|cs|c|h|cpp|hpp|rb|php|sql)$/i
-/** rg의 --type 가운데 비밀이 들지 않는 것 */
-const CODE_TYPE = /^(?:ts|js|tsx|jsx|typescript|py|python|go|rust|java|kotlin|swift|css|scss|html|vue|svelte|md|markdown|c|cpp|cs|csharp|ruby|php|sql|sh)$/i
+/** rg의 --type 가운데 비밀이 들지 않는 것 (java에는 *.properties, sh에는 .env가 들어 있다) */
+const CODE_TYPE = /^(?:ts|js|tsx|jsx|typescript|py|python|go|rust|kotlin|swift|css|scss|html|vue|svelte|md|markdown|c|cpp|cs|csharp|ruby|php|sql)$/i
 const SKIPPED: readonly string[] = ['node_modules', '.git']
 
 /** 프로젝트에서 본 상대 경로가 비밀 파일인지 */
@@ -86,7 +88,29 @@ async function areAllIgnored(secrets: readonly string[], { files, repositories }
   return !ignored.has(slashed(base)) && asked.every((secret) => ignored.has(secret))
 }
 
+/** 어느 찾기 도구나 똑같이 읽는 글: 글자와 점(아무 글자, 때로는 줄바꿈까지), |(또는) */
+const SIMPLE_PATTERN = /^[\p{L}\p{N}_ .|:=@/-]+$/u
+const MAX_READ_BYTES = 256 * 1024
+
+/** 그 파일에 찾는 글이 있을 수 있는지. 알 수 없으면 있는 셈 친다 */
+async function mayContain(path: string, patterns: readonly string[] | null): Promise<boolean> {
+  if (!patterns || patterns.length === 0 || !patterns.every((pattern) => SIMPLE_PATTERN.test(pattern))) return true
+  const info = await stat(path).catch(() => null)
+  if (!info || info.size > MAX_READ_BYTES) return true
+  const text = await readFile(path, 'utf8').catch(() => null)
+  // 다른 글자 방식(UTF-16)으로 저장한 파일은 여기서 읽을 수 없다
+  return text === null || /[\0\uFFFD]/.test(text) || patterns.some((pattern) => new RegExp(pattern, 'isu').test(text))
+}
+
+/** 찾는 글이 있을 수 있는 것만 */
+async function holding(paths: readonly string[], folder: string, patterns: readonly string[] | null): Promise<string[]> {
+  const found = await Promise.all(paths.map((path) => mayContain(win32.join(folder, path), patterns)))
+  return paths.filter((_path, index) => found[index])
+}
+
 interface Search {
+  /** 찾을 글들. 알 수 없으면 null */
+  patterns: readonly string[] | null
   /** 찾는 파일이나 폴더의 전체 경로들 */
   targets: readonly string[]
   /** 이 무늬에 맞는 파일만 (없으면 모두) */
@@ -105,7 +129,7 @@ function fromProject(project: string, path: string): string {
   return win32.relative(realLocation(project) ?? project, realLocation(plain) ?? plain)
 }
 /** Windows는 이름 끝의 점과 빈칸을 떼고 연다 */
-const plainName = (path: string): string => path.split(/[\\/]/).map((part) => part.replace(/[. ]+$/, '') || part).join('\\')
+const plainName = (path: string): string => path.split(/[\\/]/).map((part) => withoutTail(part) || part).join('\\')
 
 /** *.ts, src/*.{ts,csv} 같은 무늬의 끝 이름에 맞는지 */
 function matchesGlob(path: string, glob: string): boolean {
@@ -117,26 +141,26 @@ function matchesGlob(path: string, glob: string): boolean {
 }
 
 /** 찾는 곳에 비밀 파일이 있는지 */
-async function findsSecret({ targets, globs, respectsIgnore, skipsHidden, followsLinks }: Search, project: string): Promise<boolean> {
+async function findsSecret({ patterns, targets, globs, respectsIgnore, skipsHidden, followsLinks }: Search, project: string): Promise<boolean> {
   for (const target of targets) {
     const kind = await kindOf(target)
     if (kind === null) continue
     const base = fromProject(project, target)
     if (kind === 'file') {
-      if (isSecret(base)) return true
+      if (isSecret(base) && (await mayContain(target, patterns))) return true
       continue
     }
     const inside = await filesIn(target, followsLinks)
     if (!inside) return true
     const found = inside.files.filter((file) => (globs.length === 0 || globs.some((glob) => matchesGlob(file, glob))) && !(skipsHidden && /(?:^|[\\/])\./.test(file)))
-    const secrets = found.filter((file) => isSecret(win32.join(base, file)))
+    const secrets = await holding(found.filter((file) => isSecret(win32.join(base, file))), target, patterns)
     if (secrets.length > 0 && !(respectsIgnore && (await areAllIgnored(secrets, inside, target, project)))) return true
   }
   return false
 }
 
 /** 셸이 펼치는 별표(src/*.csv)가 비밀 파일을 가리키는지 */
-async function globFindsSecret(words: readonly string[], folder: string, project: string): Promise<boolean> {
+async function globFindsSecret(words: readonly string[], folder: string, project: string, patterns: readonly string[] | null): Promise<boolean> {
   for (const word of words.filter((text) => !isOption(text) && /[*?[]/.test(text))) {
     const parts = word.split(/[\\/]+/)
     const first = parts.findIndex((part) => /[*?[]/.test(part))
@@ -145,19 +169,22 @@ async function globFindsSecret(words: readonly string[], folder: string, project
     const inside = await filesIn(base)
     if (!inside) return true
     const matched = inside.files.filter((file) => (parts.includes('**') || file.split('/').length === depth) && matchesGlob(file, word))
-    if (matched.some((file) => isSecret(win32.join(fromProject(project, base), file)))) return true
+    if ((await holding(matched.filter((file) => isSecret(win32.join(fromProject(project, base), file))), base, patterns)).length > 0) return true
   }
   return false
 }
 
 /** 적은 이름이, 셸이 있는 폴더까지 합쳐 보면 비밀 파일인지 (cd secrets && cat prod.yaml) */
-async function namesSecret(words: readonly string[], folder: string, project: string): Promise<boolean> {
+async function namesSecret(words: readonly string[], folder: string, project: string, patterns: readonly string[] | null): Promise<boolean> {
   for (const word of words.filter((text) => !isOption(text) && !/[*?[]/.test(text))) {
     const path = plainName(win32.resolve(folder, word))
-    if ((await kindOf(path)) === 'file' && isSecret(fromProject(project, path))) return true
+    if ((await kindOf(path)) === 'file' && isSecret(fromProject(project, path)) && (await mayContain(path, patterns))) return true
   }
   return false
 }
+
+/** 이름을 적어 속을 읽는 명령이 비밀 파일을 읽는지 (별표까지) */
+const readsSecret = async (words: readonly string[], folder: string, project: string): Promise<boolean> => (await namesSecret(words, folder, project, null)) || globFindsSecret(words, folder, project, null)
 
 // ---------- git ----------
 
@@ -168,14 +195,20 @@ const CHOOSES = /^(?:--|--(?:cached|staged|all|merges|no-merges|first-parent|rev
 /** 보여 주는 모양만 바꾸는 인자 */
 const LOOKS = /^(?:-[abswz]|--(?:oneline|short|decorate|graph|no-color|no-renames|left-right|abbrev-ref|date|format|pretty|ignore-[a-z-]+)(?:=.*)?)$/i
 
-async function gitShowsSecret(words: readonly ShellWord[], from: string): Promise<boolean> {
+async function gitShowsSecret(words: readonly ShellWord[], from: string, project: string): Promise<boolean> {
   let folder = from
   let at = 0
   for (; at < words.length && isOption(words[at].text); at++) if (words[at].text === '-C') folder = win32.resolve(folder, words[++at]?.text ?? '.')
   const sub = words[at]?.text.toLowerCase()
   if (sub === 'grep') return gitGrepShowsSecret(words.slice(at + 1), folder)
+  if (sub === 'blame') return readsSecret(words.slice(at + 1).map(({ text }) => text), folder, project)
   if (sub !== 'diff' && sub !== 'show' && sub !== 'log') return false
   const rest = words.slice(at + 1).map(({ text }) => text)
+  // 저장소가 아니면 보여 줄 것이 없다. 두 곳을 적으면 저장소 밖에서도 견준다
+  if (await isNotRepository(folder)) {
+    const kinds = await Promise.all(rest.filter((word) => !isOption(word)).map((word) => kindOf(win32.resolve(folder, word))))
+    return kinds.filter((kind) => kind !== null).length > 1
+  }
   const isPatch = rest.some((word) => PATCH.test(word))
   if (sub === 'log' && !isPatch) return false
   const end = rest.includes('--') ? rest.indexOf('--') : rest.length
@@ -212,18 +245,18 @@ async function areCommits(refs: readonly string[], folder: string): Promise<bool
   return true
 }
 
+/** 같은 찾기를 이름만 보이게 돌려, 정말 나올 파일만 본다 (커밋을 적으면 HEAD:.env 처럼 나온다) */
 async function gitGrepShowsSecret(args: readonly ShellWord[], folder: string): Promise<boolean> {
   const read = readSearch('git grep', args)
   if (!read) return true
   if (['-l', '-L', '-c', '-q'].some((name) => read.given.has(name))) return false
-  const isThere = await Promise.all(read.targets.map(async (path) => /^:|[*?[]/.test(path) || (await kindOf(win32.resolve(folder, path))) !== null))
-  // 파일이 아닌 낱말은 커밋이나 가지다: 거기에만 있는 비밀 파일도 나온다
-  const commits = read.targets.filter((_path, index) => !isThere[index])
-  const paths = commits.length > 0 ? [] : read.targets
-  const lists = [['ls-files', '-z', '--full-name', '--', ...paths], ...commits.map((commit) => ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit])]
-  const listed = await Promise.all(lists.map((command) => runSafeGit(folder, command, GIT_OPTIONS)))
-  return listed.some((names) => names === null || namesOf(names).some(isSecret))
+  const names = await runSafeGit(folder, ['grep', '-l', '-z', '--full-name', '--no-color', ...args.map(({ text }) => text)], { ...GIT_OPTIONS, isOneEmpty: true })
+  return names === null ? !(await isNotRepository(folder)) : namesOf(names).some((name) => isSecret(name) || isSecret(name.slice(name.indexOf(':') + 1)))
 }
+
+/** git이 "여기는 저장소가 아니다"로 끝낼 때의 값 */
+const NOT_A_REPOSITORY = 128
+const isNotRepository = async (folder: string): Promise<boolean> => (await runGitRaw(folder, [...BASE_GIT_ARGS, 'rev-parse', '--git-dir'], GIT_OPTIONS)).code === NOT_A_REPOSITORY
 
 // ---------- 명령과 도구 ----------
 
@@ -232,15 +265,27 @@ const READS_FILES = /^(?:cat|type|gc|get-content|head|tail|sed|sls|select-string
 /** 파일 이름이나 수만 보여 주는 찾기 (rg의 -L은 링크를 따라가라는 뜻이다) */
 const NAMES_OR_COUNTS = { grep: ['-l', '-L', '-c', '-q'], rg: ['-l', '-c', '-q', '--files', '--files-with-matches', '--count'] } as const
 
+/** biome이 문제가 난 줄이나 고칠 내용을 보여 줄 수 있는 비밀 파일 */
+const BIOME_FILES = ['*.json', '*.jsonc']
+/** 고친 글을 파일에 쓰지 않고 화면에 내보내는 prettier와, 문제가 난 줄을 보여 주는 biome. 폴더를 적으면 속의 파일을 모두 */
+async function formatShowsSecret(words: readonly ShellWord[], folder: string, project: string): Promise<boolean> {
+  const { name, args } = programOf(words)
+  const isWriting = args.some((arg) => /^--(?:write|fix)/.test(arg))
+  const isShowing = name === 'prettier' ? !args.some((arg) => /^(?:--(?:check|write|list-different|version|help)|-[a-z]*[cwl])/.test(arg)) : name === 'biome' && (['check', 'lint', 'ci'].includes(args[0]) || (args[0] === 'format' && !isWriting))
+  if (!isShowing) return false
+  const given = (name === 'biome' ? args.slice(1) : args).filter((arg) => !isOption(arg))
+  const targets = given.filter((path) => !/[*?[]/.test(path)).map((path) => win32.resolve(folder, path))
+  return (await globFindsSecret(given, folder, project, null)) || findsSecret({ patterns: null, targets, globs: name === 'biome' ? BIOME_FILES : [], respectsIgnore: true, skipsHidden: false }, project)
+}
+
 async function stepShowsSecret(words: readonly ShellWord[], folder: string, project: string): Promise<boolean> {
   const name = (words[0]?.text ?? '').toLowerCase().replace(/\.(?:exe|cmd)$/, '')
   const args = words.slice(1)
-  if (name === 'git') return gitShowsSecret(args, folder)
+  if (name === 'git') return gitShowsSecret(args, folder, project)
   const tool = /^[ef]?grep$/.test(name) ? 'grep' : name === 'rg' ? 'rg' : null
   if (!tool) {
-    if (!READS_FILES.test(name)) return false
-    const given = args.map(({ text }) => text)
-    return (await namesSecret(given, folder, project)) || globFindsSecret(given, folder, project)
+    if (!READS_FILES.test(name)) return formatShowsSecret(words, folder, project)
+    return readsSecret(args.map(({ text }) => text), folder, project)
   }
   const read = readSearch(tool, args)
   if (!read) return true
@@ -251,10 +296,10 @@ async function stepShowsSecret(words: readonly ShellWord[], folder: string, proj
     // rg -g 는 무시 목록에 든 파일도 불러낸다
     const respectsIgnore = tool === 'rg' && read.globs.length === 0
     const followsLinks = ['-R', '--dereference-recursive', '--follow', ...(tool === 'rg' ? ['-L'] : [])].some((option) => read.given.has(option))
-    if (await findsSecret({ targets, globs: read.globs, respectsIgnore, skipsHidden: tool === 'rg' && !process.env.RIPGREP_CONFIG_PATH, followsLinks }, project)) return true
+    if (await findsSecret({ patterns: read.patterns, targets, globs: read.globs, respectsIgnore, skipsHidden: tool === 'rg' && !process.env.RIPGREP_CONFIG_PATH, followsLinks }, project)) return true
   }
-  if (await namesSecret(read.targets, folder, project)) return true
-  return globFindsSecret(read.targets, folder, project)
+  if (await namesSecret(read.targets, folder, project, read.patterns)) return true
+  return globFindsSecret(read.targets, folder, project, read.patterns)
 }
 
 /** 자동 수락이 받은 명령이 비밀 파일의 속을 보여 주는지 */
@@ -273,7 +318,7 @@ export async function grepShowsSecrets(input: Record<string, unknown>, places: P
   if (!places && !win32.isAbsolute(path)) return true
   const targets = (places ?? [project]).map((folder) => win32.resolve(folder, path))
   const globs = typeof input.glob === 'string' ? [input.glob] : []
-  return findsSecret({ targets, globs, respectsIgnore: globs.length === 0, skipsHidden: false }, project)
+  return findsSecret({ patterns: typeof input.pattern === 'string' ? [input.pattern] : null, targets, globs, respectsIgnore: globs.length === 0, skipsHidden: false }, project)
 }
 
 /** 프로젝트에 찾으면 나올 비밀 파일이 하나라도 있는지 (켤 때 규칙이 정해지는 agy) */

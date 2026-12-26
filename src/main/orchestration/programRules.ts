@@ -47,20 +47,24 @@ const PROGRAMS: Readonly<Record<string, ProgramRule>> = {
   mterm: nothing
 }
 
-/** 셸이 펼치지 않은 별표를 Git의 도구는 스스로 펼친다: 글 자리에 있어도 파일 이름이 된다 */
+/** 셸이 펼치지 않은 별표를 Git의 도구는 스스로 펼친다: 글 자리에 있어도 파일 이름이 된다 (rg는 펼치지 않는다) */
 const withoutGlobs =
   (rule: ProgramRule): ProgramRule =>
   (args, place) => {
+    // @파일 은 그 파일에 적힌 이름들로 바뀐다
+    if (textsOf(args).some((text) => text.startsWith('@'))) return null
     const use = rule(args, place)
     return use && { ...use, words: [...use.words, ...textsOf(args).filter((text) => /[*?[{]/.test(text))] }
   }
+/** Git의 유닉스 도구가 아니라서, 받은 별표와 @파일 을 스스로 바꾸지 않는 것 */
+const READS_AS_GIVEN: readonly string[] = ['rg', 'curl']
 /** PowerShell 5.1의 curl은 Invoke-WebRequest이고 7의 curl은 진짜 curl이다: 진짜 curl로 읽히면서, 모든 낱말이 안이어야 한다 */
 const eitherCurl: ProgramRule = (args, place) => {
   const use = UNIX_RULES.curl(args, place)
   return use && { ...use, words: [...use.words, ...textsOf(args)] }
 }
 /** Windows의 find.exe는 파일 속을 찾고, Git의 find는 이름을 찾는다. 어느 것인지 모르면 모든 낱말이 안이어야 한다 */
-const eitherFind: ProgramRule = (args, place) => (args.some(({ text }) => text.startsWith('-')) && !UNIX_RULES.find(args, place) ? null : everyWord(args, place))
+const eitherFind: ProgramRule = (args, place) => (args.some(({ text }) => text === '-delete') || (args.some(({ text }) => text.startsWith('-')) && !UNIX_RULES.find(args, place)) ? null : everyWord(args, place))
 
 /** 셸에 따라 그 이름으로 실행되는 것의 규칙. 모르는 이름이면 undefined */
 export function programRule(name: string, shell: ShellKind): ProgramRule | undefined {
@@ -68,7 +72,7 @@ export function programRule(name: string, shell: ShellKind): ProgramRule | undef
   if (cmdlet) return cmdletRule(cmdlet)
   if (shell === 'powershell' && name.toLowerCase() === 'curl') return eitherCurl
   const key = name.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, '')
-  for (const table of shell === 'cmd' ? [CMD_RULES, PROGRAMS, UNIX_RULES] : [PROGRAMS, UNIX_RULES]) if (Object.hasOwn(table, key)) return shell === 'gitbash' || table !== UNIX_RULES ? table[key] : key === 'find' ? eitherFind : withoutGlobs(table[key])
+  for (const table of shell === 'cmd' ? [CMD_RULES, PROGRAMS, UNIX_RULES] : [PROGRAMS, UNIX_RULES]) if (Object.hasOwn(table, key)) return shell === 'gitbash' || table !== UNIX_RULES ? table[key] : key === 'find' ? eitherFind : READS_AS_GIVEN.includes(key) ? table[key] : withoutGlobs(table[key])
   return undefined
 }
 

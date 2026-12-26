@@ -3,6 +3,7 @@ import { lstatSync, readdirSync, realpathSync, type Dirent } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { dirname, win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
+import { rememberedAnswer, rememberedFolder, rememberedPlace, spendLook, spendNames } from './lookLimit'
 import { couldMatch, isSameOrInside } from './readOnlyCommand'
 
 /** 셸이 있을 수 있는 폴더들. null: 알 수 없다 */
@@ -26,6 +27,10 @@ const MAX_LINKS = 100
 /** {a,b}를 펼친 이름의 최대 수 */
 const MAX_NAMES = 200
 const NODE_MODULES = 'node_modules'
+/** 링크 하나가 어디로 가는지 푸는 값: Windows에서는 이름을 보는 것보다 훨씬 느리다 */
+const LINK_LOOKS = 2
+/** 경로일 수 없게 생긴 한 낱말 (점, 물결, 쌍점, 별표, 구분 글자가 없다) */
+const PLAIN_NAME = /^[A-Za-z0-9\uAC00-\uD7A3][A-Za-z0-9_\-\uAC00-\uD7A3]*$/
 /** 없는 파일이라는 오류 (이름으로 쓸 수 없는 글자가 든 것 포함) */
 const MISSING: readonly string[] = ['ENOENT', 'ENOTDIR', 'EINVAL', 'ENAMETOOLONG']
 
@@ -35,8 +40,8 @@ const WILDCARD = /[*?]|\[[^\]]*\]/
 const EXPANDED_START = /^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{|PWD|PROFILE))/i
 /** 어느 곳에 있든 환경 변수로 읽힐 수 있는 것 */
 const VARIABLE = /%[A-Za-z_][\w()]+%|\$(?:HOME|PROFILE|PSHOME|env:)|\$\{/i
-/** 글을 코드로 불러오는 주소(data:text/javascript,…)와, JSON이 다른 글자로 푸는 \\u002e */
-const HIDDEN_CODE = /(?:^|[^\w])data:[^\s,]*,|\\u[0-9a-f]{4}/i
+/** 글을 코드로 불러오는 주소(data:text/javascript,…)와, JSON이 다른 글자로 푸는 \\u002e, 주소가 푸는 %2e */
+const HIDDEN_CODE = /(?:^|[^\w])data:[^\s,]*,|\\u[0-9a-f]{4}|%(?:2e|2f|5c)/i
 /** 셸마다 아무 데도 아닌 곳 */
 const NOWHERE: Readonly<Record<ShellKind, RegExp>> = { gitbash: /^\/dev\/null$/, powershell: /^nul$/i, cmd: /^nul$/i }
 
@@ -44,9 +49,12 @@ const NOWHERE: Readonly<Record<ShellKind, RegExp>> = { gitbash: /^\/dev\/null$/,
  * 링크를 따라간 실제 위치. 아직 없는 파일이면 있는 폴더까지만 따라간다.
  * 끊어진 링크이거나 볼 수 없는 곳이면 null: 거기에 쓰면 링크가 가리키는 밖에 파일이 생긴다.
  */
-export function realLocation(path: string): string | null {
+export const realLocation = (path: string): string | null => rememberedPlace(path, () => findLocation(path))
+
+function findLocation(path: string): string | null {
   const missing: string[] = []
   for (let current = path; ; current = dirname(current)) {
+    spendLook(current)
     try {
       return win32.join(realpathSync.native(current), ...missing)
     } catch {
@@ -100,11 +108,26 @@ function windowsPath(raw: string, { shell, project }: Where): string | null {
   // C:a.txt 는 그 드라이브에서 마지막에 있던 폴더가 기준이다
   if (/^[a-z]:(?![\\/])/i.test(path)) return null
   // 빈칸이 붙은 .. 는 프로그램마다 다르게 읽는다 (Go의 ./... 은 이름일 뿐이다)
-  return path.split(SEPARATORS).some((part) => /^\.\.[. ]* [. ]*$/.test(part)) ? null : path
+  return path.split(SEPARATORS).some((part) => part.startsWith('..') && part.includes(' ') && /^[. ]+$/.test(part)) ? null : path
+}
+
+/**
+ * 그 폴더에 분명히 없는 한 낱말짜리 이름인지. 없으면 링크를 거칠 수도 없다. 폴더를 읽을 수 없으면 거짓.
+ * 긴 글의 낱말마다 디스크를 보면 앱이 멈춘다. (맥용 가지의 folderNames.ts에서 가져온 방법)
+ */
+export function isAbsentName(folder: string, name: string): boolean {
+  if (!PLAIN_NAME.test(name)) return false
+  const names = rememberedAnswer(`names\0${folder}`, () => {
+    const entries = entriesOf(folder)
+    return entries && new Set(entries.map((entry) => entry.name.toLowerCase()))
+  })
+  return names !== null && !names.has(name.toLowerCase())
 }
 
 /** 경로 하나가 프로젝트 안인지. 별표가 있으면 맞는 이름까지 본다 */
 export function isPathInside(raw: string, where: Where): boolean {
+  if (where.places.length > 0 && where.places.every((folder) => isAbsentName(folder, raw) && isInsideProject(where.project, folder))) return true
+  spendLook(raw)
   if (NOWHERE[where.shell].test(raw)) return true
   // PowerShell은 경로 속의 ` 를 이스케이프로 읽는다
   if (where.shell === 'powershell' && raw.includes('`')) return false
@@ -120,7 +143,9 @@ export function isPathInside(raw: string, where: Where): boolean {
 }
 
 /** 별표에 맞는 이름 가운데 밖을 가리키는 링크가 없는지 */
-function isGlobInside(path: string, folder: string, project: string): boolean {
+const isGlobInside = (path: string, folder: string, project: string): boolean => rememberedAnswer(`glob\0${folder}\0${path}`, () => findGlobInside(path, folder, project))
+
+function findGlobInside(path: string, folder: string, project: string): boolean {
   const parts = path.split(SEPARATORS)
   const first = parts.findIndex((part) => WILDCARD.test(part))
   const rest = parts.slice(first)
@@ -133,7 +158,9 @@ function isGlobInside(path: string, folder: string, project: string): boolean {
       const next = win32.join(base, part)
       return isInsideProject(project, next) && walk(next, after)
     }
-    for (const entry of entriesOf(base) ?? []) {
+    const entries = entriesOf(base) ?? []
+    spendNames(entries.length)
+    for (const entry of entries) {
       if (--left < 0) return false
       if (!couldMatch(looser(part), entry.name)) continue
       // 펼친 이름이 - 로 시작하면 프로그램은 옵션으로 읽는다
@@ -148,23 +175,27 @@ function isGlobInside(path: string, folder: string, project: string): boolean {
   return walk(win32.resolve(folder, parts.slice(0, first).join('\\') || '.'), rest)
 }
 
-/** 글자를 고르는 묶음([ab])은 아무 글자로 본다 */
-const looser = (part: string): string => part.replace(/\[[^\]]*\]/g, '*')
+/** 글자를 고르는 묶음([ab], [[:alpha:]], []a])이 든 이름은 무엇이든 될 수 있다고 본다 */
+export const looser = (part: string): string => (part.includes('[') ? '*' : part)
 
 /** 폴더 속의 이름들. 폴더가 아니거나 없으면 null */
-function entriesOf(folder: string): Dirent[] | null {
-  try {
-    return readdirSync(folder, { withFileTypes: true })
-  } catch {
-    return null
-  }
-}
+export const entriesOf = (folder: string): Dirent[] | null =>
+  rememberedFolder(folder, () => {
+    spendLook(folder)
+    try {
+      return readdirSync(folder, { withFileTypes: true })
+    } catch {
+      return null
+    }
+  })
 
 /**
  * 폴더 속 어디엔가 밖을 가리키는 링크가 있는지. 링크를 따라 들어가는 명령(cp -r, -Recurse, git add)이 밖까지 읽게 된다.
  * 다 훑지 못하면 있다고 본다. node_modules 는 꾸러미 폴더까지만 본다: 속은 아주 많고, 링크는 맨 위에 걸린다.
  */
-export function leadsOutside(folder: string, project: string, skipsModules = false): boolean {
+export const leadsOutside = (folder: string, project: string, skipsModules = false): boolean => rememberedAnswer(`links\0${skipsModules}\0${folder}`, () => findOutsideLink(folder, project, skipsModules))
+
+function findOutsideLink(folder: string, project: string, skipsModules: boolean): boolean {
   let left = MAX_ENTRIES
   const pending: { path: string; depth: number | null }[] = [{ path: folder, depth: null }]
   for (let next = pending.pop(); next; next = pending.pop()) {
@@ -174,12 +205,14 @@ export function leadsOutside(folder: string, project: string, skipsModules = fal
       if (exists(path) === false || isFile(path)) continue
       return true
     }
+    spendNames(entries.length)
     for (const entry of entries) {
       if (--left < 0) return true
       const inner = win32.join(path, entry.name)
       const isModules = entry.name.toLowerCase() === NODE_MODULES
       if (isModules && skipsModules) continue
       if (entry.isSymbolicLink()) {
+        for (let look = 0; look < LINK_LOOKS; look++) spendLook(inner)
         if (!isInsideProject(project, inner)) return true
       } else if (entry.isDirectory()) {
         if (isModules) pending.push({ path: inner, depth: 0 })
@@ -244,21 +277,67 @@ export function isWordInside(word: string, where: Where): boolean {
   if (VARIABLE.test(word) || HIDDEN_CODE.test(word)) return false
   if (where.shell === 'powershell' && PROVIDER.test(word)) return false
   const names = expandBraces(word)
-  return names !== null && names.every((name) => isPartInside(name, where))
+  // 묶음을 펼치지 않는 셸과 프로그램에는 { 도 이름의 글자다: 적은 그대로도 본다
+  return names !== null && (names.length === 1 || isPartInside(word, where)) && names.every((name) => isPartInside(name, where))
+}
+
+/** 쉼표가 든 가장 안쪽 묶음들의 자리. 정규식으로 찾으면 { 나 쉼표만 늘어놓은 긴 글에서 앱이 멈춘다 */
+function bracesIn(text: string): { start: number; end: number }[] {
+  const found: { start: number; end: number }[] = []
+  let start = -1
+  let hasComma = false
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at]
+    if (char === '{') {
+      start = at
+      hasComma = false
+    } else if (char === ',') hasComma = true
+    else if (char === '}') {
+      if (start >= 0 && hasComma) found.push({ start, end: at })
+      start = -1
+    }
+  }
+  return found
 }
 
 /** {a,b}를 셸처럼 펼친 이름들. 너무 많으면 null */
 export function expandBraces(text: string): string[] | null {
-  const found = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(text)
-  if (!found) return [text]
-  const [, before, inner, after] = found
+  const groups = bracesIn(text)
+  if (groups.length === 0) return [text]
+  // 묶음마다 적어도 두 배가 된다
+  if (2 ** groups.length > MAX_NAMES) return null
+  const [{ start, end }] = groups
   const names: string[] = []
-  for (const part of inner.split(',')) {
-    const expanded = expandBraces(before + part + after)
+  for (const part of text.slice(start + 1, end).split(',')) {
+    const expanded = expandBraces(text.slice(0, start) + part + text.slice(end + 1))
     if (!expanded || names.length + expanded.length > MAX_NAMES) return null
     names.push(...expanded)
   }
   return names
+}
+
+/** Windows가 이름을 열 때 떼는 끝의 점과 빈칸을 뗀다 (정규식은 점이 수만 개인 이름에서 오래 걸린다) */
+export function withoutTail(name: string): string {
+  let end = name.length
+  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end--
+  return name.slice(0, end)
+}
+
+/** 별표가 나오기 전까지의 폴더 */
+export function beforeWildcard(path: string): string {
+  const parts = path.split(/[\\/]/)
+  const first = parts.findIndex((part) => /[*?[]/.test(part))
+  return first < 0 ? path : parts.slice(0, first).join('/') || '.'
+}
+
+/** 한 낱말에 여러 경로를 이어 적는 글자 (PowerShell의 목록, cmd의 구분 글자) */
+const LIST_JOINT: Readonly<Record<ShellKind, RegExp | null>> = { gitbash: null, powershell: /,/, cmd: /[,;=]/ }
+
+/** 한 낱말에 적은 경로들: ./{docs,lib}, docs,lib. 적은 그대로도 넣는다. 너무 많으면 null */
+export function splitList(text: string, shell: ShellKind): string[] | null {
+  const names = expandBraces(text)
+  const joint = LIST_JOINT[shell]
+  return names && joint ? [...new Set(names.flatMap((name) => [name, ...name.split(joint)]))].filter(Boolean) : names
 }
 
 /** 프로젝트 경로에 빈칸이 있으면 조각내기 전에 뗀다. 이름이 비슷한 옆 폴더(shop 2)는 떼지 않는다 */

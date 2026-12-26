@@ -37,7 +37,8 @@ Grizz가 언제 묻는지 직접 확인해 보고 싶은 분을 위한 글입니
 ```powershell
 npm ci
 npx vitest run tests/main/autoAccept.test.ts tests/main/scriptGuard.test.ts   # rules · 규칙 (몇 초)
-npx vitest run tests/main/outsideProject.test.ts tests/main/secretView.test.ts # outside the project, secrets · 프로젝트 밖과 비밀
+npx vitest run tests/main/outsideWindows.test.ts tests/main/secretView.test.ts # outside the project, secrets · 프로젝트 밖과 비밀
+npx vitest run tests/main/settingsWindows.test.ts                             # settings, links, fetched files · 설정, 링크, 방금 받은 파일
 npx vitest run tests/main/autoAcceptHook.test.ts                              # real PowerShell hook · 실제 hook
 npm test                                                                      # everything · 전체
 ```

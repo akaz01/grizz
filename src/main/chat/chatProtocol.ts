@@ -26,8 +26,11 @@ export interface ClaudeArgsOptions {
   askBeforeShell?: boolean
 }
 
-/** 그 실행에만 덧붙이는 설정 (사용자의 Claude 설정 파일은 건드리지 않는다) */
-export const ASK_SHELL_SETTINGS = JSON.stringify({ permissions: { ask: CLAUDE_COMMAND_TOOLS } })
+/**
+ * 그 실행에만 덧붙이는 설정 (사용자의 Claude 설정 파일은 건드리지 않는다)
+ * sandbox: 사용자가 샌드박스의 자동 허용을 켜 두었으면 ask 규칙이 있어도 셸 명령을 묻지 않고 실행한다. (2.1.358에서 확인)
+ */
+export const ASK_SHELL_SETTINGS = JSON.stringify({ permissions: { ask: CLAUDE_COMMAND_TOOLS }, sandbox: { autoAllowBashIfSandboxed: false } })
 /** 지휘자를 띄우는 권한 모드 (이 PC의 Claude Code 모드 이름: 일꾼 WORKER_SAFE_FLAGS 와 같다) */
 export const ORCHESTRATOR_PERMISSION_MODE = 'manual'
 /** 지휘 채팅의 "이번 대화 동안 허락"으로 바꿀 수 있는 모드 (셸 확인을 끄는 모드로는 못 바꾸게) */

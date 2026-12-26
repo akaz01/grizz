@@ -138,12 +138,16 @@ function otherFolder(project: string): string {
 const EVERYWHERE = String.raw`(?:npm|pnpm|yarn|bun)(?:\.cmd)?[ ](?:.*[ ])?(?:-+(?:no-)*(?:[a-z]*g[a-z]*|l(?:o|oc[a-z]*)?|scr[^ ]*|node-o[^ ]*|userc[^ ]*|c|call|prefix)(?:$|[ =])|(?:global|link|login|logout|adduser|config|set|dlx|create|exec|x)(?:$|[ ]))`
 /** 다른 프로그램을 부르거나 다른 곳의 설정을 쓰는 git 인자 */
 const GIT_RUNS = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:--(?:e|ex|exe|exec|upl|rece|no-ind|open|op|ope|config|unsafe|templ|git-dir|work-tree|global|system)[^ ]*|-x[^ ]*|-c|config|foreach)(?:$|[ =])|git(?:\.exe)?[ ](?:.*[ ])?rebase[ ](?:.*[ ])?-[a-z]*x`
+/** 어떤 이름이 나올지 모르는 압축을 풀거나, 환경 변수(토큰)를 보여 주는 gh */
+const GH_RISKY = String.raw`gh(?:\.exe)?[ ](?:.*[ ])?(?:run[ ](?:.*[ ])?download(?:$|[ ])|(?:-q|--jq).*env)`
 /** 저장소가 위에서 시작할 때: 파일을 바꾸거나 보여 주는 git */
-const GIT_REACHES_UP = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:${Object.keys(GIT_CHANGES).filter((name) => name !== 'log').join('|')}|grep|worktree|config|remote|log[ ](?:.*[ ])?(?:-p|-u|--patch|--cc|-U[0-9]*))(?:$|[ ])`
+const GIT_REACHES_UP = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:${Object.keys(GIT_CHANGES).filter((name) => name !== 'log').join('|')}|grep|worktree|config|remote|log[ ](?:.*[ ])?(?:-p|-u|--patch(?:-with-stat)?|--cc|--binary|--unified[^ ]*|-U[0-9]*)|status[ ](?:.*[ ])?(?:-[a-z]*v[a-z]*|--verbose))(?:$|[ ])`
 /** 따옴표 안에서 드라이브의 맨 위나, 이름이 비슷한 옆 폴더로 시작하는 경로 */
 const ROOTED = String.raw`["\x27=]/[A-Za-z0-9_.]|["\x27][A-Za-z]:[^/\x5C ]`
-/** Claude의 허락 설정: 고치면 밖의 일이 앱에 오지 않게 될 수 있다 */
-const PERMISSIONS = String.raw`\.claude|claude~[0-9]`
+/** 묻는 규칙이나 저절로 도는 명령을 정하는 설정(guardedSettings.ts). 글자만 보므로 읽는 줄도 묻는다 */
+const PERMISSIONS = String.raw`\.(?:claude|codex|gemini|npmrc|mcp\.json)|(?:^|[^A-Za-z0-9])[._]agents?(?:$|[^A-Za-z0-9])|\.git[/\x5C]+(?:config|hooks|modules|worktrees|info|commondir|gitdir|rebase|sequencer)|(?:claude|codex|gemini|agents?|npmrc|mcp|git)~[0-9]`
+/** 메일로 된 패치와 패치 파일은 무엇을 고치는지 글자로 알 수 없다 */
+const APPLIES_PATCH = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:am|apply)(?:$|[ ])`
 const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack|cross-env|\.bin)(?:$|[/\x5C])|cd[ ].*node_modules`
 const MAKES_LINK = String.raw`(?:junction|symbolic-?link|hardlink|mklink)|cp[ ].*-[a-z]*s|(?:^|[ ;&|])ln[ ]`
 /** 링크를 따라 속까지 들어가는 것 */
@@ -156,7 +160,7 @@ const anywhere = (bodies: readonly string[]): string => `(?is).*(?:${bodies.join
 
 /** 모두 자동 수락에서도 묻는 줄 */
 export const outsideLine = ({ path, links, isRepositoryAbove }: AgyProject): string =>
-  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, PERMISSIONS, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
+  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, PERMISSIONS, APPLIES_PATCH, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, GH_RISKY, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
 
 /** 폴더 전체를 찾거나 고친 내용을 보여 주어 비밀 파일의 속이 나올 수 있는 것 */
 const SHOWS_FILES = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:diff|show|grep)(?:$|[ ])|git(?:\.exe)?[ ](?:.*[ ])?log[ ](?:.*[ ])?(?:-p|-u|--patch|-U[0-9]+|--word-diff)|grep[ ](?:.*[ ])?-[a-z]*r|(?:^|[ ;&|])rg(?:\.exe)?[ ]|(?:^|[ ;&|])(?:cat|type|gc|Get-Content|head|tail|sed|sls|Select-String|[ef]?grep)[ ].*[*?]`

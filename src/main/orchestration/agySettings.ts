@@ -62,6 +62,12 @@ export const KNOWN_LINE = `(?i)${toGoPattern(KNOWN_COMMAND_BODY_ANY_SHELL)}`
 /** 명령·파일 쓰기 규칙이 닿지 않는 것: 사용자가 전에 허락해 둔 MCP 도구와 브라우저 */
 const OTHER_TOOLS = ['mcp(*)', 'execute_url(*)'] as const
 
+/** 고치면 묻는 규칙이나 저절로 도는 명령이 바뀌는 곳 (guardedSettings.ts). 프로젝트에 쓰는 것을 허락해도 여기는 묻는다 */
+const GUARDED_PLACES: readonly string[] = ['.git', '.claude', '.codex', '.gemini', '.mcp.json', '.npmrc', ...AGY_CONFIG_FOLDERS]
+
+/** 이 폴더들을 읽을 때 묻는 규칙. agy는 임시 폴더를 묻지 않고 읽는다 (1.6.4에서 확인, 2026-12-26) */
+const readRules = (folders: readonly string[]): string[] => folders.map((folder) => `read_file(${folder})`)
+
 /**
  * 그 역할의 `--settings` 내용.
  * agy는 Windows 임시 폴더 안이면 묻지 않고 쓰므로 다시 묻게 한다. (일꾼은 모든 쓰기를, 지휘자는 임시 폴더를)
@@ -69,7 +75,7 @@ const OTHER_TOOLS = ['mcp(*)', 'execute_url(*)'] as const
 export function agySettings(role: AgyRole, tempDirs: readonly string[], mode: AutoAcceptMode = 'ask', project?: AgyProject): string {
   const isOrchestrator = role === 'orchestrator'
   if (isOrchestrator && mode !== 'ask') return autoAcceptSettings(mode, tempDirs, project)
-  const askWrites = isOrchestrator ? ['.git', ...AGY_CONFIG_FOLDERS, ...tempDirs] : ['*']
+  const askWrites = isOrchestrator ? [...GUARDED_PLACES, ...tempDirs] : ['*']
   const settings = {
     agentMode: '',
     toolPermission: 'request-review',
@@ -77,7 +83,7 @@ export function agySettings(role: AgyRole, tempDirs: readonly string[], mode: Au
     permissions: {
       // 지휘자는 지시문·전달 글을 쓰는 폴더 하나만 묻지 않고 쓴다.
       allow: [`command(regex:${toGoPattern(CONTROL_LINE_BODY)})`, ...(isOrchestrator ? ['write_file(.multiterm/runs)'] : [])],
-      ask: [`command(regex:${OTHER_COMMAND})`, ...askWrites.map((path) => `write_file(${path})`), ...OTHER_TOOLS],
+      ask: [`command(regex:${OTHER_COMMAND})`, ...askWrites.map((path) => `write_file(${path})`), ...(isOrchestrator ? readRules(tempDirs) : []), ...OTHER_TOOLS],
       deny: []
     }
   }
@@ -97,6 +103,7 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
   // 링크를 다 찾지 못했으면 어느 이름이 밖으로 가는지 알 수 없다
   const canSee = project !== undefined && project.links !== null
   const command = (pattern: string): string => `command(regex:${toGoPattern(pattern)})`
+  // 프로젝트 밖을 읽는 것은 agy가 스스로 묻는다. 묻지 않는 곳(임시 폴더, 링크 너머)만 더한다
   const linkedPlaces = (project?.links ?? []).map((link) => win32.join(project?.path ?? '', link))
   const controlLine = `command(regex:${toGoPattern(CONTROL_LINE_BODY)})`
   const settings = {
@@ -108,11 +115,12 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
         ? [controlLine, ...(canSee ? [`command(regex:${KNOWN_LINE})`, command(insideLine(project.path)), `write_file(${project.path})`] : []), 'write_file(.multiterm/runs)']
         : [controlLine, `command(regex:${KNOWN_LINE})`, 'write_file(.multiterm/runs)'],
       ask: isAll
-        ? [...(project ? [command(outsideLine(project))] : []), ...[...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`), ...OTHER_TOOLS]
+        ? [...(project ? [command(outsideLine(project))] : []), ...[...GUARDED_PLACES, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`), ...readRules([...linkedPlaces, ...tempDirs]), ...OTHER_TOOLS]
         : [
             `command(regex:${RISKY_LINE})`,
             ...(project ? extraAutoLines(project).map(command) : []),
-            ...['.git', ...AGY_CONFIG_FOLDERS, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`),
+            ...[...GUARDED_PLACES, ...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`),
+            ...readRules([...linkedPlaces, ...tempDirs]),
             ...OTHER_TOOLS
           ],
       deny: []

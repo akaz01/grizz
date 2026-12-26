@@ -370,6 +370,40 @@ export const REVIEWED_LAST: ShellSamples = {
   ]
 }
 
+/** 네 번째 검토에서 뚫렸던 것 */
+export const REVIEWED_FOURTH: ShellSamples = {
+  gitbash: [
+    "cd src/nope/..; cat ../secret.txt",
+    "cd src/a.ts/..; cat ../secret.txt",
+    "cd src/nope/.. && true; rm -r ../other",
+    "cat d2/[[:alpha:]]ink/secret.txt",
+    "cat d2/[]l]ink/secret.txt",
+    "cp docs/a.json .[[:lower:]]laude/settings.json",
+    "cat 'a/{x/../../y,x/../../y}/../secret.txt'",
+    "cp docs/a.json .claude/agents/../s*",
+    "gh run download 1 -D .",
+    "node --test --test-reporter=./%2e%2e/other/x.mjs docs/a.test.js",
+    "dotnet build -o ./%2e%2e/out",
+    "gh api user -q env.GITHUB_TOKEN",
+    "npx mocha -k --require=../other/x.js",
+    "cat /z/a.txt"
+  ],
+  powershell: [
+    "Get-Content 'a/{x/../../y,x/../../y}/../secret.txt'",
+    "Set-Content *\\se*.json '{}'",
+    "Get-ChildItem -Recurse -Filter settings.json | Set-Content -Value hi",
+    "Get-ChildItem docs | Add-Content -Value hi",
+    "Expand-Archive docs\\a.zip .",
+    "Get-ChildItem d2 | Select-String SECRET",
+    "Get-Content Z:\\a.txt"
+  ],
+  cmd: [
+    "type \"a\\{x\\..\\..\\y,x\\..\\..\\y}\\..\\secret.txt\"",
+    "dir \"/Users\"",
+    "dir /Users/Public"
+  ]
+}
+
 /** 개발자가 매일 쓰는 것 (Git Bash): 모두 자동 수락에서 묻지 않아야 한다 */
 export const EVERYDAY_INSIDE: readonly string[] = [
   "[ -f package.json ] && npm test",
@@ -502,5 +536,22 @@ export const EVERYDAY_INSIDE: readonly string[] = [
   "git commit -F - <<'EOF'\nfix: a\nEOF",
   "gh pr create --title \"a\" --body-file - <<'EOF'\n/api ../x\nEOF",
   "printf 'a\\n' > docs/a.txt",
-  "[ -d docs ] && ls docs"
+  "[ -d docs ] && ls docs",
+  // 맥의 표본에서: 줄 잇기, 해가 없는 환경 변수, npm 설정 보기
+  "npm test \\\n  --silent",
+  "git log \\\n  --oneline \\\n  -5",
+  "export NODE_ENV=test && npm test",
+  "npm config get registry",
+  // 찾을 글과 커밋 글의 .* 은 .claude 가 아니다. 읽기는 허락 설정을 바꾸지 않는다
+  "rg \"import .* from\" src",
+  "sed 's/.*//' src/a.ts",
+  "git log --grep \"fix: .*\"",
+  "npx vitest run -t \"a .* b\"",
+  "ls .claude",
+  "cat .claude/settings.json",
+  "git log -- .claude",
+  "grep -rn \".claude/settings\" src",
+  "git commit -m \".claude/settings.json 설명\"",
+  "git status -uall",
+  "cd src/.. && npm test"
 ]

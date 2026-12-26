@@ -27,6 +27,8 @@ export interface GitRunOptions {
   signal?: AbortSignal
   /** 파일 이름에 별표와 :!제외 를 쓴다. 없으면 이름을 글자 그대로 읽는다 */
   usesPathspecs?: boolean
+  /** 1로 끝나면 찾은 것이 없다는 뜻이다 (git grep): 실패가 아니라 빈 글 */
+  isOneEmpty?: boolean
 }
 
 export interface RawResult {
@@ -133,5 +135,5 @@ export async function runSafeGit(cwd: string, args: string[], options: GitRunOpt
 
   const command = args[0] === 'status' ? ['status', '--ignore-submodules=dirty', ...args.slice(1)] : args
   const result = await runGitRaw(cwd, ['--no-optional-locks', ...(options.usesPathspecs ? [] : ['--literal-pathspecs']), ...BASE_GIT_ARGS, ...neutral, ...command], options)
-  return result.code === 0 ? result.stdout.toString('utf8') : null
+  return result.code === 0 || (options.isOneEmpty && result.code === 1) ? result.stdout.toString('utf8') : null
 }

@@ -1,6 +1,6 @@
 // PowerShell의 명령(cmdlet)과 cmd의 내장 명령이 받을 수 있는 인자. (programRules.ts가 모은다)
 import type { ShellWord } from '../../shared/shellWords'
-import { list, nothing, textsOf, type ProgramRule } from './optionSpec'
+import { addressName, list, nothing, textsOf, type ProgramRule } from './optionSpec'
 
 // ---------- PowerShell ----------
 
@@ -29,7 +29,6 @@ const CMDLET_NAMES: Readonly<Record<string, string>> = {
   'import-csv': 'ipcsv',
   'export-csv': 'epcsv',
   'compress-archive': '',
-  'expand-archive': '',
   'invoke-webrequest': 'iwr',
   'invoke-restmethod': 'irm',
   'write-output': 'echo write',
@@ -120,6 +119,18 @@ const cmdlet =
     return { words, ...(goesDeep ? { deep: folders.length > 0 ? folders : ['.'] } : {}) }
   }
 
+/** 베끼거나 옮기는 것: 받는 곳은 -Destination이거나 원래 있던 것 다음의 이름이다 */
+const copier =
+  (rule: ProgramRule): ProgramRule =>
+  (args, place) => {
+    const use = rule(args, place)
+    const read = use && readCmdlet(args)
+    if (!read) return null
+    const given = read.given.get('path') ?? read.given.get('literalpath')
+    const [first, second] = given === undefined || given === null ? read.names : [given, read.names[0]]
+    return { ...use, copies: { sources: (first ?? '').split(',').filter(Boolean), target: read.given.get('destination') ?? second ?? '.' } }
+  }
+
 /** 링크를 만들지 않는 New-Item. 종류는 줄여 쓸 수 있으므로(j = junction) 온전한 이름만 받는다 */
 const newItem: ProgramRule = (args) => {
   const read = readCmdlet(args)
@@ -147,14 +158,16 @@ const webRequest: ProgramRule = (args) => {
   if (!read) return null
   const uris = [read.given.get('uri'), ...read.names].filter((uri) => typeof uri === 'string')
   if (!uris.every((uri) => /^(?:https?:\/\/)?[A-Za-z0-9][\w.-]*(?::[0-9]+)?(?:[/?]\S*)?$/i.test(uri))) return null
-  return { words: read.checked.filter((value) => value !== read.given.get('uri')) }
+  // 저장할 곳이 폴더면 주소의 끝 이름으로 저장한다 (PowerShell 7)
+  const folder = read.given.get('outfile')
+  return { words: [...read.checked.filter((value) => value !== read.given.get('uri')), ...(folder ? uris.map((uri) => `${folder}/${addressName(uri)}`) : [])] }
 }
 
 const CMDLET_RULES: Readonly<Record<string, ProgramRule>> = {
   'get-childitem': cmdlet({ isDeep: true }),
-  'copy-item': cmdlet({ isDeep: true }),
+  'copy-item': copier(cmdlet({ isDeep: true })),
   // 링크가 든 폴더를 옮기면 새 자리의 링크를 지금은 볼 수 없다
-  'move-item': cmdlet({ isAlwaysDeep: true }),
+  'move-item': copier(cmdlet({ isAlwaysDeep: true })),
   'rename-item': cmdlet({ isAlwaysDeep: true }),
   'compress-archive': cmdlet({ isAlwaysDeep: true }),
   'set-content': cmdlet({ textAt: 1 }),
@@ -171,13 +184,17 @@ export const cmdletRule = (name: string): ProgramRule => CMDLET_RULES[name] ?? P
 
 /** 앞 명령의 결과를 경로로 받는 것들: 앞이 프로젝트 안의 파일 목록일 때만 받는다 */
 const TAKES_PATHS = list(`get-content get-childitem get-item remove-item copy-item move-item rename-item clear-content new-item mkdir test-path resolve-path split-path join-path
-  get-filehash import-csv compress-archive expand-archive invoke-webrequest invoke-restmethod`)
+  get-filehash import-csv compress-archive invoke-webrequest invoke-restmethod`)
 /** 결과에 아무 속성이나 담을 수 있는 것: 뒤의 명령이 Path 속성을 경로로 쓴다 */
 const MAKES_OBJECTS = list('get-command convertfrom-json import-csv invoke-restmethod invoke-webrequest')
 const LISTS_FILES = list('get-childitem get-item')
 
 /** 받은 것을 경로로 쓰는 명령인지 */
-export const takesPaths = (name: string): boolean => TAKES_PATHS.includes(cmdletOf(name) ?? '')
+export function takesPaths(name: string, before: readonly (readonly ShellWord[])[]): boolean {
+  const taker = cmdletOf(name) ?? ''
+  // Select-String은 글을 받으면 글에서, 파일 목록을 받으면 그 파일들의 속에서 찾는다
+  return TAKES_PATHS.includes(taker) || (taker === 'select-string' && LISTS_FILES.includes(cmdletOf(before[0]?.[0]?.text ?? '') ?? ''))
+}
 
 /** 파이프로 이어진 앞 명령들의 결과를 받아도 되는지 */
 export function canTakePiped(name: string, before: readonly (readonly ShellWord[])[]): boolean {
@@ -185,6 +202,8 @@ export function canTakePiped(name: string, before: readonly (readonly ShellWord[
   if (!taker) return true
   const makers = before.map((words) => cmdletOf(words[0]?.text ?? '') ?? '')
   if (makers.some((maker) => MAKES_OBJECTS.includes(maker))) return !TAKES_PATHS.includes(taker) && !list('set-content add-content out-file export-csv tee-object select-string').includes(taker)
+  // 파일 목록을 받으면 그 파일들에 쓴다
+  if (list('set-content add-content').includes(taker) && makers.some((maker) => LISTS_FILES.includes(maker))) return false
   if (!TAKES_PATHS.includes(taker)) return true
   return before.every((words, index) => {
     if (index === 0) return LISTS_FILES.includes(makers[0]) && !words.some(({ text }) => /^-n/i.test(text))
@@ -202,17 +221,37 @@ const builtin =
   (isDeep: (switches: string) => boolean = () => false): ProgramRule =>
   (args) => {
     const texts = textsOf(args)
-    const words = texts.filter((text) => !CMD_SWITCH.test(text))
-    const switches = texts.filter((text) => CMD_SWITCH.test(text)).join('').toLowerCase()
+    // /Users 처럼 긴 것은 옵션이 아니라 드라이브 맨 위의 폴더일 수 있다
+    const isSwitch = (text: string): boolean => CMD_SWITCH.test(text) && !/\/[A-Za-z]{3}/.test(text)
+    const words = texts.filter((text) => !isSwitch(text))
+    const switches = texts.filter(isSwitch).join('').toLowerCase()
     return { words, ...(isDeep(switches) ? { deep: words.length > 0 ? words : ['.'] } : {}) }
   }
 const hasSubfolders = (switches: string): boolean => switches.includes('/s')
 
-/** 여러 파일을 + 로 이어 붙인다 */
+/** 맨 뒤가 받는 곳이고, 하나만 적으면 지금 폴더다 */
+const cmdCopier =
+  (rule: ProgramRule): ProgramRule =>
+  (args, place) => {
+    const use = rule(args, place)
+    if (!use) return null
+    const names = use.words.flatMap((word) => word.split(/[,;=]/)).filter(Boolean)
+    return { ...use, copies: names.length > 1 ? { sources: names.slice(0, -1), target: names[names.length - 1] } : { sources: names, target: '.' } }
+  }
+/** 여러 파일을 + 로 이어 붙인다 (a+b, a + b). 받는 곳을 적지 않으면 지금 폴더의 첫 파일 이름에 쓴다 */
 const copy: ProgramRule = (args, place) => {
   const use = builtin()(args, place)
-  return use && { words: use.words.flatMap((word) => word.split('+')) }
+  if (!use) return null
+  const groups = use.words
+    .join('\0')
+    .replace(/\0*\+[\0+]*/g, '+')
+    .split('\0')
+    .map((group) => group.split(/[+,;=]/).filter(Boolean))
+  const sources = (groups.length > 1 ? groups.slice(0, -1) : groups).flat()
+  return { words: use.words.flatMap((word) => word.split('+')), copies: { sources, target: groups.length > 1 ? groups[groups.length - 1].join('+') || '.' : '.' } }
 }
+/** Windows의 find는 파일 속을 찾는다. PATH에서 Git의 find가 먼저면 -delete 로 지운다 */
+const findText: ProgramRule = (args, place) => (args.some(({ text }) => text.startsWith('-')) ? null : builtin()(args, place))
 /** /g:파일 /f:파일 /d:폴더 는 경로를 받는다. /c:"찾을 글"은 글이다 */
 const findstr: ProgramRule = (args) => {
   const texts = textsOf(args)
@@ -230,14 +269,16 @@ export const whereIs: ProgramRule = (args) => (args.every(({ text }) => /^[\w.-]
 const clock: ProgramRule = (args) => (args.length === 1 && /^\/t$/i.test(args[0].text) ? { words: [] } : null)
 
 export const CMD_RULES: Readonly<Record<string, ProgramRule>> = {
-  ...Object.fromEntries(list('rd rmdir md mkdir type more find').map((name) => [name, builtin()])),
+  ...Object.fromEntries(list('rd rmdir md mkdir type more').map((name) => [name, builtin()])),
   ...Object.fromEntries(list('del erase dir').map((name) => [name, builtin(hasSubfolders)])),
   where: whereIs,
   // 링크가 든 폴더의 이름을 바꾸면 새 이름으로는 링크를 볼 수 없다
-  ...Object.fromEntries(list('move ren rename').map((name) => [name, builtin(() => true)])),
+  ...Object.fromEntries(list('ren rename').map((name) => [name, builtin(() => true)])),
+  move: cmdCopier(builtin(() => true)),
   tree: builtin(() => true),
   sort: (args, place) => (args.some(({ text }) => /^\/[ot]/i.test(text)) ? null : builtin()(args, place)),
   copy,
+  find: findText,
   findstr,
   date: clock,
   time: clock,

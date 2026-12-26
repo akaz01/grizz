@@ -78,6 +78,8 @@ describe('ChatHub', async () => {
     expect(spawned[0].args).toEqual(expect.arrayContaining(['--model', 'opus', '--append-system-prompt', 'guide for r-0000abcd']))
     // 지휘자의 셸 명령은 늘 앱에 묻게 한다.
     expect(spawned[0].args).toEqual(expect.arrayContaining(['--settings', ASK_SHELL_SETTINGS, '--permission-mode', 'manual']))
+    // 사용자가 샌드박스의 자동 허용을 켜 두었어도 앱에 묻게 한다.
+    expect(JSON.parse(ASK_SHELL_SETTINGS)).toMatchObject({ sandbox: { autoAllowBashIfSandboxed: false } })
     // 이미 켜져 있으면 또 켜지 않는다.
     await hub.start('t-orch', 'opus')
     expect(spawned).toHaveLength(1)
@@ -257,7 +259,7 @@ describe('ChatHub', async () => {
     })
 
     it('사용자가 허락한 명령이 다른 글자로 옮겼을 수 있어도 모르는 것으로 본다', async () => {
-      for (const [index, command] of ['c\\d ..', '$(echo cd) ..', 'eval "c"d ..', '(cd .. && ls)', '. ./move.sh', 'command cd ..', 'builtin cd ..', 'X=1 cd ..', '! cd ..', 'if true; then cd ..; fi'].entries()) {
+      for (const [index, command] of ['c\\d ..', '$(echo cd) ..', 'eval "c"d ..', '(cd .. && ls)', '. ./move.sh', 'command cd ..', 'builtin cd ..', 'X=1 cd ..', '! cd ..', 'if true; then cd ..; fi', 'Microsoft.PowerShell.Management\\\\Set-Location ..'].entries()) {
         const { ask, decide } = await open()
         expect(await ask(`a${index}`, command), command).toBe(true)
         decide(`a${index}`, 'allow')

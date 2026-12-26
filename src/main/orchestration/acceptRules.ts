@@ -8,8 +8,10 @@ import type { ShellKind } from '../../shared/ipc'
 import { PLAIN_GLOB } from '../../shared/plainCommand'
 import { CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ApprovalRequest } from './approvalQueue'
+import { isSettingsPlace } from './guardedSettings'
 import { readCommandPlace } from './insideCommand'
-import { expandBraces, isInsideProject, isPathInside, isWordInside, realLocation, type Places } from './projectPlace'
+import { withinLimits } from './lookLimit'
+import { expandBraces, isInsideProject, isPathInside, isWordInside, realLocation, withoutTail, type Places } from './projectPlace'
 import { t } from '../../shared/i18n'
 import { AGENT_LABEL } from '../../shared/settings'
 
@@ -47,8 +49,8 @@ const COMMAND_FIELD = /^(?:\w*(?:command|cmd)s?(?:_?lines?)?|scripts?|code|shell
 const ARGUMENT_FIELD = /^(?:args|argv|arguments|params|parameters)$/i
 /** 이름에 이런 말이 든 MCP 도구는 무엇이든 실행할 수 있다 */
 const RUNS_COMMANDS = /shell|bash|terminal|powershell|exec|command|process|spawn|(?:^|_)(?:run|cmd|eval)(?:_|$)/i
-/** Claude의 허락 설정: 고치면 밖의 일이 앱에 오지 않게 될 수 있다 */
-const PERMISSION_FILE = /[\\/]\.claude[. ]*[\\/]+settings[^\\/]*$/i
+/** 경로로 볼 글의 최대 길이. 더 길거나 여러 줄이면 이야기다 */
+const MAX_PATH_TEXT = 260
 /** 글이 명령이나 코드인 도구 가운데 셸 도구가 아닌 것 */
 const WATCH_TOOL = 'Monitor'
 const CODE_TOOL = 'REPL'
@@ -71,13 +73,15 @@ export function isPlainProjectFile(projectPath: string, file: unknown, isReading
   if (!isLiteralPath(file)) return false
   // 네트워크 폴더(\\서버)는 있는지 보기만 해도 그 서버에 접속한다
   if (/^[\\/]{2}/.test(file) && !/^[\\/]{2}/.test(projectPath)) return false
+  // 다른 드라이브는 밖이고, 네트워크에 연결된 것일 수 있어 보지 않는다
+  if (win32.parse(win32.resolve(projectPath, file)).root.toLowerCase() !== win32.parse(win32.resolve(projectPath)).root.toLowerCase()) return false
   const [realProject, realFile] = [realLocation(projectPath), realLocation(win32.resolve(projectPath, file))]
   if (realProject === null || realFile === null) return false
   const relative = win32.relative(realProject, realFile)
   if (!relative) return isReading
   if (win32.isAbsolute(relative)) return false
   // Windows는 이름 끝의 점과 빈칸을 무시하고, 콜론 뒤는 같은 파일의 다른 흐름이다.
-  const parts = relative.split(/[\\/]/).map((part) => part.replace(/:.*$/, '').replace(/[. ]+$/, ''))
+  const parts = relative.split(/[\\/]/).map((part) => withoutTail(part.replace(/:.*$/, '')))
   if (relative.split(/[\\/]/)[0] === '..' || parts.some((part) => GUARDED_NAME.test(part))) return false
   if (!isReading && parts.some((part) => GUARDED_EDIT_NAME.test(part))) return false
   return parts[0].toLowerCase() !== APP_FOLDER || parts[1]?.toLowerCase() === APP_RUNS
@@ -137,7 +141,10 @@ const isInsideCommand = (command: string, shell: ShellKind, places: Places, proj
  * 대화창 Orchestrator의 도구 요청을 묻지 않고 수락할지 (모르는 도구는 묻는다).
  * folder: 셸이 있는 폴더. 대화창처럼 확실하지 않으면 있을 수 있는 폴더들, 모르면 null
  */
-export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder: ShellFolder = projectPath): boolean {
+export const acceptsTool = (mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder: ShellFolder = projectPath): boolean =>
+  withinLimits(() => judgeTool(mode, toolName, input, projectPath, folder), false)
+
+function judgeTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder: ShellFolder): boolean {
   if (mode === 'ask' || USER_TOOLS.includes(toolName)) return false
   // 적지 않은 칸을 null로 보내는 일이 있다
   const fields = isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null)) : {}
@@ -187,15 +194,23 @@ function staysInside(toolName: string, fields: Record<string, unknown>, projectP
     // 서버가 어떤 셸을 쓰는지 모르므로 $이름 이 있으면 묻는다
     const commands = commandsIn(fields)
     if (commands.length === 0 && RUNS_COMMANDS.test(toolName)) return false
-    return commands.every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where))
+    return commands.every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where) && !namesSettings(text, projectPath, where.places))
   }
   const given = withFolder(toolName, tool, fields)
   const file = given[tool.path]
   if (!hasOnlyFields(tool, given) || !isLiteralPath(file)) return false
   const paths = fullPaths(file, places)
   if (!paths?.every((path) => isInsideProject(projectPath, path) && isPathInside(path, { project: projectPath, places: [projectPath], shell: 'powershell' }))) return false
-  if (Object.hasOwn(EDIT_TOOLS, toolName) && paths.some((path) => [path, realLocation(path) ?? path].some((full) => PERMISSION_FILE.test(full)))) return false
+  // 묻는 규칙이나 저절로 도는 명령을 정하는 설정은 프로젝트 안에 있어도 묻고 고친다
+  if (Object.hasOwn(EDIT_TOOLS, toolName) && paths.some((path) => isSettingsPlace(projectPath, projectPath, path, 'powershell'))) return false
   return toolName !== 'Glob' || isInsideGlob(fields.pattern, paths, projectPath)
+}
+
+/** 모르는 도구가 받은 글이 그런 설정의 경로인지: 읽는 도구인지 고치는 도구인지 이름으로는 알 수 없다 */
+function namesSettings(text: string, projectPath: string, places: readonly string[]): boolean {
+  const plain = text.trim()
+  if (plain === '' || plain.includes('\n') || win32.normalize(plain).length > MAX_PATH_TEXT) return false
+  return [plain, plain.replace(/^[^=\\/]*=/, '')].some((path) => path !== '' && places.some((folder) => isSettingsPlace(projectPath, folder, path, 'gitbash')))
 }
 
 /** 이름을 찾는 무늬가 그 폴더들 안에 머무는지 */

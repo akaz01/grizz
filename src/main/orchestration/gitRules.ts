@@ -1,9 +1,10 @@
 // git과 gh가 받을 수 있는 하위 명령과 옵션. (programRules.ts가 모은다)
 // 다른 프로그램을 부르는 것(-c, --exec, --upload-pack, bisect run), 다른 저장소나 설정을 쓰는 것(--git-dir, config --global)은 적지 않았으므로 묻는다.
-import { readFileSync, statSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import type { ShellWord } from '../../shared/shellWords'
 import { isOption, joinSpecs, list, lookablePath, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse, type ReadOptions } from './optionSpec'
+import { isPlainPatch } from './guardedSettings'
 import { gitGrep } from './unixRules'
 
 const DIFF: OptionSpec = {
@@ -36,7 +37,7 @@ const PICK: OptionSpec = { letters: 'nxseq', flags: list('--no-commit --continue
 
 /** 상태와 이름만 보는 것: 저장소가 프로젝트보다 위에서 시작해도 묻지 않는다 */
 export const GIT_READS: Readonly<Record<string, OptionSpec>> = {
-  status: { letters: 'sbvuznol', flags: list('--short --branch --porcelain --ignored --long --show-stash --verbose --no-renames --untracked-files'), optional: list('--porcelain --untracked-files --ignored') },
+  status: { letters: 'sbvuznola', flags: list('--short --branch --porcelain --ignored --long --show-stash --verbose --no-renames --untracked-files'), optional: list('--porcelain --untracked-files --ignored') },
   'rev-parse': { letters: 'q', flags: list('--abbrev-ref --short --verify --show-toplevel --git-dir --absolute-git-dir --show-prefix --show-cdup --is-inside-work-tree --is-bare-repository --symbolic-full-name --quiet --git-common-dir'), optional: list('--short --abbrev-ref') },
   describe: { flags: list('--tags --all --always --long --dirty --contains --exact-match --first-parent'), optional: list('--dirty --abbrev'), texts: list('--match --exclude') },
   'ls-files': { letters: 'comdsuzitvk', flags: list('--others --modified --deleted --cached --stage --exclude-standard --ignored --unmerged --error-unmatch --full-name --directory --killed --deduplicate'), texts: list('-x --exclude'), paths: list('-X --exclude-from') },
@@ -148,15 +149,30 @@ const remote: ProgramRule = (args) => {
   if (!read || (read.names[0] !== undefined && !list('add set-url get-url remove rm rename show prune update set-head set-branches').includes(read.names[0]))) return null
   return { words: read.names, repository: read.names.length > 0 ? 'changes' : 'reads' }
 }
-/** 읽을 수 있고, Claude의 허락 설정을 고치지 않는 패치인지 (표준 입력의 패치는 볼 수 없다) */
-function isPlainPatch(file: string | null): boolean {
-  try {
-    return file !== null && !/\.claude/i.test(readFileSync(file, 'utf8'))
-  } catch {
-    return false
-  }
-}
+/** 새로 받은 저장소가 놓이는 이름: 적지 않으면 주소의 끝 이름 (.git이나 .bundle은 뗀다) */
+export const repositoryName = (address: string): string =>
+  (
+    address
+      .replace(/[\\/]+$/, '')
+      .replace(/[\\/]\.git$/, '')
+      .split(/[\\/:]/)
+      .pop() ?? ''
+  ).replace(/\.(?:git|bundle)$/, '')
+const withRepositoryNames = (names: readonly string[]): string[] => [...names, ...names.map(repositoryName).filter(Boolean)]
 
+/** 적은 패치들을 모두 읽을 수 있고, 묻는 규칙을 정하는 설정을 고치지 않는지 (표준 입력의 패치는 볼 수 없다) */
+const arePlainPatches = (names: readonly string[], { places, shell }: ProgramPlace): boolean =>
+  names.length > 0 &&
+  names.every((name) =>
+    places.every((folder) => {
+      const path = lookablePath(folder, name, shell)
+      return path !== null && isPlainPatch(path)
+    })
+  )
+
+/** log와 status가 이름뿐 아니라 파일의 속까지 보여 주게 하는 옵션 */
+const SHOWS_CONTENTS = list('-p -u -U --patch --cc -c --binary --patch-with-stat --unified')
+const showsContents = (sub: string, given: ReadonlySet<string>): boolean => (sub === 'status' ? given.has('-v') || given.has('--verbose') : SHOWS_CONTENTS.some((name) => given.has(name)))
 function isLinkedWorktree(folder: string | null): boolean {
   try {
     return folder !== null && statSync(win32.join(folder, '.git')).isFile()
@@ -199,11 +215,13 @@ function gitUse(sub: string, args: readonly ShellWord[], place: ProgramPlace): P
   if (!read) return null
   if (sub in GIT_INNER && read.names[0] !== undefined && !GIT_INNER[sub].includes(read.names[0])) return null
   const isResuming = ['--abort', '--continue', '--skip', '--quit'].some((name) => read.given.has(name))
-  if ((sub === 'apply' || (sub === 'am' && !isResuming)) && !(read.names.length > 0 && read.names.every((name) => place.places.every((folder) => isPlainPatch(lookablePath(folder, name, place.shell)))))) return null
+  // 메일로 된 패치는 글자를 바꿔(base64 등) 고칠 파일의 이름을 숨길 수 있다
+  if ((sub === 'am' && !isResuming) || (sub === 'apply' && !arePlainPatches(read.names, place))) return null
   // 맨 위 폴더를 뜻하는 git의 표기
-  const words = [...read.checked, ...read.names].filter((word) => word !== ':/' && word !== '-')
-  const showsNames = sub === 'log' && !['-p', '-u', '-U', '--patch', '--cc', '-c'].some((name) => read.given.has(name))
-  return { words, repository: isReading || showsNames ? 'reads' : 'changes', ...deepOf(sub, read, place) }
+  const isMakingFolder = sub === 'clone' || (sub === 'submodule' && read.names[0] === 'add')
+  const words = [...read.checked, ...(isMakingFolder ? withRepositoryNames(read.names) : read.names)].filter((word) => word !== ':/' && word !== '-')
+  const showsNames = (isReading || sub === 'log') && !showsContents(sub, read.given)
+  return { words, repository: showsNames ? 'reads' : 'changes', ...deepOf(sub, read, place) }
 }
 
 export const git: ProgramRule = (args, place) => {
@@ -216,7 +234,9 @@ export const git: ProgramRule = (args, place) => {
     else if (/^--(?:version|help)$/.test(words[at])) return { words: [] }
     else if (!/^(?:--no-pager|--paginate|-p|-P|--no-optional-locks|--literal-pathspecs)$/.test(words[at])) return null
   }
-  const use = words[at] === undefined ? null : gitUse(words[at], args.slice(at + 1), place)
+  // 규칙이 파일을 들여다볼 때도 -C 폴더에서 본다
+  const inner = folder === undefined ? place : { ...place, places: place.places.map((from) => win32.resolve(from, folder ?? '.')) }
+  const use = words[at] === undefined ? null : gitUse(words[at], args.slice(at + 1), inner)
   return use && { ...use, ...(folder === undefined ? {} : { folder }) }
 }
 
@@ -236,7 +256,9 @@ export const gh: ProgramRule = (args) => {
   if (!read) return null
   if (read.names.length === 0) return args.some(({ text }) => text === '--version') ? { words: [] } : null
   if (!list('pr issue run repo release workflow api label search').includes(read.names[0]) || args.some(({ text }) => text === '--')) return null
+  // 압축을 풀면 어떤 이름이 나올지 모른다. jq의 env는 환경 변수(토큰)를 보여 준다
+  if ((read.names[0] === 'run' && read.names[1] === 'download') || ['-q', '--jq'].flatMap((name) => read.values.get(name) ?? []).some((text) => /\benv\b|\$ENV/i.test(text))) return null
   // gh api /repos/… 는 GitHub의 주소다
   const names = read.names[0] === 'api' ? read.names.slice(1).filter((name) => !/^\/?[\w{][\w{}./?=&%:@+-]*$/.test(name) || /(?:^|\/)\.\.(?:\/|$)/.test(name)) : read.names
-  return { words: [...read.checked, ...names] }
+  return { words: [...read.checked, ...(read.names[1] === 'clone' ? withRepositoryNames(names) : names)] }
 }

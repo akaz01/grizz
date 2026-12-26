@@ -2,6 +2,8 @@
 import { randomBytes } from 'node:crypto'
 import {
   existsSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -178,6 +180,77 @@ describe('우편함', () => {
     await vi.waitFor(() => expect(existsSync(leftover)).toBe(false), { timeout: 5000 })
   })
 
+  describe('미리 놓인 링크', () => {
+    const ID = 'a'.repeat(32)
+
+    function prepared(): { elsewhere: string; mailbox: string; open: () => void } {
+      const root = mkdtempSync(join(tmpdir(), 'mterm-planted-'))
+      const project = join(root, 'shop')
+      const mailbox = mailboxPathOf(project)
+      const elsewhere = join(root, 'elsewhere')
+      mkdirSync(mailbox, { recursive: true })
+      mkdirSync(elsewhere)
+      const mailboxes = new ControlMailboxes(async () => ({ ok: true, data: null }), new MailboxVerifier(new ControlTokens()))
+      cleanups.push(() => {
+        mailboxes.close()
+        rmSync(root, { recursive: true, force: true })
+      })
+      return { elsewhere, mailbox, open: () => void mailboxes.watchProject(project) }
+    }
+
+    // Windows에서 권한 없이 만들 수 있는 파일 링크는 하드 링크다. 심볼릭 링크와 똑같이, 그 이름에 쓰면 밖의 파일이 바뀐다.
+    it('답을 쓸 때 요청 번호로 미리 놓은 링크를 따라가 밖의 파일을 덮지 않는다', async () => {
+      const { elsewhere, mailbox, open } = prepared()
+      const victim = join(elsewhere, 'profile.txt')
+      writeFileSync(victim, '소중한 설정')
+      linkSync(victim, join(mailbox, `${ID}.res.tmp`))
+      linkSync(victim, join(mailbox, `${ID}.res`))
+      writeFileSync(join(mailbox, `${ID}.req`), 'x')
+      open()
+      await expect.poll(() => lstatSync(join(mailbox, `${ID}.res`)).nlink, { timeout: 5000 }).toBe(1)
+      expect(readFileSync(victim, 'utf8')).toBe('소중한 설정')
+      expect(readFileSync(join(mailbox, `${ID}.res`), 'utf8')).toContain('body')
+    })
+
+    it('보통 파일이 아닌 요청은 읽지 않고 링크만 치운다', async () => {
+      const { elsewhere, mailbox, open } = prepared()
+      writeFileSync(join(elsewhere, 'keep.txt'), '비밀')
+      symlinkSync(elsewhere, join(mailbox, `${ID}.req`), 'junction')
+      open()
+      await expect.poll(() => readdirSync(mailbox), { timeout: 5000 }).toEqual([])
+      expect(readFileSync(join(elsewhere, 'keep.txt'), 'utf8')).toBe('비밀')
+    })
+
+    it('쓸데없는 파일이 이름이 앞서게 많이 놓여 있어도 요청을 처리한다', async () => {
+      const { mailbox, open } = prepared()
+      for (let index = 0; index < 60; index++) writeFileSync(join(mailbox, `0${index}.txt`), '')
+      writeFileSync(join(mailbox, `${ID}.req`), 'x')
+      open()
+      await expect.poll(() => existsSync(join(mailbox, `${ID}.res`)), { timeout: 5000 }).toBe(true)
+    })
+
+    it('요청을 쓰기 전에, 폴더가 밖을 가리키는 링크면 그곳에 아무것도 만들지 않는다', async () => {
+      const { elsewhere, mailbox } = prepared()
+      const project = join(elsewhere, '..', 'linked')
+      mkdirSync(project)
+      symlinkSync(elsewhere, join(project, '.multiterm'), 'junction')
+      await expect(sendViaMailbox(mailboxPathOf(project), '{}', 200)).rejects.toThrow(/link/)
+      expect(readdirSync(elsewhere)).toEqual([])
+      rmSync(join(mailbox), { recursive: true })
+      symlinkSync(elsewhere, mailbox, 'junction')
+      await expect(sendViaMailbox(mailbox, '{}', 200)).rejects.toThrow(/link/)
+      expect(readdirSync(elsewhere)).toEqual([])
+    })
+
+    it('너무 큰 요청은 다 읽지 않고 거절한다', async () => {
+      const { mailbox, open } = prepared()
+      writeFileSync(join(mailbox, `${ID}.req`), 'x'.repeat(5_000_000))
+      open()
+      await expect.poll(() => existsSync(join(mailbox, `${ID}.res`)), { timeout: 5000 }).toBe(true)
+      expect(readFileSync(join(mailbox, `${ID}.res`), 'utf8')).toContain('too large')
+    })
+  })
+
   it('우편함이 아닌 경로에는 요청을 쓰지 않는다', async () => {
     expect(isMailboxPath(join('C:\\shop', '.multiterm', 'mailbox'))).toBe(true)
     expect(isMailboxPath('C:\\Windows\\Temp')).toBe(false)
@@ -191,8 +264,11 @@ describe('우편함', () => {
     mkdirSync(join(project, '.multiterm'))
     symlinkSync(elsewhere, join(project, '.multiterm', 'mailbox'), 'junction')
 
-    await expect(sendViaMailbox(join(project, '.multiterm', 'mailbox'), signedLine(token, 'ping'), 2500)).rejects.toThrow(
-      /did not answer/
-    )
+    await expect(sendViaMailbox(join(project, '.multiterm', 'mailbox'), signedLine(token, 'ping'), 2500)).rejects.toThrow(/link/)
+    // 보내는 쪽이 확인하지 않는 옛 mterm이 써도 앱은 처리하지 않는다
+    const request = join(elsewhere, `${'b'.repeat(32)}.req`)
+    writeFileSync(request, signedLine(token, 'ping'))
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(existsSync(request)).toBe(true)
   })
 })

@@ -82,12 +82,20 @@ function isRedirected({ places, project, shell }: ProgramPlace, extra: readonly 
   })
 }
 
+/** run 없이 적으면 스크립트가 아니라 도구 자신의 일이 되는 이름: 컴퓨터의 설정을 바꾸거나 새것을 받아 실행한다 */
+const OWN_COMMANDS: Readonly<Record<Exclude<PackageTool, 'npm'>, readonly string[]>> = {
+  pnpm: list('setup link ln unlink global config c set env store login logout self-update cache create init dlx import patch patch-commit server deploy approve-builds'),
+  yarn: list('link unlink global config set cache create init login logout dlx import plugin policies'),
+  bun: list('link unlink create init upgrade pm patch x')
+}
+
 const TEST_TEXT = /^(?:-t|-g|-k|--testNamePattern|--test-name-pattern|--grep|--grep-invert)$/
 /** 시험 도구에 넘기는 이름(-t "GET /api")은 글이다 */
 function testWords(words: readonly string[]): string[] {
   const kept: string[] = []
   for (let at = 0; at < words.length; at++) {
-    if (TEST_TEXT.test(words[at])) at++
+    // 다음이 옵션이면 글을 받지 않은 것이다
+    if (TEST_TEXT.test(words[at])) at += words[at + 1]?.startsWith('-') ? 0 : 1
     else if (!/^(?:--testNamePattern|--grep)=/.test(words[at])) kept.push(words[at])
   }
   return kept
@@ -114,6 +122,8 @@ function packageUse(tool: PackageTool, args: readonly ShellWord[], place: Progra
   if (sub === 'exec' || (sub === 'x' && tool !== 'npm')) return first.given.size > 0 ? null : launch(first.tail[0]?.text === '--' ? first.tail.slice(1) : first.tail, place)
   const isRun = sub === 'run' || sub === 'run-script'
   if (tool !== 'npm') return runOther(tool, sub, isRun, first.tail, first.checked, place)
+  // 설정 보기는 이름 하나만. 토큰은 npm도 보여 주지 않지만 이름에서 거른다
+  if (sub === 'config') return first.tail.length === 2 && first.tail[0].text === 'get' && /^(?!.*(?:auth|token|pass))[a-z][a-z-]*$/i.test(first.tail[1].text) ? { words: [] } : null
   if (sub === 'init') return first.tail.length === 1 && /^(?:-y|--yes)$/.test(first.tail[0].text) ? { words: [] } : null
   if (!isRun && !PACKAGE_COMMANDS.includes(sub)) return null
   // -- 뒤는 스크립트의 인자다
@@ -135,6 +145,7 @@ function runOther(tool: PackageTool, sub: string, isRun: boolean, tail: readonly
     const read = readOptions(tail, packageSpec(tool))
     return read && { words: [...checked, ...read.checked, ...read.names] }
   }
+  if (!isRun && tool !== 'npm' && OWN_COMMANDS[tool].includes(sub)) return null
   const named = isRun ? readOptions(tail, packageSpec(tool), 1) : null
   if (isRun && !named) return null
   const script = named ? named.names[0] : sub

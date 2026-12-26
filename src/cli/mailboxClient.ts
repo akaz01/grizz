@@ -1,6 +1,6 @@
 // mterm 쪽 우편함: 통로(pipe)가 막혔을 때 프로젝트 폴더 안 `.multiterm/mailbox` 에 요청 파일을 두고 답을 기다린다.
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { MAILBOX_DIR, MAILBOX_PARENT, type ControlResponse } from '../shared/control'
 
@@ -38,9 +38,23 @@ export function isMailboxPath(dir: string): boolean {
   return basename(dir) === MAILBOX_DIR && basename(dirname(dir)) === MAILBOX_PARENT
 }
 
+/** 우편함이나 그 위 폴더가 다른 곳을 가리키는 링크면 거절한다. 아직 없으면 괜찮다 */
+async function refuseLinks(dir: string): Promise<void> {
+  for (const folder of [dirname(dir), dir]) {
+    const info = await lstat(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (info?.isSymbolicLink()) throw new Error(`the mailbox folder is a link to another place: ${folder}`)
+  }
+}
+
 /** 우편함 폴더를 만들고, 그 안의 파일이 git에 섞이지 않게 `.multiterm/.gitignore` 를 둔다. */
 async function prepare(dir: string): Promise<void> {
+  // 받은 저장소에 든 링크일 수 있다: 만들기 전에 보고, 만드는 사이에 바뀌지 않았는지 뒤에도 본다
+  await refuseLinks(dir)
   await mkdir(dir, { recursive: true })
+  await refuseLinks(dir)
   await writeFile(join(dirname(dir), '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
 }
 
@@ -69,7 +83,7 @@ export async function sendViaMailbox(
   const response = join(dir, `${id}.res`)
   const claimed = `${response}.taken`
   // 다 쓴 뒤에 이름을 바꿔야 멀티텀이 반쯤 쓴 파일을 읽지 않는다.
-  await writeFile(`${request}.tmp`, `${line}\n`, 'utf8')
+  await writeFile(`${request}.tmp`, `${line}\n`, { encoding: 'utf8', flag: 'wx' })
   await renameSoon(`${request}.tmp`, request)
 
   const deadline = Date.now() + timeoutMs

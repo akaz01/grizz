@@ -70,6 +70,8 @@ class Reader {
     while (this.at < this.text.length) {
       const char = this.text[this.at]
       if (char === ' ' || char === '\t') this.at++
+      // Git Bash: 줄 끝의 역슬래시는 다음 줄로 잇는다
+      else if (this.shell === 'gitbash' && this.text.startsWith('\\\n', this.at)) this.at += 2
       else if (char === '\n') this.endLine()
       else if (char === '#' && this.shell !== 'cmd') this.skipComment()
       else if (!this.readOperator(char)) this.readArgument()
@@ -182,7 +184,8 @@ class Reader {
     const isDiscard = this.shell === 'powershell' && this.take(/\$null(?=[\s;|]|$)/iy) !== null
     if (isDiscard) return
     if (this.at >= this.text.length || /[\s;&|<>()]/.test(this.text[this.at])) fail()
-    const { text } = this.readWord()
+    const { text, isQuoted } = this.readWord()
+    if (text === '' && !isQuoted) fail()
     const discard = this.shell === 'cmd' ? /^nul$/i : /^\/dev\/null$/
     if (this.shell === 'powershell' || !discard.test(text)) this.files.push(text)
   }
@@ -219,10 +222,10 @@ class Reader {
         text += this.readBashDouble()
         isQuoted = true
       } else if (char === '\\') {
-        const next = this.text[this.at + 1]
-        if (next === undefined || next === '\n') fail()
-        text += next
+        const next = this.text[this.at + 1] ?? fail()
         this.at += 2
+        if (next === '\n') continue
+        text += next
         isQuoted = true
       } else if (char === '$') {
         if (this.text[this.at + 1] !== '?') fail()
@@ -376,6 +379,8 @@ class Reader {
 
 /** 명령 한 줄의 명령들. 확실히 읽을 수 없으면 null */
 export function readShellCommands(line: string, shell: ShellKind): ShellCommand[] | null {
+  // 줄 끝의 역슬래시 뒤에 \r 이 있으면 잇지 않고 명령이 끝난다
+  if (shell === 'gitbash' && line.includes('\\\r')) return null
   const text = line.replaceAll('\r\n', '\n')
   if (ODD_CHARS.test(text)) return null
   if (shell === 'powershell' && POWERSHELL_LOOKALIKES.test(text)) return null

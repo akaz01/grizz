@@ -1,6 +1,7 @@
 // Git Bash의 파일 도구와 curl이 받을 수 있는 인자. (programRules.ts가 모은다)
 import type { ShellWord } from '../../shared/shellWords'
-import { everyWord, isOption, list, nothing, readOptions, textsOf, withSpec, type OptionSpec, type ProgramRule } from './optionSpec'
+import { expandBraces } from './projectPlace'
+import { addressName, everyWord, isOption, list, nothing, PLAIN_VARIABLE, readOptions, textsOf, withSpec, type OptionSpec, type ProgramRule } from './optionSpec'
 
 // ---------- 찾기 ----------
 
@@ -39,6 +40,8 @@ export interface SearchReading {
   targets: readonly string[]
   given: ReadonlySet<string>
   globs: readonly string[]
+  /** 찾을 글들. 뒤집어 찾거나(-v) 파일에서 읽으면(-f) null */
+  patterns: readonly string[] | null
 }
 
 /** 찾을 글은 경로가 아니므로 뺀다. 모르는 옵션이 있으면 null */
@@ -50,7 +53,9 @@ export function readSearch(tool: SearchTool, args: readonly ShellWord[]): Search
   const hasPattern = ['-e', '--regexp', '-f', '--file', '--files'].some((name) => given.has(name))
   const targets = hasPattern ? read.names : read.names.slice(1)
   const globs = ['-g', '--glob', '--iglob', '--include'].flatMap((name) => values.get(name) ?? [])
-  return { paths: [...read.checked, ...targets], targets, given, globs }
+  const isUnknown = ['-v', '--invert-match', '-f', '--file'].some((name) => given.has(name))
+  const patterns = [...(values.get('-e') ?? []), ...(values.get('--regexp') ?? []), ...(hasPattern ? [] : read.names.slice(0, 1))]
+  return { paths: [...read.checked, ...targets], targets, given, globs, patterns: isUnknown ? null : patterns }
 }
 
 const search =
@@ -121,7 +126,12 @@ const curl: ProgramRule = (args) => {
   if (['-w', '--write-out'].flatMap((name) => read.values.get(name) ?? []).some((value) => /%\s*output/i.test(value))) return null
   // 저장할 이름의 #1 은 주소의 {..} 로 바뀐다
   if (read.checked.some((value) => value.includes('#')) || ['-T', '--upload-file'].flatMap((name) => read.values.get(name) ?? []).some((value) => /[{[]/.test(value))) return null
-  return { words: [...read.checked, ...files, ...named] }
+  // -O 는 주소의 끝 이름으로 저장한다. [a-c] 는 여러 이름이 된다
+  const isNamedByAddress = read.given.has('-O') || read.given.has('--remote-name')
+  if (isNamedByAddress && read.names.some((name) => name.includes('['))) return null
+  const folder = read.values.get('--output-dir')?.[0] ?? '.'
+  const saved = isNamedByAddress ? read.names.flatMap((name) => expandBraces(name) ?? [name]).map((name) => `${folder}/${addressName(name)}`) : []
+  return { words: [...read.checked, ...files, ...named, ...saved] }
 }
 
 // ---------- 파일 다루기 ----------
@@ -136,6 +146,17 @@ const commandWord: ProgramRule = (args) => (args.length === 2 && /^-[vV]$/.test(
 /** -v 는 변수를 바꾸거나(printf), 배열 번호 속의 $(...)를 실행한다(test) */
 const printf: ProgramRule = (args) => (args[0]?.text.startsWith('-') && args[0].text !== '--' ? null : { words: [] })
 const check: ProgramRule = (args, place) => (args.some(({ text }) => /^-[vR]$|[$`]/.test(text)) ? null : everyWord(args, place))
+/** 받는 곳은 맨 뒤의 이름이거나 -t 의 값이다: -t 를 적으면 이름이 모두 원래 있던 것이다 */
+const copier =
+  (spec: OptionSpec, deepWith: readonly string[] | 'always'): ProgramRule =>
+  (args, place) => {
+    const use = withSpec(spec, deepWith)(args, place)
+    const read = use && readOptions(args, spec)
+    if (!read) return null
+    const given = [...(read.values.get('-t') ?? []), ...(read.values.get('--target-directory') ?? [])]
+    const names = read.names.flatMap((name) => expandBraces(name) ?? [name])
+    return { ...use, copies: given.length > 0 ? { sources: names, target: given[0] } : { sources: names.slice(0, -1), target: names[names.length - 1] ?? '.' } }
+  }
 /** 첫 낱말은 권한이다 */
 const chmod: ProgramRule = (args) => {
   const read = readOptions(args.filter(({ text }) => !/^-[rwx]+$/.test(text)), { letters: 'Rvfc', flags: ['--recursive'] })
@@ -155,8 +176,8 @@ export const UNIX_RULES: Readonly<Record<string, ProgramRule>> = {
   touch: withSpec({ letters: 'acm', texts: list('-d -t --date'), paths: list('-r --reference') }),
   rm: withSpec({ letters: 'rRfivdI', flags: list('--recursive --force --verbose --dir') }),
   // 링크가 든 폴더를 옮기면 새 자리의 링크를 지금은 볼 수 없다
-  mv: withSpec({ letters: 'fivnuT', flags: list('--force --no-clobber --verbose'), paths: list('-t --target-directory') }, 'always'),
-  cp: withSpec({ letters: 'rRafinpuvTPdx', flags: list('--recursive --archive --force --no-clobber --verbose --parents --update'), paths: list('-t --target-directory') }, list('-r -R -a --recursive --archive')),
+  mv: copier({ letters: 'fivnuT', flags: list('--force --no-clobber --verbose'), paths: list('-t --target-directory') }, 'always'),
+  cp: copier({ letters: 'rRafinpuvTPdx', flags: list('--recursive --archive --force --no-clobber --verbose --update'), paths: list('-t --target-directory') }, list('-r -R -a --recursive --archive')),
   cmp: withSpec({ letters: 'slb', takesInput: true }),
   diff: withSpec({ letters: 'urNqbBwiEyasp', flags: list('--recursive --unified --brief --side-by-side --ignore-all-space --new-file'), optional: ['--color'], texts: list('-U -C'), takesInput: true }, list('-r --recursive')),
   uniq: withSpec({ letters: 'cdui', texts: list('-f -s -w'), takesInput: true }),
@@ -183,6 +204,7 @@ export const UNIX_RULES: Readonly<Record<string, ProgramRule>> = {
   chmod,
   date,
   command: commandWord,
+  export: (args) => (args.length > 0 && args.every(({ text }) => PLAIN_VARIABLE.test(text)) ? { words: args.map(({ text }) => text.slice(text.indexOf('=') + 1)) } : null),
   grep,
   egrep: grep,
   fgrep: grep,

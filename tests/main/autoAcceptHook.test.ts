@@ -9,7 +9,7 @@ import { agySettings, agySettingsName, KNOWN_LINE } from '../../src/main/orchest
 import { HOOK_SETTINGS_NAME, hookArgs, hookScript, hookSettings, OrchestratorHook, runHookOnce, windowsPowerShellPath } from '../../src/main/orchestration/orchestratorHook'
 import { ScriptApproval } from '../../src/main/orchestration/scriptApproval'
 import type { WorkspaceState } from '../../src/shared/workspace'
-import { REVIEWED_AGAIN, REVIEWED_LAST, REVIEWED_OUTSIDE } from './outsideReviewed'
+import { REVIEWED_AGAIN, REVIEWED_FOURTH, REVIEWED_LAST, REVIEWED_OUTSIDE } from './outsideReviewed'
 import { OUTSIDE } from './outsideSamples'
 
 const POWERSHELL = windowsPowerShellPath(process.env.SystemRoot)
@@ -193,8 +193,17 @@ describe('agy의 모두 자동 수락 명령', () => {
 
   it('밖의 일과 모르는 것은 묻는다', () => {
     const fill = (text: string): string => text.replaceAll('{P}', project).replaceAll('{p}', 'C:/work/shop').replaceAll('{m}', '/c/work/shop')
-    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell], ...REVIEWED_LAST[shell], 'cp docs/a.json .claude/settings.local.json'].filter((line) => accepts(line, ['linked', 'd2\\link'])), shell).toEqual([])
+    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell], ...REVIEWED_LAST[shell], ...REVIEWED_FOURTH[shell], 'cp docs/a.json .claude/settings.local.json'].filter((line) => accepts(line, ['linked', 'd2\\link'])), shell).toEqual([])
     for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect(OUTSIDE[shell].map(fill).filter((line) => accepts(line, ['linked'])), shell).toEqual([])
+  })
+
+  it('묻는 규칙이나 저절로 도는 명령을 정하는 설정이 든 줄과, 무엇을 고치는지 모르는 패치는 묻는다', () => {
+    const asked = ['cp docs/a .npmrc', 'mv docs/a .git/hooks/pre-commit', 'rm -r .codex', 'cp docs/a .mcp.json', 'mkdir _agents', 'cp docs/a CLAUDE~1/settings.json', 'touch .gemini/settings.json', 'npm test && cp docs/a .agents/x.md', 'cp docs/a .git/commondir', 'cp docs/a .git/rebase-merge/git-rebase-todo']
+    expect(asked.filter((line) => accepts(line))).toEqual([])
+    // 전에 넓게 허락해 둔 것도 다시 묻게, 허락하지 않는 데 그치지 않고 묻기에도 맞아야 한다
+    expect([...asked, 'git apply docs/a.patch', 'git am docs/a.patch'].filter((line) => !rules('all').ask.some((rule) => matches(rule, line)))).toEqual([])
+    expect(['rm src/user_agent.ts', 'cat .gitignore', 'git add .github', 'rm src/agents/a.ts'].filter((line) => !accepts(line))).toEqual([])
+    for (const place of ['.git', '.claude', '.codex', '.gemini', '.mcp.json', '.npmrc', '.agents']) expect(rules('all').ask, place).toContain(`write_file(${place})`)
   })
 
   it('옵션의 값도 프로젝트 안이어야 한다', () => {
@@ -207,8 +216,8 @@ describe('agy의 모두 자동 수락 명령', () => {
     for (const mode of ['auto', 'all'] as const) {
       const { allow, ask } = JSON.parse(agySettings('orchestrator', [], mode, { path: project, links: [], hasSecrets: false, isRepositoryAbove: true })).permissions as { allow: string[]; ask: string[] }
       const isAsked = (line: string): boolean => !allow.some((rule) => matches(rule, line)) || ask.some((rule) => matches(rule, line))
-      expect(['git add -A', 'git commit -am "x"', 'git diff', 'git -C src diff', 'git pull', 'git merge dev'].filter((line) => !isAsked(line)), mode).toEqual([])
-      expect(['git status', 'git log --oneline', 'npm test'].filter(isAsked), mode).toEqual([])
+      expect(['git add -A', 'git commit -am "x"', 'git diff', 'git -C src diff', 'git pull', 'git merge dev', 'git log --binary', 'git log --patch-with-stat', 'git log --unified=5', 'git status -v', 'git status -sv', 'git status --verbose'].filter((line) => !isAsked(line)), mode).toEqual([])
+      expect(['git status', 'git status -sb', 'git log --oneline', 'npm test'].filter(isAsked), mode).toEqual([])
     }
   })
 
@@ -248,6 +257,14 @@ describe('agy 권한 설정', () => {
       allow: expect.arrayContaining(['write_file(C:\\work\\shop)']),
       ask: expect.arrayContaining(['write_file(C:\\Temp)', 'write_file(C:\\work\\shop\\linked)'])
     })
+  })
+
+  it('agy는 Windows 임시 폴더와 링크 너머를 묻지 않고 읽으므로, 지휘자가 그곳을 읽을 때 묻게 한다', () => {
+    for (const mode of ['ask', 'auto', 'all'] as const) expect(read(mode).ask, mode).toContain('read_file(C:\\Temp)')
+    for (const mode of ['auto', 'all'] as const) {
+      const { ask } = JSON.parse(agySettings('orchestrator', [], mode, { path: 'C:\\work\\shop', links: ['linked'], hasSecrets: false })).permissions
+      expect(ask, mode).toContain('read_file(C:\\work\\shop\\linked)')
+    }
   })
 
   it('일꾼에게는 적용하지 않고, 파일 이름은 고른 값마다 다르다', () => {
