@@ -485,8 +485,11 @@ test('전문가형: 파일 찾기(Ctrl+Shift+P)로 @경로를 넣고, 바뀐 줄
   await page.keyboard.press(appKey('Control+Shift+KeyW'))
   await page.waitForTimeout(300)
   await expect(page.getByRole('tab')).toHaveCount(tabCount)
-  await expect(viewer).toBeVisible()
-  await page.keyboard.press('Escape')
+  // 맥의 ⌘W는 맨 앞에 보이는 이 창을 닫는다 (macClose.e2e.ts)
+  if (process.platform !== 'darwin') {
+    await expect(viewer).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
   await expect(viewer).toHaveCount(0)
 
   await setExpertMode(false)
