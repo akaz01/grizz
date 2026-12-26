@@ -107,12 +107,12 @@ const RUNS_COMMANDS = /(?:^|_)(?:run|exec|execute|shell|bash|terminal)(?:_|$)/i
 
 /** 경로가 드는 칸의 이름: 빈칸이 있어도 글이 아니라 경로로 본다 */
 const isPathField = (key: string): boolean => /path|file|dir|folder|dest|target|source|^(?:to|from|src|dst|uri|cwd|root|out|output)$/i.test(key)
-/** 폴더째 옮기거나 지우는 도구 (mcp__fs__move_directory) */
-const REMOVES = /move|rename|delete|remove|rmdir|trash|unlink/i
+/** 폴더째 옮기거나 베끼거나 지우는 도구 (mcp__fs__move_directory) */
+const REMOVES = /move|rename|copy|delete|remove|rmdir|trash|unlink|clear|empty|clean/i
 /** 이보다 긴 글은 경로가 아니다 */
 const MAX_PATH_TEXT = 1_024
-/** 모르는 도구의 입력에서 보는 글의 수와, 디스크에서 따라가 보는 경로 조각의 수. 넘으면 묻는다 */
-const [MAX_INPUT_TEXTS, MAX_INPUT_PARTS] = [30_000, 8_000]
+/** 모르는 도구의 입력에서 보는 글의 수와, 디스크에서 따라가 보는 경로 조각의 수. 넘으면 묻는다 (Windows는 디스크가 더 느리다) */
+const [MAX_INPUT_TEXTS, MAX_INPUT_PARTS] = [30_000, IS_MAC ? 8_000 : 2_500]
 
 /** 모르는 도구(MCP 등)의 입력에 프로젝트 밖의 경로나, 밖을 건드리는 명령이 있는지 */
 class ToolInput {
@@ -156,6 +156,8 @@ class ToolInput {
   private pathLeaves(path: string): boolean {
     const known = this.seen.get(path)
     if (known !== undefined) return known
+    // 별표로 지우면 그 앞의 폴더에서 무엇이 맞을지 모른다
+    if (/[*?]/.test(path) && REMOVES.test(this.toolName) && this.pathLeaves(path.replace(/[^\\/]*[*?][\s\S]*$/, '') || '.')) return true
     const parts = path.split(/[\\/]+/)
     // 맨 위에 없는 이름으로 시작하면 링크를 거칠 수 없으니 글자만 본다
     const isNew = path.length <= MAX_PATH_TEXT && parts[0] !== '' && !parts.includes('..') && this.names.lacks(this.projectPath, parts[0])

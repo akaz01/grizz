@@ -16,6 +16,28 @@ export const OUTSIDE_NAMES: ReadonlySet<string> = new Set(
 export const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'cmd', 'powershell', 'pwsh'])
 /** 뒤에 적힌 다른 명령을 실행하는 명령 */
 export const WRAPPERS: ReadonlySet<string> = new Set(['env', 'command', 'builtin', 'exec', 'nohup', 'nice', 'time', 'timeout', 'gtimeout', 'xargs', 'noglob', 'nocorrect', '-', 'caffeinate', 'stdbuf', 'arch', 'script'])
+/** 다른 프로그램을 찾아 실행해 주는 도구와, 그 앞에 오는 하위 명령 */
+const RUNNERS: Readonly<Record<string, RegExp | null>> = {
+  uv: /^run$/, poetry: /^run$/, pipenv: /^run$/, pdm: /^run$/, hatch: /^run$/, rye: /^run$/, conda: /^run$/, bundle: /^exec$/, direnv: /^exec$/, npm: /^(?:exec|x)$/, bun: /^x$/, pnpm: null, yarn: null, uvx: null, npx: null, bunx: null, xcrun: null
+}
+/** 폴더째 지우는 도구 */
+export const REMOVERS: ReadonlySet<string> = new Set(['rimraf', 'trash', 'del-cli'])
+
+/** 그 도구가 실행하는 명령일 수 있는 자리들. (옵션 뒤의 낱말은 그 옵션의 값일 수도 있어 다음 것도 본다) */
+export function runnerPlaces(name: string, args: readonly string[]): number[] {
+  if (!Object.hasOwn(RUNNERS, name)) return []
+  const shape = RUNNERS[name]
+  // pnpm tsx 와 pnpm exec tsx 는 같다
+  const from = shape ? args.findIndex((arg) => shape.test(arg)) + 1 : /^(?:exec|dlx|run)$/.test(args[0] ?? '') ? 1 : 0
+  if (shape && from === 0) return []
+  const places: number[] = []
+  for (let at = from; at < args.length; at += 1) {
+    if (args[at].startsWith('-') && args[at] !== '-') continue
+    places.push(at)
+    if (at === from || !args[at - 1].startsWith('-') || args[at - 1] === '--') break
+  }
+  return places
+}
 /** 뒤에 명령이 이어지는 낱말 */
 export const LEADS: ReadonlySet<string> = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '}', 'coproc'])
 /** 실제로 실행될지, 몇 번 실행될지 알 수 없게 하는 낱말 */

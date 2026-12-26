@@ -1,6 +1,7 @@
 // 폴더째(또는 git의 무늬로) 지우거나 옮기는 것 속에 묻는 규칙을 정하는 설정이 들었는지 볼 자리들.
 import { hostPath } from '../hostPath'
 import { copyParts, first, gitParts, isOption, skipsOf, splitExcluded, textsOf, type EffectWord } from './commandWords'
+import { REMOVERS } from './outsideNames'
 import { matches } from './projectBounds'
 import { gitFolder } from './treeChanges'
 
@@ -34,6 +35,13 @@ function cleanedPlaces(rest: readonly string[]): string[] {
   return specs.length > 0 ? specs : ['.']
 }
 
+/** git stash -u 가 치우는 곳들. 경로를 적지 않으면 저장소 전체('') */
+function stashedPlaces(rest: readonly string[]): string[] {
+  if (/^(?:apply|pop|list|show|drop|clear|branch|create|store)$/.test(rest[0] ?? '') || !rest.some((arg) => /^-[kpqSu]*[ua]|^--(?:inc|al)[a-z-]*$/.test(arg))) return []
+  const end = rest.indexOf('--')
+  return end < 0 || end === rest.length - 1 ? [''] : rest.slice(end + 1)
+}
+
 /** rsync --delete 는 받는 폴더에만 있는 것을 모두 지운다 (맨 위 폴더에 하면 .git까지 사라진다: 2026-12-27 확인) */
 function clearedPlaces(words: readonly EffectWord[], folder: string): Removal[] {
   const args = textsOf(words)
@@ -50,6 +58,8 @@ export function removalsOf(name: string, words: readonly EffectWord[], folder: s
   if (name === 'git') {
     const { sub, rest } = gitParts(args)
     if (sub === 'clean') return cleanedPlaces(rest).map((spec) => gitRemoval(spec, gitFolder(args, folder), projectPath))
+    // git에 넣지 않은 설정까지 치운다. 되돌리지 못하면 사라진다
+    if (sub === 'stash') return stashedPlaces(rest).map((spec) => (spec === '' ? { top: projectPath } : gitRemoval(spec, gitFolder(args, folder), projectPath)))
     if (sub !== 'mv' && (sub !== 'rm' || rest.includes('--cached'))) return []
     if (rest.some((arg) => arg.startsWith('--pathspec-from-file'))) return null
     const specs = rest.filter((arg) => !arg.startsWith('-'))
@@ -57,7 +67,7 @@ export function removalsOf(name: string, words: readonly EffectWord[], folder: s
     return (sub === 'mv' ? specs.slice(0, -1) : specs).map((spec) => gitRemoval(spec, from, projectPath))
   }
   if (name === 'rsync') return clearedPlaces(words, folder)
-  if (name !== 'mv' && !(name === 'rm' && args.some((arg) => /^-[A-Za-z]*[rR]|^--recursive$/.test(arg)))) return []
+  if (name !== 'mv' && !REMOVERS.has(name) && !(name === 'rm' && args.some((arg) => /^-[A-Za-z]*[rR]|^--recursive$/.test(arg)))) return []
   const given = name === 'mv' ? copyParts(words).sources : words.filter((word) => !isOption(word))
   const paths = given.map((word) => (word.isGlob ? expand(first(word)) : word.alts))
   if (paths.includes(null)) return null

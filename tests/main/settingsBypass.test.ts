@@ -50,7 +50,7 @@ describe('검토에서 나온 우회', () => {
     const go = 'git checkout feature && '
     expect(
       passing([
-        `${go}sh -c 'cat newlink/x;'`, `${go}cat newl*/x`, 'f() { cat newlink/x; }; git checkout feature; f', `${go}find newlink/ -name x -delete`, `${go}mv docs/a newlink`, `${go}ls newlink/x`, `${go}sh -c 'cd newlink; cat x'`, `${go}python3 newlink/a.py`, `${go}tar -xf docs/a.tar -C newlink`, `${go}grep x newlink`, `${go}curl -o newfile https://e.com/a`,
+        `${go}sh -c 'cat newlink/x;'`, `${go}cat newl*/x`, 'f() { cat newlink/x; }; git checkout feature; f', `${go}find newlink/ -name x -delete`, `${go}mv docs/a newlink`, `${go}ls newlink/x`, `${go}sh -c 'cd newlink; cat x'`, `${go}python3 newlink/a.py`, `${go}tar -xf docs/a.tar -C newlink`, `${go}grep x newlink`, `${go}cat '${fullPath}/newlink/x'`, `${go}curl -o newfile https://e.com/a`,
         'gh -R a/b pr checkout 3 && cat newlink/x', 'gh pr merge 3 -d && cat newlink/x'
       ])
     ).toEqual([])

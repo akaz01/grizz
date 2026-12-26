@@ -11,7 +11,13 @@ export interface Arrival {
   leaves: () => boolean
 }
 
+/** 명령 한 줄에서 훑을 수 있는 이름의 수와, 읽을 수 있는 패치의 크기 */
+const [MAX_LINE_ENTRIES, MAX_PATCH_TEXT] = [20_000, 4 * 1024 * 1024]
+
 export class LineHistory {
+  /** 속 명령까지 함께 쓰는 한도: 명령마다 따로 두면 되풀이해 적을 때 끝없이 늘어난다 */
+  readonly budget = { left: MAX_LINE_ENTRIES }
+  patchText = MAX_PATCH_TEXT
   arrivals: readonly Arrival[] = []
   /** git이 새 폴더나 링크를 만들었을 수 있는지 */
   hasNewTree = false
@@ -24,6 +30,12 @@ export class LineHistory {
 
   get isEmpty(): boolean {
     return this.arrivals.length === 0 && !this.hasNewTree && !this.hasChangedFiles && !this.applied && this.written.size === 0
+  }
+
+  /** 반복의 다음 바퀴를 볼 때: 같은 것을 다시 보느라 한도를 넘지 않게 */
+  startAgain(): void {
+    this.budget.left = MAX_LINE_ENTRIES
+    this.patchText = MAX_PATCH_TEXT
   }
 
   addArrivals(paths: readonly string[], leaves: () => boolean): void {

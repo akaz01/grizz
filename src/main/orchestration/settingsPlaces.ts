@@ -64,23 +64,25 @@ export function readPatch(path: string): string | null {
 }
 
 /** 명령을 돌리게 하는 git 설정 */
-export const RUNNING_CONFIG = /^(?:.*\.hookspath|core\.(?:fsmonitor|sshcommand|askpass|pager|editor|gitproxy|worktree|attributesfile)|(?:include|includeif|filter|credential|pager|browser)\..*|diff\.external|(?:merge|diff)tool\..*\.path|init\.templatedir|sequence\.editor|interactive\.difffilter|.*(?:command|hook)|.*\.(?:cmd|program|helper|textconv|driver|process|smudge|clean|receivepack|uploadpack|defaultkeycommand))$/i
+export const RUNNING_CONFIG = /^(?:.*\.hookspath|core\.(?:fsmonitor|sshcommand|askpass|pager|editor|gitproxy|worktree|attributesfile)|(?:include|includeif|filter|credential|pager|browser)\..*|diff\.external|protocol\.(?:ext\.)?allow|(?:merge|diff)tool\..*\.path|init\.templatedir|sequence\.editor|interactive\.difffilter|.*(?:command|hook)|.*\.(?:cmd|program|helper|textconv|driver|process|smudge|clean|receivepack|uploadpack|defaultkeycommand))$/i
 
 /** 값이 ! 로 시작하면 셸 명령인 설정 */
 const SHELL_VALUE = /^(?:alias|submodule)\./i
 /** 뒤에 값이 오는 git config의 옵션 */
-const CONFIG_VALUE = /^(?:--(?:comment|file|blob|default|type|value|url)|-f)$/
+const CONFIG_VALUES: readonly string[] = ['--comment', '--file', '--blob', '--default', '--type', '--value', '--url']
+/** git은 줄여 쓴 이름(--comm)도 듣는다 */
+const takesValue = (arg: string): boolean => arg === '-f' || (arg.length > 3 && CONFIG_VALUES.some((name) => name.startsWith(arg)))
 
 /** git config 가 저절로 도는 명령을 정하는지 */
 function setsRunningConfig(given: readonly string[]): boolean {
-  const args = given.filter((_arg, index) => !CONFIG_VALUE.test(given[index - 1] ?? ''))
+  const args = given.filter((_arg, index) => !takesValue(given[index - 1] ?? ''))
   // 묶음의 이름을 바꾸면 평범한 이름으로 적은 값이 core.hooksPath 가 된다
-  if (args.some((arg) => /^(?:--)?rename-section$/.test(arg))) return true
+  if (args.some((arg) => /^(?:rename-section|--ren[a-z-]*)$/.test(arg))) return true
   // 이름 뒤에 적은 list 나 --get 은 값이다
   const key = args.findIndex((arg) => !arg.startsWith('-'))
   if (/^(?:get|list|unset)$/.test(args[key] ?? '') || args.slice(0, key < 0 ? args.length : key).some((arg) => /^(?:--(?:get.*|list|unset.*|show-.*)|-l)$/.test(arg))) return false
   // 편집기로 설정을 연다
-  if (args.some((arg) => /^(?:-e|--edit|edit)$/.test(arg))) return true
+  if (args.some((arg) => /^(?:-e|--ed(?:it?)?|edit)$/.test(arg))) return true
   const plain = args.filter((arg) => !arg.startsWith('-') && arg !== 'set')
   return plain.some((arg, index) => index < plain.length - 1 && (RUNNING_CONFIG.test(arg) || (SHELL_VALUE.test(arg) && plain[index + 1].trim().startsWith('!'))))
 }

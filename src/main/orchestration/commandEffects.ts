@@ -1,20 +1,20 @@
 // 프로젝트 안의 경로만 적었어도 물어야 하는 명령: 링크를 따라 밖을 베끼거나, 묻는 규칙을 정하는 설정을 고치거나, 방금 받아 온 파일을 여는 것.
-import { statSync } from 'node:fs'
+import { lstatSync, statSync } from 'node:fs'
 import { hostPath, realPathOf } from '../hostPath'
 import { fetchedPlaces, isUnder, looksOnly, movedParts, namesMade, opensArrived, savesUnknownName } from './arrivals'
-import { COPIERS, copyParts, first, isOption, skipsOf, splitExcluded, textsOf, withoutProgram, type EffectWord } from './commandWords'
+import { COPIERS, copyParts, first, isOption, shellProgram, skipsOf, splitExcluded, textsOf, withoutProgram, type EffectWord } from './commandWords'
 import { FolderNames } from './folderNames'
 import { formOf, isFormUnder, LineHistory } from './lineHistory'
-import { copiesTree, followsLinks, MAX_TREE_ENTRIES, treeLeaves, type TreeRules } from './linkReach'
+import { copiesTree, followsLinks, treeLeaves, type TreeRules } from './linkReach'
 import { listingOf } from './listedFiles'
 import { expandGlob } from './macPlaces'
-import { SHELLS, WRAPPERS } from './outsideNames'
+import { isInterpreter, REMOVERS, SHELLS, WRAPPERS } from './outsideNames'
 import { patchLeaves } from './patchReach'
-import { landsInside, type Budget } from './projectBounds'
+import { landsInside } from './projectBounds'
 import { onlyReads, usesOnlyNames } from './readingCommands'
 import { appliesPatch, gitTouchesSettings, isInGit, isSettingsName, isSettingsPath, patchNames, patchTouchesSettings, readPatch } from './settingsPlaces'
 import { removalsOf } from './settingsRemoval'
-import { changesTree, gitFolder, globPassesMissing, openedNames, passesInside, passesMissing, pathsIn } from './treeChanges'
+import { changesTree, globPassesMissing, openedNames, passesInside, passesMissing, pathsIn, workFolder } from './treeChanges'
 
 export interface Effect {
   name: string
@@ -28,47 +28,42 @@ export interface Effect {
   code: readonly string[]
   /** 표준 입력으로 넣는 글 */
   input: string | null
+  /** 그 글에 값을 모르는 변수가 있는지 */
+  isUnsure?: boolean
 }
 
 /** 파일의 내용을 바꾸지 않거나, 무엇을 바꾸는지 따로 보는 명령: 뒤의 패치 파일은 그대로다 */
-const KEEPS_FILES: ReadonlySet<string> = new Set('cd mkdir rm rmdir echo printf print export sleep : true false done fi esac'.split(' '))
+const KEEPS_FILES: ReadonlySet<string> = new Set('cd mkdir rm rmdir rimraf trash echo printf print export sleep : true false done fi esac'.split(' '))
 /** 프로젝트에 적힌 일을 돌리는 도구. 그 일이 어떤 파일을 고치는지는 볼 수 없다 (한계: docs/security-model.md) */
 const RUNS_PROJECT: ReadonlySet<string> = new Set('npm npx pnpm yarn bun bunx make cargo go'.split(' '))
-/** 한 줄에서 읽는 패치가 모두 이보다 크면 묻는다 */
-const MAX_PATCH_TEXT = 4 * 1024 * 1024
 
 /** 앞에서 받은 글을 거르기만 하는 grep (… | grep -v test |) */
 const isFilter = ({ name, args, paths }: Effect): boolean => /^(?:[ef]?grep|rg)$/.test(name) && !textsOf(args).some((arg) => /^-[A-Za-z]*[rR]|^--(?:recursive|dereference)/.test(arg)) && paths.every(isOption)
 
 /** sh -c 의 속은 따로 보고, 거기서 일어난 일은 같은 기록에 남는다 (outsideCommand.ts) */
-const runsText = (name: string, args: readonly string[]): boolean => SHELLS.has(name) && args.some((arg) => /^-[A-Za-z]*c$/.test(arg))
+const runsText = (name: string, args: readonly string[]): boolean => SHELLS.has(name) && shellProgram(args).isText
 const isFindDelete = (name: string, args: readonly string[]): boolean => name === 'find' && args.includes('-delete')
 
 const HERE: EffectWord = { alts: ['.'], isGlob: false }
+/** 붙여 쓴 짧은 옵션의 값: -o.npmrc, -Ct/l */
+const bareValue = (piece: string): string[] => (/^-[A-Za-z]+\./.test(piece) ? [piece.replace(/^-[A-Za-z]+/, '')] : /^-[A-Za-z][^/]*\//.test(piece) ? [piece.slice(2)] : [])
 /** 글에 든 경로 조각들. (이름=값, a:b, 코드 속의 따옴표) */
-const piecesOf = (text: string): string[] => [...new Set([text, ...text.split(/[\s"'`;|&(){}<>=,:]+/)])].filter((piece) => piece && piece.length < 1_024)
+const piecesOf = (text: string): string[] =>
+  [...new Set([text, ...text.split(/[\s"'`;|&(){}<>=,:]+/)].flatMap((piece) => [piece, ...bareValue(piece)]))].filter((piece) => piece && piece.length < 1_024)
 
 export class CommandEffects {
-  private readonly budget: Budget = { left: MAX_TREE_ENTRIES }
   private readonly known = new Map<string, boolean>()
   private readonly names = new FolderNames()
-  private patchBytes = 0
 
   constructor(
     private readonly projectPath: string,
     readonly history: LineHistory = new LineHistory()
   ) {}
 
-  /** 반복의 다음 바퀴를 볼 때: 같은 것을 다시 보느라 한도를 넘지 않게 */
-  startAgain(): void {
-    this.budget.left = MAX_TREE_ENTRIES
-    this.patchBytes = 0
-  }
-
   /** 한 줄의 명령을 차례로 넣는다. pipe: 이 명령에 글을 넘겨주는 앞의 명령들 */
   mustAsk(effects: readonly Effect[], files: readonly EffectWord[], folders: readonly string[], pipe: readonly Effect[]): boolean {
     if (this.changesSettings(files, folders) || this.opensNew(files, folders) || this.missesAny(files, folders, true)) return true
-    const isAsking = effects.some((effect, index) => !WRAPPERS.has(effect.name) && (this.effectAsks(effect, folders) || this.passedAsks(effect, effects.slice(0, index), pipe, folders)))
+    const isAsking = effects.some((effect, index) => (WRAPPERS.has(effect.name) ? this.changesSettings(wrapperFiles(effect), folders) : this.effectAsks(effect, folders) || this.passedAsks(effect, effects.slice(0, index), pipe, folders)))
     if (!isAsking) this.remember(effects, files, folders)
     return isAsking
   }
@@ -111,6 +106,8 @@ export class CommandEffects {
   /** 그 명령이 고칠 수 있는 자리의 낱말들 */
   private changedWords(name: string, args: readonly EffectWord[], kept: readonly EffectWord[], folders: readonly string[]): readonly EffectWord[] {
     if (name === 'find') return args.filter((_word, index) => index > 0 && /^-(?:fprint.*|fls)$/.test(first(args[index - 1])))
+    // sed의 w파일 은 붙여 쓸 수 있다
+    if (name === 'sed') return [...kept, { isGlob: false, alts: textsOf(args).flatMap((text) => [...text.matchAll(/[wW](\.[^\s;}]+)/g)].map((found) => found[1])) }]
     if (!COPIERS.has(name)) return withoutProgram(name, kept)
     const { sources, target } = copyParts(kept)
     if (!target) return []
@@ -159,7 +156,7 @@ export class CommandEffects {
       (words.length > 0 ? words : [HERE]).some(({ alts, isGlob }) =>
         alts.some((alt) => {
           const tops = isGlob ? expandGlob(alt, folder) : [alt]
-          return tops === null || tops.some((top) => treeLeaves(hostPath.resolve(folder, top), { ...rules, projectPath: this.projectPath, folder }, this.budget))
+          return tops === null || tops.some((top) => treeLeaves(hostPath.resolve(folder, top), { ...rules, projectPath: this.projectPath, folder }, this.history.budget))
         })
       )
     )
@@ -169,7 +166,7 @@ export class CommandEffects {
   private removesSettings(name: string, words: readonly EffectWord[], folders: readonly string[]): boolean {
     return folders.some((folder) => {
       const removals = removalsOf(name, words, folder, this.projectPath, (pattern) => expandGlob(pattern, folder))
-      return removals === null || removals.some(({ top, ...rules }) => treeLeaves(top, { ...rules, projectPath: this.projectPath, folder, findsSettings: true }, this.budget))
+      return removals === null || removals.some(({ top, ...rules }) => treeLeaves(top, { ...rules, projectPath: this.projectPath, folder, findsSettings: true }, this.history.budget))
     })
   }
 
@@ -178,8 +175,8 @@ export class CommandEffects {
     const { arrivals, hasNewTree } = this.history
     if ((arrivals.length === 0 && !hasNewTree) || (looksOnly(name) && name !== 'ls')) return false
     const texts = textsOf(args)
-    const places = name === 'git' ? folders.map((folder) => gitFolder(texts, folder)) : folders
-    const isRemoving = /^(?:rm|rmdir|mkdir)$/.test(name) || isFindDelete(name, texts)
+    const places = folders.map((folder) => workFolder(name, texts, folder))
+    const isRemoving = /^(?:rm|rmdir|mkdir)$/.test(name) || REMOVERS.has(name) || isFindDelete(name, texts)
     const words = kept.filter((word) => !isOption(word))
     const targets = [
       ...(looksOnly(name) ? [] : places.map((place) => ({ form: formOf(place), isSlashed: true }))),
@@ -223,20 +220,20 @@ export class CommandEffects {
   private remember(effects: readonly Effect[], files: readonly EffectWord[], folders: readonly string[]): void {
     const { history } = this
     const resolved = (texts: readonly string[]): string[] => texts.flatMap((text) => folders.map((folder) => hostPath.resolve(folder, text)))
-    for (const { name, args, paths, input } of effects) {
+    for (const { name, args, paths, input, isUnsure } of effects) {
       const texts = textsOf(args)
       const fetched = fetchedPlaces(name, texts)
       if (fetched) history.addArrivals(resolved(fetched), () => true)
       const moved = movedParts(name, name === 'git' ? args : splitExcluded(name, paths).kept)
       // 옮긴 뒤에는 원래 자리에 없지만, 판정할 때는 아직 그 자리에 있다
       if (moved) history.addArrivals(resolved(textsOf([moved.target])), () => this.anyTree(moved.sources, folders, { findsLinks: true, movesLinks: name !== 'ln' }))
-      history.hasNewTree ||= changesTree(name, texts)
+      history.hasNewTree ||= changesTree(name, texts, (path) => folders.every((folder) => isFile(hostPath.resolve(folder, path))))
       if (runsText(name, texts) || appliesPatch(name, texts)) continue
       if (!onlyReads(name, texts)) {
-        if (!KEEPS_FILES.has(name) && !WRAPPERS.has(name) && (fetched || !RUNS_PROJECT.has(name))) history.changeFiles()
+        if (!KEEPS_FILES.has(name) && !WRAPPERS.has(name) && (fetched || !RUNS_PROJECT.has(name) || (isInterpreter(name) && input !== null))) history.changeFiles()
         for (const path of resolved(textsOf(paths).flatMap(piecesOf))) history.write(path, null)
       }
-      const isTyped = name === 'cat' && input !== null && paths.length === 0 && files.length === 1
+      const isTyped = name === 'cat' && input !== null && !isUnsure && paths.length === 0 && files.length === 1
       for (const file of files) for (const path of resolved(file.alts)) history.write(path, isTyped ? input : null, file.isAppended)
     }
     // 별표로 적은 파일은 어느 것에 쓰는지 모른다
@@ -244,16 +241,16 @@ export class CommandEffects {
   }
 
   /** 무엇을 고치는 패치인지 볼 수 없거나, 설정이나 프로젝트 밖을 고치는 패치인지 */
-  private patchAsks({ name, args, files, input }: Effect, folders: readonly string[]): boolean {
+  private patchAsks({ name, args, files, input, isUnsure }: Effect, folders: readonly string[]): boolean {
     const options = textsOf(args)
-    if (options.includes('--unsafe-paths')) return true
+    if (options.includes('--unsafe-paths') || isUnsure) return true
     const names = [...new Set([...patchNames(name, options), ...textsOf(files)])]
     const texts = names.map((text) => {
       const paths = folders.map((folder) => hostPath.resolve(folder, text))
       const fresh = paths.map((path) => this.history.textAt(path)).filter((found) => found !== undefined)
-      if (fresh.includes(null) || this.patchBytes > MAX_PATCH_TEXT) return null
+      if (fresh.includes(null) || this.history.patchText < 0) return null
       const found = [...fresh, ...paths.map(readPatch)].filter((found) => found !== null)
-      this.patchBytes += found.reduce((sum, text) => sum + text.length, 0)
+      this.history.patchText -= found.reduce((sum, text) => sum + text.length, 0)
       return found.length > 0 ? found.join('\n') : null
     })
     const all = input === null ? texts : [...texts, input]
@@ -296,6 +293,20 @@ export class CommandEffects {
 
   private isTop(path: string): boolean {
     return isUnder(this.projectPath, realPathOf(path) ?? path) || isUnder(realPathOf(this.projectPath) ?? this.projectPath, realPathOf(path) ?? path)
+  }
+}
+
+/** 감싸는 명령이 스스로 쓰는 파일: script 파일, time -o 파일 */
+function wrapperFiles({ name, args }: Effect): readonly EffectWord[] {
+  if (name === 'script') return args.filter((word) => !isOption(word)).slice(0, 2)
+  return name === 'time' ? args.filter((word, index) => /^(?:-[A-Za-z]*o|--output)$/.test(args[index - 1] ? first(args[index - 1]) : '') || /^(?:-[A-Za-z]*o.|--output=)/.test(first(word))) : []
+}
+
+function isFile(path: string): boolean {
+  try {
+    return lstatSync(path).isFile()
+  } catch {
+    return false
   }
 }
 

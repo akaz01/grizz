@@ -15,10 +15,17 @@ export interface Simple {
   files: readonly Word[]
   /** 표준 입력으로 넣는 글 (<< <<<) */
   input: string | null
+  /** 그 글에 든 변수: many는 될 수 있는 글을 모두 이어 적은 것, unknown은 값을 모르는 것이 있음 */
+  doubt?: Doubt
 }
+export type Doubt = 'many' | 'unknown'
 export type Step = { kind: 'run'; command: Simple } | { kind: 'mark'; mark: string }
 
 const MAX_ALTS = 64
+/** 따옴표 없는 heredoc에서 셸이 바꾸는 것: \$ 와 변수 */
+const HOLE = /\\([\\$`])|\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*)|([\d@*])|([?$!#-])|\{)/g
+/** 변수를 푼 글이 이보다 길어지면 풀지 않고 모르는 것으로 본다 */
+const MAX_FILLED = 200_000
 /** 따옴표 밖의 { , } 자리 표시: 낱말을 다 읽은 뒤 묶음을 푼다 */
 const [OPEN, COMMA, CLOSE] = ['\uE000', '\uE001', '\uE002']
 const NAME = /^[A-Za-z_]\w*/
@@ -59,6 +66,7 @@ class Reader {
   private words: Word[] = []
   private files: Word[] = []
   private input: string | null = null
+  private doubt: Doubt | undefined
   private alts: string[] | null = null
   private isGlob = false
   /** 다음 낱말의 쓰임: 인자, 파일, <<< 의 글, << 의 끝 표시 */
@@ -266,13 +274,38 @@ class Reader {
         if ((isIndented ? line.replace(/^\t+/, '') : line) === end) break
         lines.push(line)
       }
-      const body = lines.join('\n')
-      if (!isQuoted && /`|\$\(/.test(body)) giveUp()
+      const text = lines.join('\n')
+      if (!isQuoted && /`|\$\(/.test(text)) giveUp()
+      const body = isQuoted ? text : this.filled(text)
       this.input = `${this.input ?? ''}${body}\n`
     }
     this.pending = []
     this.endCommand()
     this.steps.push({ kind: 'mark', mark: '\n' })
+  }
+
+  /** 따옴표 없는 heredoc의 변수를 푼 글. 값이 여럿이면 될 수 있는 글을 모두 이어 적는다 */
+  private filled(text: string): string {
+    const parts: (readonly string[])[] = []
+    let from = 0
+    for (const found of text.matchAll(HOLE)) {
+      const [whole, escaped, braced, plain, argument, status] = found
+      const name = braced ?? plain
+      const known = name === undefined || this.unknown.has(name) ? undefined : name === 'PWD' ? (this.here === null ? undefined : [this.here]) : this.variables.get(name)?.alts
+      const values = escaped !== undefined ? [escaped] : argument !== undefined ? [''] : status !== undefined ? ['0'] : known
+      if (!values) this.doubt = 'unknown'
+      parts.push([text.slice(from, found.index)], values ?? [whole])
+      from = found.index + whole.length
+    }
+    parts.push([text.slice(from)])
+    const count = parts.reduce((product, values) => Math.min(product * values.length, MAX_ALTS + 1), 1)
+    if (count === 1) return parts.map(([value]) => value).join('')
+    if (count > MAX_ALTS || count * text.length > MAX_FILLED) {
+      this.doubt = 'unknown'
+      return text
+    }
+    this.doubt ??= 'many'
+    return parts.reduce<string[]>((all, values) => all.flatMap((before) => values.map((value) => before + value)), ['']).join('\n')
   }
 
   private endWord(): void {
@@ -293,9 +326,9 @@ class Reader {
     if (this.next !== 'word') giveUp()
     if (this.words.length > 0 || this.files.length > 0) {
       this.note(this.words)
-      this.steps.push({ kind: 'run', command: { words: this.words, files: this.files, input: this.input } })
+      this.steps.push({ kind: 'run', command: { words: this.words, files: this.files, input: this.input, ...(this.doubt && { doubt: this.doubt }) } })
     }
-    ;[this.words, this.files, this.input] = [[], [], null]
+    ;[this.words, this.files, this.input, this.doubt] = [[], [], null, undefined]
   }
 
   /** 이 명령이 정하는 변수들. 앞에서 정한 값도 남긴다: 어느 쪽이 쓰일지 모른다 */

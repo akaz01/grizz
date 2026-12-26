@@ -80,9 +80,31 @@ export function runsInput(name: string, args: readonly string[]): boolean {
   return /^(?:-|\/dev\/(?:stdin|fd\/0))$/.test(args.find((arg) => arg === '-' || !arg.startsWith('-')) ?? '')
 }
 
+/** sh의 옵션을 읽고 난 첫 낱말의 자리(없으면 -1)와, 그것이 -c 로 받은 명령인지. (bash 스크립트 -c 값 의 -c 는 스크립트의 것이다) */
+export function shellProgram(args: readonly string[]): { at: number; isText: boolean } {
+  let isText = false
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at]
+    if (arg === '--' || arg === '-') return { at: at + 1 < args.length ? at + 1 : -1, isText }
+    if (!/^[-+]./.test(arg)) return { at, isText }
+    if (arg.startsWith('--')) {
+      if (/^--(?:rcfile|init-file)$/.test(arg)) at += 1
+      continue
+    }
+    isText ||= /^-[A-Za-z]*c/.test(arg)
+    // -o pipefail
+    if (/[oO]$/.test(arg)) at += 1
+  }
+  return { at: -1, isText }
+}
+
 /** 실행할 프로그램 파일의 자리를 뺀 낱말들. (python3 .claude/skills/x/run.py 는 그 파일을 고치지 않는다) */
 export function withoutProgram(name: string, words: readonly EffectWord[]): readonly EffectWord[] {
-  if (!isInterpreter(name) && !SHELLS.has(name)) return words
+  if (SHELLS.has(name)) {
+    const program = shellProgram(textsOf(words))
+    return program.isText || runsInput(name, textsOf(words)) ? words : words.filter((_word, index) => index !== program.at)
+  }
+  if (!isInterpreter(name)) return words
   if (words.some((word) => /^(?:-[A-Za-z]*[ecp]|--eval|--print|-m)$/.test(first(word)))) return words
   if (runsInput(name, textsOf(words))) return words
   const at = words.findIndex((word, index) => !isOption(word) && !/^-[rWX]$/.test(words[index - 1] ? first(words[index - 1]) : ''))

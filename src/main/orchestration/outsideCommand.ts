@@ -5,12 +5,12 @@ import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
 import { CommandEffects, type Effect } from './commandEffects'
 import { FolderNames } from './folderNames'
-import { runsInput } from './commandWords'
+import { runsInput, shellProgram } from './commandWords'
 import { hidesCommands, innerCommands, sqlitePlaces, variableCommands } from './innerCommands'
 import type { LineHistory } from './lineHistory'
-import { BRANCHES, givesOnlyNames, isInterpreter, isOutsideCall, LEADS, SHELLS, WRAPPERS } from './outsideNames'
+import { BRANCHES, givesOnlyNames, isInterpreter, isOutsideCall, LEADS, REMOVERS, runnerPlaces, SHELLS, WRAPPERS } from './outsideNames'
 import { globLeaves, isInsideProject, landsInside, MAX_ENTRIES, pathOf, type Budget } from './projectBounds'
-import { readShellLine, type Simple, type Step, type Word } from './shellLine'
+import { readShellLine, type Doubt, type Simple, type Step, type Word } from './shellLine'
 
 /** 이보다 긴 명령은 보지 않고 묻는다 (판정하는 동안 앱이 멈추지 않게) */
 export const MAX_COMMAND = 20_000
@@ -87,8 +87,19 @@ function callsIn(words: readonly Word[]): Call[] {
       if (!(index > 0 && first(args[index - 1]).startsWith('-')) && !/^\d+[smh]?$/.test(text)) break
     }
   }
+  calls.push(...ranCalls(calls[0].name, args))
   if (calls[0].name !== 'find') return calls
   return [...calls, ...args.flatMap((word, index) => (/^-(?:exec|execdir|ok|okdir)$/.test(first(word)) ? callsIn(args.slice(index + 1)) : []))]
+}
+
+/** uv run python -, npx tsx -e 처럼 실행기를 거쳐 도는 코드와 셸, 지우는 도구 */
+function ranCalls(name: string, args: readonly Word[]): Call[] {
+  return runnerPlaces(name, args.map(first)).flatMap((at) => {
+    // uv run - 는 표준 입력을 python으로 돌린다
+    if (first(args[at]) === '-') return [{ name: 'python', args: args.slice(at) }]
+    const ran = nameOf(first(args[at])).replace(/@.*$/, '')
+    return isInterpreter(ran) || SHELLS.has(ran) || REMOVERS.has(ran) ? [{ name: ran, args: args.slice(at + 1) }] : []
+  })
 }
 
 /** 글 속에 섞인 경로 조각. 나눗셈(/)과 주석(//)은 뺀다 */
@@ -121,8 +132,11 @@ export class CommandWalk {
     const reach = this.walk(steps, start)
     if (reach.isOutside || this.effects.history.isEmpty || !steps.some((step, index) => loopsAt(steps, step, index))) return reach
     // 반복과 함수는 두 번째 바퀴도 본다: 뒤에 적은 일이 앞에 적은 것보다 먼저 일어난다
-    this.budget.left = left
-    this.effects.startAgain()
+    // (속 명령은 한도를 다시 채우지 않는다: 되풀이해 적으면 끝없이 늘어난다)
+    if (this.depth === 0) {
+      this.budget.left = left
+      this.effects.history.startAgain()
+    }
     return { ...reach, isOutside: this.walk(steps, start).isOutside }
   }
 
@@ -168,7 +182,7 @@ export class CommandWalk {
         isOutside ||= now.some((folder) => !isInsideProject(this.place.projectPath, folder)) || this.commandLeaves(step.command, calls, now, pipe) || this.effects.mustAsk(doing, step.command.files, now, effects)
         hasRun = true
       }
-      if (now.length + left.length > MAX_FOLDERS) isOutside = true
+      if (now.length + left.length > MAX_FOLDERS) return { isOutside: true, folders: now }
       if (calls[0]) [pipe, effects] = [[...pipe, calls[0]], [...effects, doing[0]]]
     }
     return { isOutside, folders: unique([...now, ...left]) }
@@ -185,13 +199,13 @@ export class CommandWalk {
     return found.includes(null) ? null : unique(found as string[])
   }
 
-  private commandLeaves({ words, files, input }: Simple, calls: readonly Call[], folders: readonly string[], pipe: readonly Call[]): boolean {
+  private commandLeaves({ words, files, input, doubt }: Simple, calls: readonly Call[], folders: readonly string[], pipe: readonly Call[]): boolean {
     if (files.some((file) => this.wordLeaves(file, folders))) return true
     if (words.some((word) => word.alts.some((alt) => /^(?:npm_config_|(?:HOME|CDPATH|ZDOTDIR|BASH_ENV|ENV)=)/i.test(alt)))) return true
     if (this.innerLeaves(variableCommands(words.flatMap((word) => word.alts)), folders)) return true
     if (calls.some(({ name }) => name.startsWith('{')) || words.some((word) => word.alts.length > 1 && calls[0]?.name === nameOf(first(word)))) return true
     const isVenvPip = /^pip[\d.]*$/.test(calls[0]?.name ?? '') && this.isVenvProgram(words[words.length - calls[0].args.length - 1], folders)
-    if (!isVenvPip && calls.some(({ name, args }) => this.callLeaves(name, args, input, folders, pipe))) return true
+    if (!isVenvPip && calls.some(({ name, args }) => this.callLeaves(name, args, input, folders, pipe, doubt))) return true
     const [main] = calls
     const at = main ? words.length - main.args.length - 1 : words.length
     if (words.slice(0, at).some((word) => this.wordLeaves(word, folders))) return true
@@ -201,12 +215,15 @@ export class CommandWalk {
   }
 
   /** 프로젝트 안의 경로만 적었어도 물어야 하는지 볼 것들 (commandEffects.ts) */
-  private effectsOf({ files, input }: Simple, calls: readonly Call[]): Effect[] {
-    return calls.map(({ name, args }) => ({ name, args, paths: this.pathArgs(name, args), files, code: isInterpreter(name) && input !== null ? [input] : [], input }))
+  private effectsOf({ files, input, doubt }: Simple, calls: readonly Call[]): Effect[] {
+    const codeOf = (name: string): string[] => (input === null ? [] : isInterpreter(name) ? [input] : name === 'sqlite3' ? [sqlitePlaces(input)] : [])
+    return calls.map(({ name, args }) => ({ name, args, paths: this.pathArgs(name, args), files, code: codeOf(name), input, isUnsure: doubt === 'unknown' }))
   }
 
-  private callLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[], pipe: readonly Call[]): boolean {
+  private callLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[], pipe: readonly Call[], doubt?: Doubt): boolean {
     const texts = args.flatMap((arg) => arg.alts)
+    // 코드나 명령으로 읽는 글에 값을 모르는 변수가 있다
+    if (doubt && (SHELLS.has(name) || (doubt === 'unknown' && (isInterpreter(name) || name === 'sqlite3')))) return true
     if (isOutsideCall(name, texts) || hidesCommands(name, texts, input) || this.innerLeaves(innerCommands(name, texts), folders)) return true
     if (name === 'sqlite3' && input !== null && this.textLeaves(sqlitePlaces(input), folders)) return true
     if (name === 'xargs') {
@@ -245,9 +262,9 @@ export class CommandWalk {
   private shellLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[]): boolean {
     if (!/^(?:ba|z|da|k)?sh$/.test(name)) return true
     const inner = this.inner()
-    const code = args.findIndex((arg) => /^-[A-Za-z]*c$/.test(first(arg)))
-    if (code >= 0) return !args[code + 1] || args[code + 1].alts.some((alt) => inner.run(alt, folders).isOutside)
-    if (!runsInput(name, args.map(first)) && args.some((arg) => !first(arg).startsWith('-'))) return false
+    const { at, isText } = shellProgram(args.map(first))
+    if (isText) return at < 0 || args[at].alts.some((alt) => inner.run(alt, folders).isOutside)
+    if (!runsInput(name, args.map(first)) && at >= 0) return false
     return input === null || inner.run(input, folders).isOutside
   }
 
