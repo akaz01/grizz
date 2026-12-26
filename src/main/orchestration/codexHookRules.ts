@@ -4,9 +4,12 @@
 //   (Codex 자신의 보안 상자·확인이 그대로 돈다). 하나라도 어긋나거나 읽을 수 없으면 막는다.
 // - 그 밖의 도구: 모두 막는다. (Codex는 hook의 "ask"를 지원하지 않아 사용자 확인은 Grizz의 [실행] 막대가 맡는다)
 // 프로젝트 폴더는 hook 입력의 cwd(명령이 돌 폴더)를 믿지 않고, Grizz가 탭 환경 변수로 정해 준 값만 쓴다.
-import { win32 } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { isControlCommandLine } from '../../shared/controlCommandLine'
+import type { HostPlatform } from '../../shared/platform'
+import { foldName, nameForm, nearestRealPath } from '../hostPath'
 import { hasHiddenChars } from './helperModel'
+import { isInsideOnMac, isMacFolder, isMacReadOnlyCommand } from './macReadOnly'
 import { isDriveFolder, isGuardedInside, isReadOnlyCommand, isSafeSegment, isSameOrInside, type ReadContext } from './readOnlyCommand'
 
 /** Codex가 셸 명령을 돌리는 도구 이름 (Windows에서도 Bash로 온다: 0.172.0에서 확인) */
@@ -40,13 +43,25 @@ export interface CodexHookVerdict {
 }
 
 export interface HookContext {
+  /** 어느 컴퓨터의 경로와 셸로 볼지 */
+  platform: HostPlatform
   /** Grizz가 정한 프로젝트 폴더 (없거나 이상하면 읽기·고치기 모두 막는다) */
   root: string | undefined
   realPath?: ReadContext['realPath']
   hasRipgrepConfig?: boolean
 }
 
+/** 컴퓨터마다 다른 경로 규칙 */
+const PLACES = {
+  win32: { path: win32, isFolder: isDriveFolder, isInside: isSameOrInside, isReadOnly: isReadOnlyCommand },
+  darwin: { path: posix, isFolder: isMacFolder, isInside: isInsideOnMac, isReadOnly: isMacReadOnlyCommand }
+} as const
+
 const deny = (reason: string = DENY_REASON): CodexHookVerdict => ({ decision: 'deny', reason })
+
+/** 한 패치가 고치는 파일 수와 폴더 깊이 (맥) */
+const MAX_TARGETS = 200
+const MAX_DEPTH = 40
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -72,46 +87,40 @@ export function patchTargets(patch: string): string[] | null {
   return targets.length > 0 ? targets : null
 }
 
-/** 링크를 따라간 실제 경로: 아직 없는 파일이면 있는 가장 가까운 위 폴더의 실제 경로에 나머지를 붙인다 */
-function nearestRealPath(full: string, realPath: HookContext['realPath']): string | null {
-  if (!realPath) return full
-  for (let dir = full, rest = ''; ; ) {
-    const real = realPath(dir)
-    if (real) return rest ? win32.join(real, rest) : real
-    const parent = win32.dirname(dir)
-    if (parent === dir) return null
-    rest = rest ? win32.join(win32.basename(dir), rest) : win32.basename(dir)
-    dir = parent
-  }
-}
-
 /** 고쳐도 되는 곳인지: 프로젝트 안(글자 그대로·실제 경로 모두), 막는 곳(.codex·.git·.multiterm 중 runs 밖)이 아님 */
-function isWritablePlace(full: string, root: string, realPath: HookContext['realPath']): boolean {
-  const real = nearestRealPath(full, realPath)
+function isWritablePlace(full: string, root: string, { platform, realPath }: HookContext): boolean {
+  const { path: rules, isInside } = PLACES[platform]
+  const sameForm = (path: string): string => nameForm(path, platform === 'darwin')
+  const real = nearestRealPath(full, realPath, rules)
   if (!real) return false
   return [full, real].every((path) => {
-    if (!isSameOrInside(root, path)) return false
-    const inside = win32.relative(root, path).split(/[\\/]/).filter((part) => part.length > 0)
-    return inside.length > 0 && !isGuardedInside(inside) && !inside.some((part) => part.toLowerCase() === GIT_DIR)
+    if (!isInside(root, path)) return false
+    const inside = rules.relative(sameForm(root), sameForm(path)).split(/[\\/]/).filter((part) => part.length > 0).map(platform === 'darwin' ? foldName : (part) => part.toLowerCase())
+    return inside.length > 0 && !isGuardedInside(inside) && !inside.includes(GIT_DIR)
   })
 }
 
 /** 패치 대상 경로 하나: 숨은·방향 글자, .. , 이름 끝의 점·공백(Windows가 떼고 연다), 장치 이름, 와일드카드, 드라이브 상대·공급자 경로·UNC 금지 */
-function isPlainPatchPath(path: string): boolean {
+function isPlainPatchPath(path: string, platform: HostPlatform): boolean {
   if (path.trim() !== path || path.length === 0 || hasHiddenChars(path) || /[*?"<>|]/.test(path)) return false
+  // 맥: 전체 경로는 / 로 시작하고, 역슬래시는 이름에 든 글자라 받지 않는다
+  if (platform === 'darwin') return !/[\\:]/.test(path) && !/^(?:\/\/|~)/.test(path) && path.split('/').every(isSafeSegment)
   if (/^[\\/]/.test(path) || !path.split(/[\\/]/).every(isSafeSegment)) return false
   const colons = [...path].filter((char) => char === ':').length
   return colons === 0 || (colons === 1 && /^[A-Za-z]:[\\/]/.test(path))
 }
 
 function patchVerdict(input: Record<string, unknown>, cwd: unknown, context: HookContext): CodexHookVerdict | null {
-  const { root, realPath } = context
-  if (typeof input.command !== 'string' || !isDriveFolder(root) || !isDriveFolder(cwd)) return deny(PATCH_REASON)
+  const { root, realPath, platform } = context
+  const { path: rules, isFolder, isInside } = PLACES[platform]
+  if (typeof input.command !== 'string' || !isFolder(root) || !isFolder(cwd)) return deny(PATCH_REASON)
   const targets = patchTargets(input.command)
-  if (!targets || !targets.every(isPlainPatchPath)) return deny(PATCH_REASON)
-  const base = nearestRealPath(cwd, realPath)
-  if (!base || !isSameOrInside(root, cwd) || !isSameOrInside(root, base)) return deny(PATCH_REASON)
-  const isAllowed = targets.every((target) => isWritablePlace(win32.resolve(cwd, target), root, realPath))
+  if (!targets || !targets.every((target) => isPlainPatchPath(target, platform))) return deny(PATCH_REASON)
+  // 실제 위치를 찾느라 hook의 제한 시간을 넘기면 Codex가 그대로 진행할 수 있다
+  if (platform === 'darwin' && (targets.length > MAX_TARGETS || targets.some((target) => target.split('/').length > MAX_DEPTH))) return deny(PATCH_REASON)
+  const base = nearestRealPath(cwd, realPath, rules)
+  if (!base || !isInside(root, cwd) || !isInside(root, base)) return deny(PATCH_REASON)
+  const isAllowed = targets.every((target) => isWritablePlace(rules.resolve(cwd, target), root, context))
   return isAllowed ? null : deny(PATCH_REASON)
 }
 
@@ -120,10 +129,11 @@ function shellVerdict(input: Record<string, unknown>, cwd: unknown, context: Hoo
   if (typeof command !== 'string') return deny(BROKEN_REASON)
   // mterm 명령은 앱이 토큰으로 다시 확인하므로 프로젝트 폴더와 상관없이 판정한다.
   if (isControlCommandLine(command)) return { decision: 'allow', reason: ALLOW_REASON }
-  const readContext: ReadContext | null = isDriveFolder(context.root)
+  const { isFolder, isReadOnly } = PLACES[context.platform]
+  const readContext: ReadContext | null = isFolder(context.root)
     ? { root: context.root, cwd, realPath: context.realPath, hasRipgrepConfig: context.hasRipgrepConfig }
     : null
-  return isReadOnlyCommand(command, readContext) ? { decision: 'allow', reason: ALLOW_REASON } : deny()
+  return isReadOnly(command, readContext) ? { decision: 'allow', reason: ALLOW_REASON } : deny()
 }
 
 /**

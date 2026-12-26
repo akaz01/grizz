@@ -23,15 +23,12 @@ import type { CodexLaunch } from './orchestration/codexOrchestratorGuard'
 import type { AgyRole } from './orchestration/agySettings'
 import { AgentSessions, type AgentLaunch } from './chat/agentSessions'
 import { agyRoleOf, autoAcceptOf, isClaudeOrchestrator, isClaudeWorker, isCodexOrchestrator } from './workspace/workspaceModel'
-import type { HookRole } from './orchestration/orchestratorHook'
+import type { HookRole } from './orchestration/hookReasons'
 import type { AutoAcceptMode } from '../shared/autoAccept'
 import type { TermExit, TermExitReason } from './orchestration/runModel'
-import { IS_MAC, IS_ORCHESTRATOR_READY } from '../shared/platform'
+import { IS_AGY_ROLE_READY, IS_MAC } from '../shared/platform'
 import { SHELL_KINDS } from '../shared/settings'
 import { t } from '../shared/i18n'
-import { ORCHESTRATOR_NOT_READY } from './orchestration/notReady'
-
-const notReady = (): Result<never> => ({ ok: false, error: t(ORCHESTRATOR_NOT_READY) })
 
 const FAKE_AGENTS_FOR_TESTS =
   !app.isPackaged && process.env.MULTITERM_E2E === '1' && process.env.MULTITERM_E2E_FAKE_AGENTS === '1'
@@ -245,7 +242,7 @@ export function registerPtyIpc(
       shell: settings.get().defaultShell,
       worktreesRoot,
       fakeAgents: FAKE_AGENTS_FOR_TESTS,
-      isOrchestratorReady: IS_ORCHESTRATOR_READY,
+      isAgyRoleReady: IS_AGY_ROLE_READY,
       settingsFile,
       codexOrchestrator,
       takeHelperLaunch,
@@ -258,11 +255,10 @@ export function registerPtyIpc(
   async function settingsFileFor(tabId: string): Promise<Result<string> | null> {
     const tab = store.get().tabs.find((candidate) => candidate.id === tabId)
     const mode = autoAcceptOf(store.get(), tabId)
-    if (tab && !IS_ORCHESTRATOR_READY && (isClaudeOrchestrator(tab) || isClaudeWorker(tab))) return notReady()
     if (tab && isClaudeOrchestrator(tab)) return prepareClaudeHook('orchestrator', mode)
     if (tab && isClaudeWorker(tab)) return prepareClaudeHook('worker', 'ask')
     const agyRole = tab ? agyRoleOf(tab) : null
-    if (agyRole && !IS_ORCHESTRATOR_READY) return notReady()
+    if (!IS_AGY_ROLE_READY) return null
     const folder = tab?.workdir ?? store.get().projects.find(({ id }) => id === tab?.projectId)?.path
     return agyRole && folder ? prepareAgy(agyRole, folder, mode) : null
   }
@@ -273,7 +269,7 @@ export function registerPtyIpc(
     const tab = state.tabs.find((candidate) => candidate.id === tabId)
     const project = tab && state.projects.find((candidate) => candidate.id === tab.projectId)
     if (!tab || !project || !isCodexOrchestrator(tab)) return null
-    return IS_ORCHESTRATOR_READY ? prepareCodexOrchestrator(project.path) : notReady()
+    return prepareCodexOrchestrator(project.path)
   }
 
   /**

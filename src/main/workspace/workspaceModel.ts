@@ -329,11 +329,6 @@ export function setAutoAccept(state: WorkspaceState, tabId: string, mode: AutoAc
   return ok({ ...state, tabs: state.tabs.map((candidate) => (candidate.id === tabId ? updated : candidate)) })
 }
 
-/** 저장된 자동 수락을 모두 "매번 묻기"로 돌린다. (안전 판정이 준비되지 않은 컴퓨터에서 켤 때) */
-export function withoutAutoAccept(state: WorkspaceState): WorkspaceState {
-  return { ...state, tabs: state.tabs.map(({ autoAccept: _mode, acceptBefore: _before, isAcceptKept: _kept, ...plain }) => plain) }
-}
-
 /** 그 탭의 자동 수락 (지휘자가 아니면 늘 매번 묻기) */
 export function autoAcceptOf(state: WorkspaceState, tabId: string | null | undefined): AutoAcceptMode {
   const tab = state.tabs.find((candidate) => candidate.id === tabId)

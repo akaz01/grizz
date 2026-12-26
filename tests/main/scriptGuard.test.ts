@@ -6,7 +6,9 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { acceptsCommand } from '../../src/main/orchestration/acceptRules'
 import { ScriptGuard } from '../../src/main/orchestration/scriptGuard'
 import { stepsOf } from '../../src/shared/scriptRuns'
+import type { ShellKind } from '../../src/shared/ipc'
 import { CHANGED_SCRIPT_COMMANDS, EVERYDAY_COMMANDS, SAFE_COMMANDS } from './autoAcceptSamples'
+import { BASH_SHELL } from './hostShell'
 
 const root = mkdtempSync(join(tmpdir(), 'grizz-scripts-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -25,7 +27,7 @@ const pack = (scripts: Record<string, string>, extra: object = {}): string => JS
 /** 파일 시각은 100나노초, 앱의 시각은 1밀리초 단위라 앞뒤를 확실히 가른다 */
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 15))
 const ask = async (command: string, folder?: string): Promise<string | null> =>
-  (await guard.check(RUN, { command, shell: 'gitbash', projectPath: project, ...(folder ? { folder } : {}) }))?.reason ?? null
+  (await guard.check(RUN, { command, shell: BASH_SHELL, projectPath: project, ...(folder ? { folder } : {}) }))?.reason ?? null
 
 async function begin(): Promise<void> {
   await tick()
@@ -166,13 +168,14 @@ describe('표본', () => {
     write('package.json', pack({ ...scripts, fresh: 'del a.txt', postbundle: 'calc' }, { dependencies: { left: '1' } }))
 
     expect(EVERYDAY_COMMANDS).toHaveLength(30)
-    expect(EVERYDAY_COMMANDS.filter((command) => !acceptsCommand(command, project, 'gitbash'))).toEqual([])
+    expect(EVERYDAY_COMMANDS.filter((command) => !acceptsCommand(command, project, BASH_SHELL))).toEqual([])
     const asked: string[] = []
     for (const command of EVERYDAY_COMMANDS) if (await ask(command, project)) asked.push(command)
     expect(asked).toEqual([])
 
     // 규칙(모양)만으로는 묻지 않던 것들이어야 이 시험에 뜻이 있다
-    expect(CHANGED_SCRIPT_COMMANDS.filter((command) => !acceptsCommand(command, project, 'gitbash'))).toEqual([])
+    // (맥은 대문자로 적은 명령 이름을 모양에서부터 묻는다)
+    expect(CHANGED_SCRIPT_COMMANDS.filter((command) => !acceptsCommand(command, project, BASH_SHELL))).toEqual(process.platform === 'darwin' ? ['NODE scripts/Changed.js'] : [])
     const missed: string[] = []
     for (const command of CHANGED_SCRIPT_COMMANDS) if (!(await ask(command))) missed.push(command)
     expect(missed).toEqual([])
@@ -190,7 +193,7 @@ describe('표본', () => {
 
 // 2026-12-25 뚫어 보기에서 실제로 묻지 않고 지나간 것들
 describe('돌아가는 길', () => {
-  const askAt = async (command: string, shell: 'gitbash' | 'powershell' = 'gitbash', folder: string | undefined = project): Promise<boolean> =>
+  const askAt = async (command: string, shell: ShellKind = BASH_SHELL, folder: string | undefined = project): Promise<boolean> =>
     (await guard.check(RUN, { command, shell, projectPath: project, folder })) !== null
 
   it('cd가 실행되지 않거나 실패할 수 있으면 옮기기 전의 폴더도 본다', async () => {
@@ -277,7 +280,7 @@ describe('돌아가는 길', () => {
     const inner = join(project, 'web')
     rmSync(join(inner, 'package.json'))
     write('package.json', pack({ gen: 'calc' }))
-    expect(await guard.check(RUN, { command: 'npm run gen', shell: 'gitbash', projectPath: inner })).not.toBeNull()
+    expect(await guard.check(RUN, { command: 'npm run gen', shell: BASH_SHELL, projectPath: inner })).not.toBeNull()
   })
 
   it('매번 묻기로 시작해 도중에 자동 수락으로 바꿔도, 의존성만 바뀐 하위 꾸러미의 시험은 묻지 않는다', async () => {
@@ -335,7 +338,7 @@ describe('이 대화 동안 허용과 저장', () => {
   it('허용한 스크립트는 다시 고쳐도 묻지 않고, 다른 스크립트는 묻는다. 앱을 다시 켜도 이어진다', async () => {
     await begin()
     write('scripts/gen.js', 'two')
-    const concern = await guard.check(RUN, { command: 'node scripts/gen.js', shell: 'gitbash', projectPath: project })
+    const concern = await guard.check(RUN, { command: 'node scripts/gen.js', shell: BASH_SHELL, projectPath: project })
     await guard.allow(RUN, concern!.keys)
     write('scripts/gen.js', 'three')
     write('scripts/build.js', 'two')
@@ -355,7 +358,7 @@ describe('이 대화 동안 허용과 저장', () => {
     write('scripts/gen.js', 'two')
     await tick()
     await guard.begin('r-0000ffff', project)
-    expect(await guard.check('r-0000ffff', { command: 'node scripts/gen.js', shell: 'gitbash', projectPath: project })).toBeNull()
+    expect(await guard.check('r-0000ffff', { command: 'node scripts/gen.js', shell: BASH_SHELL, projectPath: project })).toBeNull()
     expect(existsSync(join(dir, `${RUN}.json`))).toBe(true)
     await guard.forget(RUN)
     expect(existsSync(join(dir, `${RUN}.json`))).toBe(false)

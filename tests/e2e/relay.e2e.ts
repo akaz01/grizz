@@ -1,9 +1,10 @@
 // AI 이어달리기를 실제 앱에서: 일꾼 화면에 한도 문구가 뜬 채 멈추면 한 번 묻고, 허락하면 다른 AI의 탭이 이어받는다.
 // 지휘자·일꾼 탭은 실제 AI 대신 빈 PowerShell로 띄운다. (MULTITERM_E2E_FAKE_AGENTS, 구독 사용량을 쓰지 않음)
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { byHost, IS_WINDOWS } from './host'
 
 interface TestHooks {
   __multitermTest: { readAllScreens(): string[]; run(command: unknown): Promise<boolean> }
@@ -49,21 +50,29 @@ test('한도에 걸린 일꾼을 다른 AI가 이어받고, 한 줄로 알린다
   await page.getByRole('button', { name: /^Orchestrator 열기/ }).click()
   await page.getByRole('button', { name: '프로젝트 목록 접기' }).click()
   await page.getByRole('complementary', { name: 'Orchestrator' }).getByRole('button', { name: '터미널로 보기' }).click()
-  await runInTerminal(
-    [
-      '$run = (mterm status | ConvertFrom-Json).data.run',
-      'Set-Content -Path "$($run.folder)/T1.md" -Value "# T1"',
-      'mterm task-add --id T1 --title 배송비고치기 --agent codex --brief-file "$($run.folder)/T1.md" --files src | Out-Null',
-      '"시작-" + (mterm worker-start --task T1 | ConvertFrom-Json).ok'
-    ].join('; ')
-  )
+  const folder = join(projectDir, '.multiterm', 'runs')
+  if (IS_WINDOWS) {
+    await runInTerminal(
+      [
+        '$run = (mterm status | ConvertFrom-Json).data.run',
+        'Set-Content -Path "$($run.folder)/T1.md" -Value "# T1"',
+        'mterm task-add --id T1 --title 배송비고치기 --agent codex --brief-file "$($run.folder)/T1.md" --files src | Out-Null',
+        '"시작-" + (mterm worker-start --task T1 | ConvertFrom-Json).ok'
+      ].join('; ')
+    )
+  } else {
+    await expect.poll(() => existsSync(folder) && readdirSync(folder).filter((name) => name.startsWith('r-')).length).toBe(1)
+    const run = `.multiterm/runs/${readdirSync(folder).find((name) => name.startsWith('r-'))}`
+    writeFileSync(join(projectDir, run, 'T1.md'), '# T1')
+    await runInTerminal(`mterm task-add --id T1 --title 배송비고치기 --agent codex --brief-file ${run}/T1.md --files src > /dev/null; mterm worker-start --task T1 | grep -q '"ok":true' && echo "시작-True"`)
+  }
   await page.getByRole('alertdialog', { name: '일꾼 띄우기 허용' }).getByRole('button', { name: '허용' }).click({ timeout: 20_000 })
   await expect.poll(screenText, { timeout: 20_000 }).toContain('시작-True')
 
   // 일꾼 탭에 Codex의 한도 글을 띄우고 그대로 둔다
   await page.getByRole('button', { name: /^Workers \d+\/\d+/ }).click()
   await page.getByRole('dialog', { name: 'Workers 목록' }).getByRole('listitem').filter({ hasText: 'T1' }).getByRole('button', { name: '보기' }).click()
-  await runInTerminal('cls; Write-Host "You$([char]0x2019)ve hit your usage limit. Try again at 3:45 PM."')
+  await runInTerminal(byHost('cls; Write-Host "You$([char]0x2019)ve hit your usage limit. Try again at 3:45 PM."', 'clear; echo "You\u2019ve hit your usage limit. Try again at 3:45 PM."'))
   const ask = page.getByRole('alertdialog', { name: '이어받기 확인' })
   await expect(ask).toContainText('Claude가 이어받을까요?', { timeout: 45_000 })
   await expect(ask).toContainText('T1 배송비고치기')
@@ -75,7 +84,7 @@ test('한도에 걸린 일꾼을 다른 AI가 이어받고, 한 줄로 알린다
   const told = page.getByRole('status').filter({ hasText: 'Claude가 이어받았어요 (Codex 사용량 한도)' })
   await expect(told).toBeVisible({ timeout: 15_000 })
   await expect(tab('T1 배송비고치기')).toHaveAttribute('aria-selected', 'true')
-  await runInTerminal('"이어받음-" + (mterm brief | ConvertFrom-Json).data.continued.from')
+  await runInTerminal(byHost('"이어받음-" + (mterm brief | ConvertFrom-Json).data.continued.from', `mterm brief | grep -o '"from":."[a-z]*"' | sed 's/.*"\\([a-z]*\\)"/이어받음-\\1/'`))
   await expect.poll(screenText, { timeout: 20_000 }).toContain('이어받음-codex')
   await told.getByRole('button', { name: '안내 닫기' }).click()
   await expect(told).toHaveCount(0)
@@ -83,7 +92,10 @@ test('한도에 걸린 일꾼을 다른 AI가 이어받고, 한 줄로 알린다
 
 test('결정이 필요할 때마다, 그리고 맡긴 일이 모두 끝나면 한 번 알린다', async () => {
   await runInTerminal(
-    '$b = (mterm brief | ConvertFrom-Json).data; Set-Content -Path $b.resultFile -Value ok; "보고-" + (mterm done --summary 고침 --result-file $b.resultFile | ConvertFrom-Json).ok'
+    byHost(
+      '$b = (mterm brief | ConvertFrom-Json).data; Set-Content -Path $b.resultFile -Value ok; "보고-" + (mterm done --summary 고침 --result-file $b.resultFile | ConvertFrom-Json).ok',
+      `mterm done --summary 고침 --report ok | grep -q '"ok":true' && echo "보고-True"`
+    )
   )
   await expect.poll(screenText, { timeout: 20_000 }).toContain('보고-True')
   const project = basename(projectDir)

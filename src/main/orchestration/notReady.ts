@@ -1,4 +1,4 @@
-// 아직 Orchestrator를 쓸 수 없는 컴퓨터(맥)에서 보일 말. (터미널과 채팅이 함께 쓴다)
+// 맥에서 아직 맡길 수 없는 AI를 띄우려 할 때 보일 말
 import type { TextKey } from '../../shared/i18n'
 
-export const ORCHESTRATOR_NOT_READY: TextKey = '맥에서는 Orchestrator를 아직 쓸 수 없어요. 명령 확인 장치가 준비되면 열려요.'
+export const AGY_NOT_READY: TextKey = '맥에서는 Gemini(agy)에게 Orchestrator와 Workers를 아직 맡길 수 없어요. 설정에서 Claude나 Codex를 골라 주세요.'

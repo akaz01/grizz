@@ -8,7 +8,6 @@ import type { TerminalSession } from '../terminal/terminalSession'
 import { useSessionSnapshot } from '../terminal/useSessionSnapshot'
 import { AcceptAllDialog } from './AcceptAllDialog'
 import { CheckIcon, ChevronIcon, ShieldIcon } from './icons'
-import { IS_AUTO_ACCEPT_READY } from '../../../shared/platform'
 import { t, type TextKey } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
 
@@ -100,7 +99,7 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
       </button>
       {isOpen && (
         <div className="acceptpick__menu" role="menu" aria-label={t('허락 방식 고르기')}>
-          {(IS_AUTO_ACCEPT_READY ? AUTO_ACCEPT_MODES : AUTO_ACCEPT_MODES.filter((mode) => mode === 'ask')).map((mode) => (
+          {AUTO_ACCEPT_MODES.map((mode) => (
             <button
               key={mode}
               type="button"
@@ -125,7 +124,6 @@ export function AutoAcceptChip({ tab, fixedAtStart }: AutoAcceptChipProps) {
             </label>
           )}
           <div className="acceptpick__foot">
-            {!IS_AUTO_ACCEPT_READY && <div>{t('맥에서는 아직 매번 물어봐요. 안전 확인이 준비되면 열려요.')}</div>}
             {tab.kind === 'agy' && <div>{t('Gemini(agy)에서는 대화 중에 바뀐 스크립트도 묻지 않고 실행해요.')}</div>}
             {fixedAtStart ? t('터미널로 볼 때는 Orchestrator를 껐다 켜면 바뀌어요.') : t('Workers가 묻는 것은 그대로예요.')}
           </div>

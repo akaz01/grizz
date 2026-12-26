@@ -1,13 +1,13 @@
 // 자동 수락으로 넘기려던 명령이 바뀐 스크립트를 실행하면 확인 막대로 묻는다. 터미널로 보는 Claude 지휘자의 hook에도 여기서 답한다.
 // 두 곳에서 쓴다: `mterm exec`·보조 터미널(Codex 지휘자의 명령은 모두 여기로 온다), 터미널로 보는 Claude 지휘자의 hook.
 import { randomUUID } from 'node:crypto'
-import { win32 } from 'node:path'
 import { toAsciiJson, type ControlArgs, type ControlResponse } from '../../shared/control'
 import type { TerminalTab, WorkspaceState } from '../../shared/workspace'
 import type { ControlGrant } from '../control/controlTokens'
 import { acceptsTool, isPlainProjectFile, shellCommandOf } from './acceptRules'
 import type { ApprovalOutcome, ApprovalRequest } from './approvalQueue'
-import { ASK_REASON, AUTO_REASON } from './orchestratorHook'
+import { hostPath } from '../hostPath'
+import { ASK_REASON, AUTO_REASON } from './hookReasons'
 import type { ScriptGuard } from './scriptGuard'
 import type { ApprovalPrompter } from './tabBridge'
 
@@ -59,11 +59,11 @@ export class ScriptApproval {
   async answerHook(grant: ControlGrant, args: ControlArgs, caller?: AbortSignal): Promise<ControlResponse> {
     const { tab, project } = this.find(grant)
     const hook = parseHookInput(args.input)
-    if (!tab?.runId || !project || !hook || !win32.isAbsolute(hook.cwd)) return { ok: false, error: 'malformed hook check' }
+    if (!tab?.runId || !project || !hook || !hostPath.isAbsolute(hook.cwd)) return { ok: false, error: 'malformed hook check' }
     const { tool, input, cwd } = hook
     const shell = shellCommandOf(tool, input)
     // 셸이 프로젝트 밖에 있으면 상대 경로도 밖을 가리킨다
-    const isPlain = isPlainProjectFile(project.path, cwd, true) && acceptsTool('auto', tool, input, project.path, cwd)
+    const isPlain = isPlainProjectFile(project.path, cwd, true) && acceptsTool('auto', tool, input, project.path, [cwd])
     if (!shell || !isPlain) return hookAnswer('ask', ASK_REASON)
     // Claude가 물음을 거두면(멈추기 등) 막대도 거둔다
     const group = `hook-${randomUUID()}`

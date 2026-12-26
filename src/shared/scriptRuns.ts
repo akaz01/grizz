@@ -2,6 +2,7 @@
 // 명령(stepsOf)은 자동 수락이 이미 아는 모양이라고 판정한 것(plainCommand.ts)만 받는다: 치환($·`)이나 겹따옴표는 없다고 보고 간단히 자른다.
 // package.json에 적힌 실행 내용(definitionActions)은 아무 글이나 올 수 있으므로, 알아볼 수 있는 것을 넉넉히 찾는다. (찾은 파일이 없으면 넘어간다)
 import type { ShellKind } from './ipc'
+import { IS_MAC } from './platform'
 
 export type ScriptAction =
   /** 폴더 옮기기 */
@@ -170,7 +171,14 @@ function actionsOf(command: readonly string[], shell: ShellKind): ScriptAction[]
 export const stepsOf = (command: string, shell: ShellKind = 'gitbash'): ScriptStep[] =>
   commandsOf(command).map(({ words, next }) => ({ actions: actionsOf(words, shell), next }))
 
-/** package.json의 실행 내용이 하는 일들. 앞에 cross-env 같은 것이 있거나 따옴표 안에 든 명령도 찾는다. (npm은 cmd로 실행한다) */
+/** sh가 파일을 바로 실행하는 모양: A=1 ./gen, . ./env.sh, source env.sh */
+function pathsRun(words: readonly string[]): ScriptAction[] {
+  const at = words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))
+  const path = words[at] === '.' || words[at] === 'source' ? words[at + 1] : words[at]?.includes('/') ? words[at] : undefined
+  return path ? [{ kind: 'file', path, isOptional: true }] : []
+}
+
+/** package.json의 실행 내용이 하는 일들. 앞에 cross-env 같은 것이 있거나 따옴표 안에 든 명령도 찾는다. (npm은 cmd로, 맥에서는 sh로 실행한다) */
 export function definitionActions(definition: string): ScriptAction[] {
   return commandsOf(definition.replace(/[()]/g, ';')).flatMap(({ words }): ScriptAction[] => {
     // concurrently "npm run a" "npm:b"
@@ -178,10 +186,10 @@ export function definitionActions(definition: string): ScriptAction[] {
       if (/^npm:\S+$/.test(word)) return [{ kind: 'script', name: word.slice('npm:'.length), isEverywhere: false, extra: [] }]
       return /\s/.test(word) ? definitionActions(word) : []
     })
-    // cmd는 지금 폴더에 있는 같은 이름의 프로그램을 먼저 실행한다
-    const local = words.slice(0, 1).flatMap((word): ScriptAction[] =>
+    // cmd는 지금 폴더에 있는 같은 이름의 프로그램을 먼저 실행한다. sh(맥)는 ./gen 처럼 폴더를 적은 것만, 확장자 없이도 실행한다
+    const local = [...(IS_MAC ? pathsRun(words) : []), ...words.slice(0, 1).flatMap((word): ScriptAction[] =>
       SHELL_SCRIPT.test(word) ? [{ kind: 'file', path: word }] : ['.com', '.exe', '.bat', '.cmd'].map((end) => ({ kind: 'file', path: `${word}${end}`, isOptional: true }))
-    )
+    )]
     const at = words.findIndex((word) => {
       const tool = toolName(word)
       return RUNNER.test(tool) || OTHER_RUNNER.test(tool) || SCRIPT_LISTS.test(tool) || PACKAGE_TOOLS.includes(tool) || MOVES.cmd.includes(tool)

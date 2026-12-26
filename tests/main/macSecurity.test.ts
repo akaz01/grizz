@@ -116,12 +116,12 @@ describe('맥에서 켠 AI 알아보기', () => {
   })
 })
 
-describe('준비되지 않은 컴퓨터의 일꾼 탭', () => {
-  it.each(['claude', 'codex', 'agy'] as const)('%s 일꾼을 확인 장치 없이 띄우지 않는다', (kind) => {
+describe('agy에게 맡길 수 없는 컴퓨터', () => {
+  it.each([['agy', 'worker'], ['agy', 'orchestrator'], ['claude', 'worker'], ['codex', 'worker']] as const)('%s %s: agy만 띄우지 않는다', (kind, role) => {
     const state = {
       version: 1 as const,
       projects: [{ id: 'p', name: 'shop', path: tmpdir() }],
-      tabs: [{ id: 't', projectId: 'p', title: '일꾼', kind, role: 'worker' as const, runId: 'r-1' }],
+      tabs: [{ id: 't', projectId: 'p', title: '일꾼', kind, role, runId: 'r-1' }],
       activeProjectId: 'p',
       activeTabIds: {}
     }
@@ -131,11 +131,11 @@ describe('준비되지 않은 컴퓨터의 일꾼 탭', () => {
       shell: 'zsh',
       worktreesRoot: null,
       fakeAgents: false,
-      isOrchestratorReady: false,
+      isAgyRoleReady: false,
       settingsFile: { ok: true, data: '/x' },
       takeHelperLaunch: () => ({ ok: false, error: '' })
     })
-    expect(launch).toMatchObject({ ok: false, error: expect.stringContaining('맥에서는 Orchestrator를') })
+    expect(launch).toMatchObject(kind === 'agy' ? { ok: false, error: expect.stringContaining('맥에서는 Gemini(agy)에게') } : { ok: true })
   })
 })
 

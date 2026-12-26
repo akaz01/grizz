@@ -31,7 +31,8 @@ function reply(text) {
 }
 
 function mterm(command) {
-  const out = execFileSync('cmd.exe', ['/d', '/c', `mterm ${command}`], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+  const [shell, args] = process.platform === 'win32' ? ['cmd.exe', ['/d', '/c']] : ['/bin/sh', ['-c']]
+  const out = execFileSync(shell, [...args, `mterm ${command}`], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
   return JSON.parse(out.trim().split(/\r?\n/).at(-1)).data
 }
 

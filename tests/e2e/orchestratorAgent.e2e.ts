@@ -14,6 +14,8 @@ interface TestHooks {
   }
 }
 
+/** 맥의 같은 흐름은 macOrchestrator.e2e.ts에서 zsh로 본다 */
+const IS_WINDOWS = process.platform === 'win32'
 const userDataDir = mkdtempSync(join(tmpdir(), 'multiterm-e2e-orchagent-data-'))
 const projectDir = mkdtempSync(join(tmpdir(), 'multiterm-e2e-orchagent-project-'))
 
@@ -45,7 +47,7 @@ test('앱이 켜지면 Claude 지휘자용 명령 확인 hook 설정을 만든�
   await expect.poll(() => existsSync(settingsFile), { timeout: 15_000 }).toBe(true)
   const settings = JSON.parse(readFileSync(settingsFile, 'utf8')) as { hooks: { PreToolUse: { matcher: string; hooks: { args: string[] }[] }[] } }
   expect(settings.hooks.PreToolUse[0].matcher).toBe('PowerShell|Bash|Monitor|REPL')
-  expect(settings.hooks.PreToolUse[0].hooks[0].args).toContain('-EncodedCommand')
+  expect(settings.hooks.PreToolUse[0].hooks[0].args).toContain(IS_WINDOWS ? '-EncodedCommand' : 'orchestrator')
   expect(existsSync(join(userDataDir, 'orchestrator-hook.ps1'))).toBe(false)
 })
 
@@ -100,6 +102,7 @@ test('지휘하는 AI를 Codex로 바꾸면 안내 한 줄이 보이고, Orchest
   await expect(page.getByRole('complementary', { name: 'Orchestrator' })).toHaveCount(0)
   const input = page.getByLabel('터미널에 보낼 글')
   await expect(input).toBeEnabled({ timeout: 20_000 })
+  if (!IS_WINDOWS) return
   await input.fill('"종류-" + ((mterm status | ConvertFrom-Json).data.tabs | Where-Object { $_.isMe }).kind')
   await input.press('Enter')
   await expect.poll(screenText, { timeout: 15_000 }).toContain('종류-codex')
@@ -113,6 +116,7 @@ const runInTerminal = async (line: string): Promise<void> => {
 }
 
 test('앱이 켜지면 Codex 지휘자용 hook 실행 파일을 만들고, 그 파일은 다른 셸 명령을 막는다', async () => {
+  test.skip(!IS_WINDOWS, '맥은 macOrchestrator.e2e.ts')
   const launcher = join(userDataDir, 'bin', 'grizz-codex-hook.cmd')
   await expect.poll(() => existsSync(launcher), { timeout: 15_000 }).toBe(true)
   expect(readFileSync(launcher, 'utf8')).toContain('codexHook.js')
@@ -134,6 +138,7 @@ test('앱이 켜지면 Codex 지휘자용 hook 실행 파일을 만들고, 그 �
 })
 
 test('Codex 지휘자: mterm exec를 [실행]하면 창 없이 실행하고 결과가 응답에 온다', async () => {
+  test.skip(!IS_WINDOWS, 'PowerShell 명령을 쓴다')
   await runInTerminal(
     [
       '$run = (mterm status | ConvertFrom-Json).data.run',
@@ -156,6 +161,7 @@ test('Codex 지휘자: mterm exec를 [실행]하면 창 없이 실행하고 결�
 })
 
 test('Codex 지휘자: mterm exec를 [거절]하면 실행하지 않는다', async () => {
+  test.skip(!IS_WINDOWS, 'PowerShell 명령을 쓴다')
   await runInTerminal(
     [
       '$c2 = "$($run.folder)/c2.cmd.txt"',

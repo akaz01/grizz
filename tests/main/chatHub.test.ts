@@ -1,3 +1,4 @@
+import { MAIN_TOOL } from './hostShell'
 import { describe, expect, it } from 'vitest'
 import type { ChatEvent, ChatEventMessage } from '../../src/shared/chat'
 import type { Result } from '../../src/shared/ipc'
@@ -126,7 +127,7 @@ describe('ChatHub', async () => {
       children[0].emitLine({
         type: 'control_request',
         request_id: id,
-        request: { subtype: 'can_use_tool', tool_name: 'PowerShell', input: { command }, permission_suggestions: [] }
+        request: { subtype: 'can_use_tool', tool_name: MAIN_TOOL, input: { command }, permission_suggestions: [] }
       })
     ask('p-test', 'npm test')
     ask('p-push', 'git push')
@@ -147,6 +148,20 @@ describe('ChatHub', async () => {
     expect(eventsOf(messages).at(-1)).toEqual({ type: 'auto-accepted', summary: '일꾼 띄우기' })
   })
 
+  it.runIf(process.platform === 'darwin')('자동 수락(맥): 셸이 프로젝트 밖에 있을 수 있으면 평범한 명령도 묻는다', async () => {
+    const current = workspace({ autoAccept: 'auto' })
+    const asked = async (isOutside: boolean): Promise<boolean> => {
+      const { hub, children, messages } = setup(current, {
+        scripts: { foldersOf: (_run, path) => (isOutside ? [path, '/'] : [path]), check: async () => null, follow: async () => {}, allow: async () => {} }
+      })
+      await hub.start('t-orch', 'default')
+      children[0].emitLine({ type: 'control_request', request_id: 'p-ls', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, permission_suggestions: [] } })
+      await new Promise((done) => setTimeout(done, 20))
+      return JSON.stringify(messages).includes('"p-ls"')
+    }
+    expect([await asked(false), await asked(true)]).toEqual([false, true])
+  })
+
   it('자동 수락: 바뀐 스크립트를 실행하면 까닭과 함께 묻고, "이 대화 동안 허용"은 앱이 기억한다. 모두 자동 수락은 보지 않는다', async () => {
     let current = workspace({ autoAccept: 'auto' })
     const allowed: (readonly string[])[] = []
@@ -154,6 +169,7 @@ describe('ChatHub', async () => {
     const { hub, children, messages } = setup(workspace(), {
       store: { get: () => current, update: (change) => change(current) },
       scripts: {
+        foldersOf: (_run, path) => [path],
         check: async (_runId, { command }) => (command.includes('gen.js') ? { reason: '바뀐 스크립트', keys: ['file:gen.js'] } : null),
         follow: async (_runId, { command }) => void followed.push(command),
         allow: async (_runId, keys) => void allowed.push(keys)

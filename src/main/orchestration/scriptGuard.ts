@@ -3,10 +3,11 @@
 //
 // 한계: 스크립트가 불러오는 다른 파일(import)과, 시험·빌드가 실행하는 코드의 속은 보지 않는다. (docs/security-model.md)
 import { mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises'
-import { join, win32 } from 'node:path'
+import { join } from 'node:path'
 import { t } from '../../shared/i18n'
 import type { ShellKind } from '../../shared/ipc'
 import { definitionActions, isOrdinaryScript, stepsOf, type Joint, type ScriptAction, type ScriptStep } from '../../shared/scriptRuns'
+import { hostPath } from '../hostPath'
 import { writeWithRetry } from '../safeFile'
 import { cleanLine } from './runModel'
 import { captureFiles, capturePackages, fingerprint, keyOf, mainsOf, nearestPackage, newBaseline, packageFolders, packageName, parseBaseline, readScripts, touchedAt, type ScriptBaseline } from './scriptBaseline'
@@ -69,7 +70,7 @@ const unique = <T>(items: readonly T[]): T[] => [...new Set(items)]
 
 /** 명령에 적힌 경로를 실제 경로로 (Git Bash의 /c/work 는 C:/work) */
 function pathIn(folder: string, path: string, shell: ShellKind): string {
-  return win32.resolve(folder, shell === 'gitbash' ? path.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : path)
+  return hostPath.resolve(folder, shell === 'gitbash' ? path.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : path)
 }
 
 /** 셸이 있을 수 있는 폴더들 */
@@ -214,7 +215,8 @@ export class ScriptGuard {
     await Promise.all(runIds.filter((runId) => !liveRunIds.includes(runId)).map((runId) => this.forget(runId)))
   }
 
-  private foldersOf(runId: string, projectPath: string): readonly string[] {
+  /** 이 대화의 셸이 있을 수 있는 폴더들 */
+  foldersOf(runId: string, projectPath: string): readonly string[] {
     return this.visited.get(runId) ?? [projectPath]
   }
 
@@ -248,15 +250,15 @@ export class ScriptGuard {
     if (!info?.isFile()) return 'missing'
     const key = `file:${keyOf(projectPath, path)}`
     if (baseline?.allowed.includes(key) || (await this.isSame(look, path))) return null
-    const relative = win32.relative(projectPath, path)
-    const name = cleanLine((win32.isAbsolute(relative) ? path : relative).replaceAll('\\', '/'), MAX_NAME)
+    const relative = hostPath.relative(projectPath, path)
+    const name = cleanLine((hostPath.isAbsolute(relative) ? path : relative).replaceAll('\\', '/'), MAX_NAME)
     const isNew = !!baseline && info.birthtimeMs >= baseline.startedAt && baseline.files[keyOf(projectPath, path)] === undefined
     return { text: isNew ? t('대화를 시작한 뒤 새로 생긴 스크립트예요: {0}', name) : t('대화를 시작한 뒤 바뀐 스크립트예요: {0}', name), key }
   }
 
   private async checkScript(look: Look, action: Extract<ScriptAction, { kind: 'script' }>, folders: Folders, isOrdinary = isOrdinaryScript(action.name)): Promise<Found[]> {
     const { name, isEverywhere, only, folder, extra } = action
-    const starts = isEverywhere || only ? await this.packagesNamed(look, isEverywhere ? [] : (only ?? [])) : folder ? folders.map((from) => win32.resolve(from, folder)) : folders
+    const starts = isEverywhere || only ? await this.packagesNamed(look, isEverywhere ? [] : (only ?? [])) : folder ? folders.map((from) => hostPath.resolve(from, folder)) : folders
     const packages = unique((await Promise.all(starts.map(nearestPackage))).filter((path) => path !== null))
     const found: Found[] = []
     for (const path of packages) {
@@ -272,7 +274,7 @@ export class ScriptGuard {
     look.packages ??= packageFolders(look.projectPath)
     const all = await look.packages
     if (wanted.length === 0 || wanted.some((name) => /[*{}!^[\]]|\.\.\./.test(name))) return all
-    const places = wanted.map((name) => win32.resolve(look.projectPath, name).toLowerCase())
+    const places = wanted.map((name) => hostPath.resolve(look.projectPath, name).toLowerCase())
     const names = await Promise.all(all.map(packageName))
     const matched = all.filter((folder, index) => places.includes(folder.toLowerCase()) || wanted.includes(names[index] ?? ''))
     return matched.length > 0 ? matched : all
@@ -282,7 +284,7 @@ export class ScriptGuard {
   private async checkPackage(look: Look, path: string, name: string, extra: readonly string[], isOrdinary: boolean): Promise<Found[]> {
     const now = await readScripts(path)
     // 읽을 수 없게 바뀌었으면 무엇이 실행될지 알 수 없다 (bun은 주석이 든 것도 읽는다)
-    if (!now) return this.checkFile(look, { kind: 'file', path }, [win32.dirname(path)], 'cmd')
+    if (!now) return this.checkFile(look, { kind: 'file', path }, [hostPath.dirname(path)], 'cmd')
     const saved = look.baseline?.packages[keyOf(look.projectPath, path)]
     const before = saved ?? ((await this.isSame(look, path)) ? now : {})
     const has = (script: string): boolean => Object.hasOwn(now, script)
@@ -298,7 +300,7 @@ export class ScriptGuard {
         if (has(part)) found.push(...(await this.checkDefinition(look, path, { part, script, now: now[part], before: before[part], extra: part === name ? extra : [] }, isOrdinary)))
       }
       // start가 없으면 npm은 server.js를 실행한다
-      if (script === 'start' && !has(script) && !isOrdinary) found.push(...(await this.checkFile(look, { kind: 'file', path: 'server.js', isOptional: true }, [win32.dirname(path)], 'cmd')))
+      if (script === 'start' && !has(script) && !isOrdinary) found.push(...(await this.checkFile(look, { kind: 'file', path: 'server.js', isOptional: true }, [hostPath.dirname(path)], 'cmd')))
     }
     return found
   }
@@ -315,7 +317,7 @@ export class ScriptGuard {
     }
     const found: Found[] = []
     // 실행 내용은 갈래를 다 알 수 없으므로 옮겨 간 폴더를 모두 본다
-    let folders: Folders = [win32.dirname(packagePath)]
+    let folders: Folders = [hostPath.dirname(packagePath)]
     for (const action of definitionActions([now, ...extra.map((word) => `"${word}"`)].join(' '))) {
       if (action.kind === 'move') folders = unique([...folders, ...(await tryMove(folders, action.path, 'cmd')).moved])
       else if (action.kind === 'script') found.push(...(await this.checkScript(look, action, folders, isOrdinary || isOrdinaryScript(action.name))))
@@ -328,9 +330,9 @@ export class ScriptGuard {
   private async checkCalled(look: Look, path: string, folders: Folders): Promise<Found[]> {
     const targets = await Promise.all(
       folders.map(async (from) => {
-        const target = win32.resolve(from, path)
+        const target = hostPath.resolve(from, path)
         if (await isFolder(target)) return mainsOf(target)
-        return win32.extname(path) ? [target] : [target, `${target}.js`]
+        return hostPath.extname(path) ? [target] : [target, `${target}.js`]
       })
     )
     const found = await Promise.all(unique(targets.flat()).map((target) => this.changedFile(look, target)))

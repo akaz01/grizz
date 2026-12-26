@@ -9,7 +9,7 @@ import { parseWorkspaceCommand } from '../ipcValidation'
 import { isDirectory } from '../pty/shell'
 import * as model from './workspaceModel'
 import type { WorkspaceStore } from './workspaceStore'
-import { IS_AUTO_ACCEPT_READY, IS_MAC } from '../../shared/platform'
+import { IS_MAC } from '../../shared/platform'
 import { t } from '../../shared/i18n'
 import { hostPath } from '../hostPath'
 
@@ -76,7 +76,6 @@ export function registerWorkspaceIpc({ store, killTab, orchestrator }: Workspace
       case 'setActive':
         return store.update((state) => model.setActive(state, command.projectId, command.tabId))
       case 'setAutoAccept':
-        if (!IS_AUTO_ACCEPT_READY && command.mode !== 'ask') return { ok: false, error: t('맥에서는 아직 매번 물어봐요. 안전 확인이 준비되면 열려요.') }
         return store.update((state) => model.setAutoAccept(state, command.tabId, command.mode, command.isKept))
       case 'startOrchestrator':
         return orchestrator.startOrchestrator(command.projectId)

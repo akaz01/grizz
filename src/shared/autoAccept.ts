@@ -2,6 +2,7 @@
 // ask: 매번 묻기 · auto: 안전하다고 아는 것만 바로 하고 나머지는 묻기 · all: 아무것도 묻지 않기
 //
 // auto의 명령: plainCommand.ts에 적힌 모양과 딱 맞고(KNOWN_COMMAND_BODY), 비밀을 읽지 않을 때만(SECRET_READ_BODY) 묻지 않는다.
+import { isRiskyInZsh } from './zshCommand'
 import {
   DISCARD_BODY,
   HEADS_BODY,
@@ -129,11 +130,23 @@ export const RISKY_COMMAND_BODY = `(?:${[...DELETES, ...GIT_CHANGES, ...REMOTE, 
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
+/** 맥: 적은 글자가 프로젝트 경로와 똑같을 때만 (대소문자를 구분하는 디스크도 있다) */
+function withoutMacProjectPath(command: string, projectPath: string): string {
+  const path = projectPath.normalize('NFC').replace(/\/+$/, '')
+  // 맨 위 폴더 바로 아래(/Users 등)는 떼지 않는다: 컴퓨터의 거의 전체가 프로젝트가 된다
+  // 셸이 큰따옴표 안에서도 바꾸는 글자가 든 경로는 적힌 그대로가 아니다
+  if (path.split('/').length < 3 || /[$`"\\!]/.test(path)) return command
+  const replaceAfter = (text: string, before: string): string => text.replace(new RegExp(String.raw`(${before})${escapeRegExp(path)}(?=$|[\s"';&|/])`, 'g'), '$1.')
+  const quoted = replaceAfter(command, `["']`)
+  return /^[\w./가-힣-]+$/.test(path) ? replaceAfter(quoted, String.raw`^|\s`) : quoted
+}
+
 /**
  * 프로젝트 폴더의 전체 경로를 "."으로 바꾼다. (AI는 프로젝트 안의 파일도 전체 경로로 자주 적는다)
  * 경로에 빈칸이나 & 같은 글자가 있으면 따옴표 안에 적힌 것만: 따옴표가 없으면 셸은 그 글자에서 끊어 읽는다.
  */
 function withoutProjectPath(command: string, projectPath: string, shell: ShellKind): string {
+  if (shell === 'zsh') return withoutMacProjectPath(command, projectPath)
   const parts = projectPath.replace(/[\\/]+$/, '').split(/[\\/]+/)
   // 드라이브만 있는 경로(C:\)는 떼지 않는다: 컴퓨터 전체가 프로젝트가 된다
   if (parts.length < 2) return command
@@ -175,17 +188,26 @@ const UNSAFE_IN_POWERSHELL_BODY = String.raw`\x27[^\x27"]*"[^\x27]*\x27|\| *cat(
 const UNSAFE_IN_POWERSHELL = new RegExp(UNSAFE_IN_POWERSHELL_BODY, 'i')
 
 /**
+ * PowerShell의 이름과 줄임 이름: 맥에는 그런 프로그램이 없고, 널리 쓰는 zsh 꾸러미(oh-my-zsh)가 다른 뜻으로 쓴다.
+ * (gcm = git checkout main, gc = git commit, sl = 다른 프로그램)
+ */
+const UNKNOWN_IN_ZSH = /(?:^|[;&|\r\n]) *(?:gc|gcm|gci|gl|sl|sls|dir|(?:get|set|test|start|select|measure|out|write)-[a-z]+)(?:$|[^A-Za-z0-9_-])/i
+/** 대소문자를 바꿔 쓴 /DEV/NULL 은 버리는 곳이 아니라 파일이다 */
+const OTHER_NULL = /\/dev\/null/i
+
+/**
  * 묻지 않고 실행해도 되는 명령인지. 셸마다 다르게 읽는 것:
- * cmd는 따옴표·이음 글자를 읽는 법이 달라 늘 묻는다. zsh는 맥용 판정이 준비될 때까지 늘 묻는다.
+ * cmd는 따옴표·이음 글자를 읽는 법이 달라 늘 묻는다. zsh는 Bash와 같게 보되, 맥에 없는 이름은 묻는다(UNKNOWN_IN_ZSH).
  * 역슬래시는 PowerShell에서는 경로 구분이라 /로 보고 견주고, Bash에서는 뒤 글자를 숨길 수 있어 그대로 둔다(따옴표 밖이면 묻게 된다).
  * 출력을 버리는 곳은 그 셸의 것만(/dev/null, $null): 다른 셸에서는 진짜 파일이나 빈 이름이 된다.
  * npx로 부르는 도구가 설치되어 있는지는 따로 본다(npxToolsOf).
  */
 export function isPlainCommand(command: unknown, projectPath?: string, shell: ShellKind = 'gitbash'): boolean {
   if (typeof command !== 'string' || !command.trim() || command.length > MAX_AUTO_COMMAND_LENGTH) return false
-  if (shell === 'cmd' || shell === 'zsh' || ESCAPED_QUOTE.test(command) || (shell === 'powershell' && UNSAFE_IN_POWERSHELL.test(command))) return false
+  if (shell === 'cmd' || ESCAPED_QUOTE.test(command) || (shell === 'powershell' && UNSAFE_IN_POWERSHELL.test(command))) return false
+  if (shell === 'zsh' && (isRiskyInZsh(command) || UNKNOWN_IN_ZSH.test(command) || OTHER_NULL.test(command.replaceAll('/dev/null', '')))) return false
   const local = projectPath ? withoutProjectPath(command, projectPath, shell) : command
-  const text = shell === 'gitbash' ? local : local.replaceAll('\\', '/')
+  const text = shell === 'powershell' ? local.replaceAll('\\', '/') : local
   if (text.toLowerCase().includes(shell === 'powershell' ? '/dev/null' : '$null')) return false
   return KNOWN_COMMAND.test(text) && !SECRET_READ.test(text) && startsWithKnownTools(text)
 }

@@ -232,7 +232,6 @@ export const EN_UI = {
   '{0} 다시 열기 (돌던 작업은 멈춰요)': 'Reopen {0} (stops what’s running in it)',
   '{0} 다시 열기': 'Reopen {0}',
   '터미널: 어느 프로젝트에서든 늘 쓸 수 있어요 (홈 폴더에서 시작) · Ctrl+`': 'Terminal: always available from any project (starts in your home folder) · Ctrl+`',
-  '맥에서는 아직 매번 물어봐요. 안전 확인이 준비되면 열려요.': 'On Mac, Grizz asks every time for now. This opens once the safety checks are ready.',
   '프로젝트 목록 펴기': 'Show project list',
   '프로젝트 목록 펴기 (Ctrl+Shift+B)': 'Show project list (Ctrl+Shift+B)',
   '허락 필요 {0}개, 누르면 그 탭으로': 'Needs your OK: {0}. Click to go to that tab',

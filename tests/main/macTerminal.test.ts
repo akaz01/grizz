@@ -13,11 +13,8 @@ import { readRunText, runFolderOf } from '../../src/main/orchestration/runFiles'
 import { resolveShellLaunch, type ShellEnvironment } from '../../src/main/pty/shell'
 import { mergeSettings, parseSettings } from '../../src/main/settings/settingsModel'
 import { quoteShellArg } from '../../src/main/workspace/shellQuote'
-import { withoutAutoAccept } from '../../src/main/workspace/workspaceModel'
-import { isPlainCommand } from '../../src/shared/autoAccept'
 import { isControlPipe } from '../../src/shared/control'
 import { DEFAULT_SETTINGS, MAC_SHELL_KINDS } from '../../src/shared/settings'
-import type { WorkspaceState } from '../../src/shared/workspace'
 
 const env: ShellEnvironment = { findExecutable: () => null, fileExists: () => false }
 const isMac = process.platform === 'darwin'
@@ -110,18 +107,6 @@ describe.runIf(isMac)('mterm exec: 숨은 zsh', () => {
     const grandchild = result.ok ? Number(result.data.output.trim()) : 0
     expect(grandchild).toBeGreaterThan(1)
     await expect.poll(() => spawnSync('/bin/ps', ['-p', String(grandchild)]).status).toBe(1)
-  })
-})
-
-describe('맥에서는 자동 수락을 하지 않는다', () => {
-  it('zsh 명령은 아직 판정하지 않으므로 늘 묻는다', () => {
-    for (const command of ['git status', 'npm test', 'ls']) expect(isPlainCommand(command, '/Users/me/shop', 'zsh')).toBe(false)
-  })
-
-  it('저장된 자동 수락을 모두 매번 묻기로 돌리고, 나머지는 그대로 둔다', () => {
-    const boss = { id: 't1', projectId: 'p1', title: '지휘', kind: 'claude' as const, role: 'orchestrator' as const, runId: 'r-1' }
-    const state = { version: 1, projects: [], tabs: [{ ...boss, autoAccept: 'all', acceptBefore: 'auto', isAcceptKept: true }], activeProjectId: null } as unknown as WorkspaceState
-    expect(withoutAutoAccept(state).tabs).toEqual([boss])
   })
 })
 

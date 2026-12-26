@@ -6,14 +6,17 @@
 // - 사용자의 Codex 설정 파일(~/.codex)은 읽지도 고치지도 않는다. hook은 그 실행에만 `-c`로 준다.
 import { spawn } from 'node:child_process'
 import { lstat, mkdir, realpath } from 'node:fs/promises'
-import { dirname, join, win32 } from 'node:path'
+import { dirname, join, posix, win32 } from 'node:path'
 import type { Result } from '../../shared/ipc'
+import { HOST_PLATFORM, IS_MAC, type HostPlatform } from '../../shared/platform'
+import { hostPath, nameForm } from '../hostPath'
 import { writeIfChanged, type CliPaths } from '../control/cliInstall'
 import { CODEX_ROOT_ENV } from './codexHookRules'
+import { isMacHookCommand, macCodexHookLauncher, macHookCommand } from './macHooks'
 import { t, type TextKey } from '../../shared/i18n'
 
 /** hook 실행 파일 이름 (userData\bin 에 둔다) */
-export const CODEX_HOOK_LAUNCHER = 'grizz-codex-hook.cmd'
+export const CODEX_HOOK_LAUNCHER = IS_MAC ? 'grizz-codex-hook' : 'grizz-codex-hook.cmd'
 /** Codex가 hook 하나를 기다리는 최대 시간(초). (Codex 문서의 hook 설정 칸 timeout) */
 export const CODEX_HOOK_TIMEOUT_SECONDS = 60
 /** hook 명령에 그대로 쓸 수 있는 절대 경로: 공백·따옴표·한글 없는 ASCII */
@@ -96,7 +99,8 @@ export function shortPathOf(path: string, comspec: string): Promise<string | nul
 }
 
 /** hook 명령: 그대로 쓸 수 있는 절대 경로, 아니면 짧은 이름 경로. 둘 다 안 되면 null (이름만 쓰는 방식은 쓰지 않는다) */
-export async function resolveHookCommand(launcherPath: string, comspec: string): Promise<string | null> {
+export async function resolveHookCommand(launcherPath: string, comspec: string, platform: HostPlatform = HOST_PLATFORM): Promise<string | null> {
+  if (platform === 'darwin') return macHookCommand(launcherPath)
   if (isPlainAbsolute(launcherPath)) return launcherPath
   return shortPathOf(launcherPath, comspec)
 }
@@ -106,12 +110,15 @@ export async function resolveHookCommand(launcherPath: string, comspec: string):
  * TOML 작은따옴표 글만 쓴다: 큰따옴표는 PowerShell 5.1이 실행 파일에 넘길 때 벗겨지고, ^ $ 는 cmd(codex.cmd)가 바꾼다.
  */
 export function codexHooksConfig(hookCommand: string): string | null {
-  if (!HOOK_COMMAND_CHARS.test(hookCommand)) return null
+  if (!HOOK_COMMAND_CHARS.test(hookCommand) && !isMacHookCommand(hookCommand)) return null
   return `hooks.PreToolUse=[{matcher='.*',hooks=[{type='command',command='${hookCommand}',timeout=${CODEX_HOOK_TIMEOUT_SECONDS}}]}]`
 }
 
-const sameFolder = (a: string, b: string): boolean =>
-  win32.normalize(a).replace(/[\\/]+$/, '').toLowerCase() === win32.normalize(b).replace(/[\\/]+$/, '').toLowerCase()
+/** 맥에는 대소문자를 구분하는 디스크도 있어 그대로 견준다 (다르게 보면 띄우지 않을 뿐이다) */
+function sameFolder(a: string, b: string): boolean {
+  const [first, second] = [a, b].map((path) => nameForm(hostPath.normalize(path).replace(/[\\/]+$/, '')))
+  return IS_MAC ? first === second : first.toLowerCase() === second.toLowerCase()
+}
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -124,7 +131,7 @@ async function exists(path: string): Promise<boolean> {
 
 /** start와 그 위 폴더들(드라이브 끝까지)에서, 홈을 뺀 첫 `.codex` (파일·폴더 상관없이 있기만 하면) */
 async function firstCodexFolder(start: string, isHome: (folder: string) => boolean): Promise<string | null> {
-  for (let dir = win32.resolve(start); ; dir = dirname(dir)) {
+  for (let dir = hostPath.resolve(start); ; dir = dirname(dir)) {
     const folder = join(dir, '.codex')
     if (!isHome(folder) && (await exists(folder))) {
       const real = await realpath(folder).catch(() => folder)
@@ -160,6 +167,7 @@ function answerOf(code: number | null, output: string): HookAnswer {
 }
 
 export interface HookRunEnv {
+  /** hook 명령을 부르는 셸: cmd, 맥은 사용자의 로그인 셸 */
   comspec: string
   /** 탭과 같은 현재 폴더 (프로젝트) */
   cwd: string
@@ -167,7 +175,10 @@ export interface HookRunEnv {
   env: Record<string, string | undefined>
 }
 
-/** Codex에 줄 hook 명령 글자를 그대로 cmd /C 로 한 번 돌려 판정을 받는다. */
+/**
+ * Codex에 줄 hook 명령 글자를 그대로 cmd /C 로(맥은 Codex처럼 사용자의 로그인 셸 -c 로) 한 번 돌려 판정을 받는다.
+ * 맥: 셸 설정(.zshenv)이 글을 찍으면 Codex가 막음 판정을 읽지 못하고 명령을 실행한다(실측). 여기서도 똑같이 못 읽으므로 띄우지 않게 된다.
+ */
 export function runCodexHookOnce(hookCommand: string, input: string, run: HookRunEnv): Promise<HookAnswer> {
   return new Promise((resolve) => {
     let settled = false
@@ -177,7 +188,7 @@ export function runCodexHookOnce(hookCommand: string, input: string, run: HookRu
       clearTimeout(timer)
       resolve(value)
     }
-    const child = spawn(run.comspec, ['/d', '/c', hookCommand], {
+    const child = spawn(run.comspec, IS_MAC ? ['-c', hookCommand] : ['/d', '/c', hookCommand], {
       cwd: run.cwd,
       env: run.env,
       windowsHide: true,
@@ -202,25 +213,27 @@ const toolInput = (tool: string, command: string, cwd: string): string =>
 const patchOf = (path: string): string => ['*** Begin Patch', `*** Add File: ${path}`, '+x', '*** End Patch'].join('\n')
 
 /** 자체 확인 표본과 기대 판정 (root: 그 프로젝트의 실제 경로) */
-export function selfTestSamples(root: string): { input: string; expected: HookAnswer }[] {
+export function selfTestSamples(root: string, platform: HostPlatform = HOST_PLATFORM): { input: string; expected: HookAnswer }[] {
+  // 맥의 읽기 명령은 전체 경로만 받는데, 프로젝트 경로에 받지 않는 글자가 있을 수 있어 pwd로 본다
+  const [reading, deleting] = platform === 'darwin' ? ['pwd', 'rm x'] : ['Get-Content README.md', 'Remove-Item x']
   const samples: { input: string; expected: HookAnswer }[] = [
     { input: toolInput('Bash', 'mterm status', root), expected: 'none' },
-    { input: toolInput('Bash', 'Get-Content README.md', root), expected: 'none' },
-    { input: toolInput('Bash', 'Remove-Item x', root), expected: 'deny' },
+    { input: toolInput('Bash', reading, root), expected: 'none' },
+    { input: toolInput('Bash', deleting, root), expected: 'deny' },
     { input: toolInput('Bash', "rg '--pre' x y README.md", root), expected: 'deny' },
     { input: '{"tool_name": "Bash", broken', expected: 'deny' },
     { input: toolInput('apply_patch', patchOf('.multiterm/runs/self-test.md'), root), expected: 'none' },
     { input: toolInput('apply_patch', patchOf('.codex/hooks.json'), root), expected: 'deny' },
     { input: toolInput('web_search', 'x', root), expected: 'deny' }
   ]
-  const parent = dirname(root)
-  if (parent !== root) samples.push({ input: toolInput('Bash', 'Get-Content README.md', parent), expected: 'deny' })
+  const parent = (platform === 'darwin' ? posix : win32).dirname(root)
+  if (parent !== root) samples.push({ input: toolInput('Bash', reading, parent), expected: 'deny' })
   return samples
 }
 
 /** 표본을 모두 돌려 기대와 같은지 */
-export async function selfTestCodexHook(root: string, run: (input: string) => Promise<HookAnswer>): Promise<boolean> {
-  const samples = selfTestSamples(root)
+export async function selfTestCodexHook(root: string, run: (input: string) => Promise<HookAnswer>, platform: HostPlatform = HOST_PLATFORM): Promise<boolean> {
+  const samples = selfTestSamples(root, platform)
   const answers = await Promise.all(samples.map((sample) => run(sample.input).catch((): HookAnswer => null)))
   return answers.every((answer, index) => answer === samples[index].expected)
 }
@@ -259,7 +272,7 @@ export class CodexOrchestratorGuard {
     const launcherPath = join(binDir, CODEX_HOOK_LAUNCHER)
     try {
       await mkdir(binDir, { recursive: true })
-      await writeIfChanged(launcherPath, codexHookLauncher(await this.asciiPaths()))
+      await writeIfChanged(launcherPath, IS_MAC ? macCodexHookLauncher(this.options.paths, CODEX_HOOK_FALLBACK_DENY) : codexHookLauncher(await this.asciiPaths()))
     } catch {
       return { ok: false, error: t(LAUNCHER_NOT_WRITTEN) }
     }
@@ -289,7 +302,7 @@ export class CodexOrchestratorGuard {
   private realSelfTest(hookCommand: string, root: string, binDir: string): Promise<boolean> {
     // Windows의 환경 변수 이름은 대소문자를 구분하지 않으므로 이미 있는 PATH(Path) 이름을 그대로 쓴다.
     const pathKey = Object.keys(process.env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
-    const env = { ...process.env, [pathKey]: `${binDir};${process.env[pathKey] ?? ''}`, ...codexTabEnv(root) }
+    const env = { ...process.env, [pathKey]: `${binDir}${hostPath.delimiter}${process.env[pathKey] ?? ''}`, ...codexTabEnv(root) }
     return selfTestCodexHook(root, (input) => runCodexHookOnce(hookCommand, input, { comspec: this.options.comspec, cwd: root, env }))
   }
 }

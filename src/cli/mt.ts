@@ -1,7 +1,6 @@
 // 탭 안에서 실행하는 `mterm` 명령. 멀티텀의 통로에 요청 한 줄을 보내고 응답 한 줄을 출력한다.
 // 앱 실행 파일을 Node처럼 돌려 실행된다. (ELECTRON_RUN_AS_NODE=1, mterm.cmd / mterm 이 대신 켜 준다)
 import { randomBytes } from 'node:crypto'
-import { connect } from 'node:net'
 import {
   CLI_NAME,
   clientTimeoutMs,
@@ -19,6 +18,7 @@ import {
 import { readSignedReply, signEnvelope } from '../main/control/mailboxSignature'
 import { parseArgv } from './argv'
 import { sendViaMailbox } from './mailboxClient'
+import { sendToPipe } from './pipeClient'
 
 const EXIT_OK = 0
 const EXIT_REFUSED = 1
@@ -39,32 +39,6 @@ function print(response: ControlResponse): void {
 function fail(message: string, code: number): never {
   print({ ok: false, error: message })
   process.exit(code)
-}
-
-function send(pipe: string, line: string, timeoutMs: number): Promise<ControlResponse> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(pipe)
-    let received = ''
-    const timer = setTimeout(() => {
-      socket.destroy()
-      reject(new Error('timed out waiting for Grizz'))
-    }, timeoutMs)
-    socket.setEncoding('utf8')
-    socket.on('connect', () => socket.write(`${line}\n`))
-    socket.on('data', (chunk: string) => (received += chunk))
-    socket.on('error', (error) => {
-      clearTimeout(timer)
-      reject(error)
-    })
-    socket.on('close', () => {
-      clearTimeout(timer)
-      try {
-        resolve(JSON.parse(received.trim()) as ControlResponse)
-      } catch {
-        reject(new Error('Grizz closed the connection without a valid answer'))
-      }
-    })
-  })
 }
 
 interface Request {
@@ -101,7 +75,7 @@ async function sendAnyWay(request: Request): Promise<ControlResponse> {
   if (mailbox && process.env.MTERM_TRANSPORT === 'mailbox') return viaMailbox()
   const { pipe, token, command, args, timeoutMs } = request
   try {
-    return await send(pipe, JSON.stringify({ token, command, args }), timeoutMs)
+    return await sendToPipe(pipe, JSON.stringify({ token, command, args }), timeoutMs)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     if (mailbox && (code === 'EPERM' || code === 'EACCES')) return viaMailbox()

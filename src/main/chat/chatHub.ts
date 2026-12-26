@@ -1,6 +1,7 @@
 // 지휘 탭마다 Claude 채팅을 하나씩 켜고, 오간 사건을 기억해 화면에 보낸다.
 import type { ChatDecision, ChatEvent, ChatEventMessage, ChatHistory, ChatModel, ChatResult } from '../../shared/chat'
 import type { Result } from '../../shared/ipc'
+import { IS_MAC } from '../../shared/platform'
 import type { Project, TerminalTab, WorkspaceState } from '../../shared/workspace'
 import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
@@ -10,8 +11,6 @@ import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
 import type { ScriptGuard } from '../orchestration/scriptGuard'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
 import { t } from '../../shared/i18n'
-import { IS_ORCHESTRATOR_READY } from '../../shared/platform'
-import { ORCHESTRATOR_NOT_READY } from '../orchestration/notReady'
 
 /** 기억해 두는 사건 수 (화면을 다시 열 때 보여 줄 만큼) */
 const MAX_LOG_EVENTS = 1500
@@ -49,7 +48,7 @@ export interface ChatHubDeps {
   spawnChild?(file: string, args: string[], options: { cwd: string; env: Record<string, string> }): ChatChild
   loadTranscript?(sessionId: string): ChatEvent[]
   /** 자동 수락에서, 대화를 시작한 뒤 바뀐 스크립트를 실행하는지 본다 (없으면 보지 않는다) */
-  scripts?: Pick<ScriptGuard, 'check' | 'follow' | 'allow'>
+  scripts?: Pick<ScriptGuard, 'check' | 'follow' | 'allow' | 'foldersOf'>
   /** 지휘자가 하던 답을 마쳤거나 꺼졌다 */
   onSettled?(tabId: string): void
   /** 사용자가 멈췄거나 오류로 끝났다(true) · 사용자가 다시 말했다(false) */
@@ -143,8 +142,10 @@ export class ChatHub {
   /** 물을 때마다 지금 고른 값을 본다. (대화 중에 바꾸면 다음 요청부터 바로 적용된다) */
   private verdict({ id, runId }: TerminalTab, toolName: string, input: unknown, projectPath: string): AcceptVerdict | Promise<AcceptVerdict> {
     const mode = autoAcceptOf(this.deps.store.get(), id)
-    const isAccepted = acceptsTool(mode, toolName, input, projectPath)
     const { scripts } = this.deps
+    // 맥: 앞의 명령이 옮겨 간 폴더에서도 안전해야 한다 (같은 이름이 거기서는 밖을 가리키는 링크일 수 있다)
+    const folders = IS_MAC && runId ? scripts?.foldersOf(runId, projectPath) : undefined
+    const isAccepted = acceptsTool(mode, toolName, input, projectPath, folders)
     const shell = shellCommandOf(toolName, input)
     if (!scripts || !runId || !shell) return { isAccepted }
     const question = { ...shell, projectPath }
@@ -169,7 +170,7 @@ export class ChatHub {
   private launch(tabId: string, entry: Entry, tab: TerminalTab, cwd: string): ChatResult {
     const claude = this.deps.findClaude()
     if (!claude) {
-      const message = !IS_ORCHESTRATOR_READY ? t(ORCHESTRATOR_NOT_READY) : t('Claude Code를 찾지 못했어요. 설치했는지 확인하거나, 위쪽의 [터미널로 보기]를 써 주세요.')
+      const message = t('Claude Code를 찾지 못했어요. 설치했는지 확인하거나, 위쪽의 [터미널로 보기]를 써 주세요.')
       this.record(tabId, { type: 'status', status: 'error', message })
       return { ok: false, error: message }
     }

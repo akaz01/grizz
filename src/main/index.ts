@@ -18,7 +18,7 @@ import { ScriptApproval } from './orchestration/scriptApproval'
 import { ScriptGuard } from './orchestration/scriptGuard'
 import { prepareAgySettings } from './orchestration/agySettings'
 import type { ApprovalOutcome, ApprovalRequest } from './orchestration/approvalQueue'
-import { autoAcceptOf, withoutAutoAccept } from './workspace/workspaceModel'
+import { autoAcceptOf } from './workspace/workspaceModel'
 import { createCodexGuard, createHiddenRunner } from './orchestration/codexSetup'
 import { buildShellEnv } from './pty/ptyManager'
 import { ControlMailboxes } from './control/controlMailbox'
@@ -52,7 +52,7 @@ import { createGithubUpdater } from './update/githubUpdater'
 import { broadcastUpdate, registerUpdateIpc } from './update/updateIpc'
 import { UpdateManager, type Updater } from './update/updateManager'
 import { WorkspaceStore } from './workspace/workspaceStore'
-import { IS_AUTO_ACCEPT_READY, IS_MAC, IS_ORCHESTRATOR_READY } from '../shared/platform'
+import { IS_AGY_ROLE_READY, IS_MAC } from '../shared/platform'
 import { getLanguage, languageOf, setLanguage, t, type Language } from '../shared/i18n'
 
 /** 위 막대 높이 (화면의 --bar-height 와 같아야 창 버튼이 막대에 자연스럽게 붙는다) */
@@ -102,8 +102,7 @@ if (FAKE_MIC_WAV) {
 function findClaude(): ClaudeLaunch | null {
   if (FAKE_CLAUDE_SCRIPT) return { file: process.execPath, prefixArgs: [FAKE_CLAUDE_SCRIPT], env: { ELECTRON_RUN_AS_NODE: '1' } }
   // 자동 테스트는 실제 Claude를 절대 켜지 않는다.
-  // 준비되지 않은 컴퓨터에서는 Claude를 찾더라도 지휘 채팅을 켜지 않는다.
-  if (IS_E2E || !IS_ORCHESTRATOR_READY) return null
+  if (IS_E2E) return null
   const exe = findClaudeExecutable()
   return exe ? { file: exe, prefixArgs: [] } : null
 }
@@ -311,8 +310,6 @@ if (!app.requestSingleInstanceLock()) {
     const settings = await SettingsStore.open(join(app.getPath('userData'), 'settings.json'), undefined, systemLanguage)
     setLanguage(settings.get().language)
     const store = await WorkspaceStore.open(join(app.getPath('userData'), 'workspace.json'))
-    // 다른 컴퓨터에서 가져온 목록에 자동 수락이 켜져 있어도, 안전 판정이 없는 맥에서는 묻는다.
-    if (!IS_AUTO_ACCEPT_READY) store.update((state) => ({ ok: true, data: withoutAutoAccept(state) }))
     void useUserPath()
     const shellEnv = createSystemShellEnvironment()
     // 탭 안의 `mterm` 명령이 접속할 통로. 실패해도 앱은 그대로 쓸 수 있다.
@@ -380,13 +377,13 @@ if (!app.requestSingleInstanceLock()) {
       askLimitApproval: (request, runId) => askOrAccept({ kind: 'limit', ...request }, runId),
       askRelayApproval: (request, runId) => askOrAccept({ kind: 'relay', ...request }, runId),
       // 앱 시험은 이 컴퓨터에 무엇이 설치되어 있는지와 상관없이 같아야 한다
-      isAgentInstalled: IS_E2E ? undefined : (agent) => isAgentInstalled(agent),
+      isAgentInstalled: IS_E2E ? undefined : (agent) => (agent !== 'agy' || IS_AGY_ROLE_READY) && isAgentInstalled(agent),
       cancelApprovals: (runId) => askApproval.cancelGroup(runId),
       defaultShell: () => settings.get().defaultShell,
       publishRuns,
       worktreesRoot,
       // 앱 시험에서는 진짜 agy를 부르지 않는다
-      readAgyModels: !app.isPackaged && process.env.MULTITERM_E2E === '1' ? undefined : createAgyModelReader(),
+      readAgyModels: !app.isPackaged && process.env.MULTITERM_E2E === '1' || !IS_AGY_ROLE_READY ? undefined : createAgyModelReader(),
       runHidden: createHiddenRunner(shellEnv)
     })
     registerOrchestrationIpc(orchestrator)
@@ -413,12 +410,13 @@ if (!app.requestSingleInstanceLock()) {
     // 터미널로 보는 Claude 지휘자의 셸 명령 확인 hook: 설정 파일을 만들고, 이 컴퓨터에서 제대로 도는지 미리 한 번 확인한다. (뒤에서)
     const orchestratorHook = new OrchestratorHook({
       dir: app.getPath('userData'),
-      powershellPath: windowsPowerShellPath(process.env.SystemRoot)
+      powershellPath: windowsPowerShellPath(process.env.SystemRoot),
+      ...(IS_MAC ? { mac: { executable: process.execPath, script: join(__dirname, 'claudeHook.js') } } : {})
     })
-    if (IS_ORCHESTRATOR_READY) void orchestratorHook.prepare()
+    void orchestratorHook.prepare()
     // Codex 지휘자의 셸 명령 hook: 실행 파일을 만들고 이 컴퓨터에서 제대로 막는지 미리 한 번 확인한다. (뒤에서)
     const codexGuard = createCodexGuard(app.getPath('userData'), __dirname)
-    if (IS_ORCHESTRATOR_READY) void codexGuard.prepare()
+    void codexGuard.prepare()
     let watchChatReturn: (tabId: string) => () => boolean = () => () => false
     const ptyIpc = registerPtyIpc(
       store,

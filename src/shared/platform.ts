@@ -15,10 +15,7 @@ export const HOST_PLATFORM: HostPlatform =
 export const IS_MAC = HOST_PLATFORM === 'darwin'
 
 /**
- * 자동 수락을 쓸 수 있는지. 명령과 경로의 안전 판정이 아직 Windows 셸에 맞춰져 있어서,
- * 맥용 판정이 준비될 때까지 맥에서는 늘 묻는다.
+ * Gemini(agy)에게 Orchestrator·일꾼을 맡길 수 있는지. (보통 agy 탭은 어디서나 쓸 수 있다)
+ * agy는 hook이 아니라 권한 규칙으로 묻게 하는데, 그 규칙이 맥에서도 그대로 지켜지는지 아직 실제로 확인하지 못했다.
  */
-export const IS_AUTO_ACCEPT_READY = !IS_MAC
-
-/** Orchestrator를 (터미널로든 채팅으로든) 띄울 수 있는지. 명령 확인 장치(hook)가 아직 PowerShell·cmd로만 만들어져 있다. */
-export const IS_ORCHESTRATOR_READY = !IS_MAC
+export const IS_AGY_ROLE_READY = !IS_MAC

@@ -21,6 +21,7 @@ import {
   type HookAnswer
 } from '../../src/main/orchestration/codexOrchestratorGuard'
 import { validateCommand } from '../../src/main/pty/shell'
+import { IS_WINDOWS } from './hostShell'
 import { ROLE_KICKOFF, tabCommand } from '../../src/main/workspace/workspaceModel'
 import type { TerminalTab } from '../../src/shared/workspace'
 
@@ -56,7 +57,7 @@ describe('hook 실행 파일과 hooks 값', () => {
     expect(JSON.parse(CODEX_HOOK_FALLBACK_DENY).hookSpecificOutput.permissionDecision).toBe('deny')
   })
 
-  it('hook 프로그램을 돌리지 못하면(실행 파일 없음) 실제 cmd에서 막음 판정을 내고 0으로 끝난다 (Codex는 오류 코드만으론 막지 않음)', () => {
+  it.runIf(IS_WINDOWS)('hook 프로그램을 돌리지 못하면(실행 파일 없음) 실제 cmd에서 막음 판정을 내고 0으로 끝난다 (Codex는 오류 코드만으론 막지 않음)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'codex-hook-fallback-'))
     try {
       const launcher = join(dir, 'hook.cmd')
@@ -71,13 +72,13 @@ describe('hook 실행 파일과 hooks 값', () => {
 
   it('hook 명령은 공백·한글 없는 절대 경로만: 이름만 쓰는 방식은 쓰지 않는다', async () => {
     expect(isPlainAbsolute(HOOK)).toBe(true)
-    expect(await resolveHookCommand(HOOK, COMSPEC)).toBe(HOOK)
+    expect(await resolveHookCommand(HOOK, COMSPEC, 'win32')).toBe(HOOK)
     expect(codexHooksConfig(CODEX_HOOK_LAUNCHER)).toBeNull()
     expect(isPlainAbsolute(`${BS}${BS}srv${BS}share${BS}x.cmd`)).toBe(false)
     expect(isPlainAbsolute(win32.join(`C:/${'a'.repeat(200)}`, 'x.cmd'))).toBe(false)
   })
 
-  it('공백·한글이 있는 경로는 짧은 이름(8.3)으로 바꾸고, 얻지 못하면 null (그때는 Codex 지휘자를 띄우지 않는다)', async () => {
+  it.runIf(IS_WINDOWS)('공백·한글이 있는 경로는 짧은 이름(8.3)으로 바꾸고, 얻지 못하면 null (그때는 Codex 지휘자를 띄우지 않는다)', async () => {
     for (const folder of ['with space', '한글폴더']) {
       const dir = make(folder)
       const file = join(dir, CODEX_HOOK_LAUNCHER)
@@ -168,12 +169,12 @@ describe('findProjectCodexConfig', () => {
 describe('자체 확인과 준비', () => {
   it('표본이 모두 기대대로일 때만 참 (프로젝트 밖 cwd·따옴표 친 rg 인자·.codex 패치·모르는 도구 표본 포함)', async () => {
     const root = `C:${BS}proj`
-    const samples = selfTestSamples(root)
+    const samples = selfTestSamples(root, 'win32')
     expect(samples.some((sample) => sample.input.includes('web_search') && sample.expected === 'deny')).toBe(true)
     expect(samples.some((sample) => sample.input.includes('.codex') && sample.expected === 'deny')).toBe(true)
     expect(samples.some((sample) => sample.input.includes('"cwd":"C:\\\\"') && sample.expected === 'deny')).toBe(true)
     const right = async (input: string): Promise<HookAnswer> => samples.find((sample) => sample.input === input)?.expected ?? null
-    expect(await selfTestCodexHook(root, right)).toBe(true)
+    expect(await selfTestCodexHook(root, right, 'win32')).toBe(true)
     expect(await selfTestCodexHook(root, async () => 'allow')).toBe(false)
     expect(await selfTestCodexHook(root, async () => null)).toBe(false)
     expect(await selfTestCodexHook(root, async () => Promise.reject(new Error('x')))).toBe(false)

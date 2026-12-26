@@ -1,4 +1,5 @@
 // 지휘자·일꾼 안내문에 꼭 있어야 하는 규칙이 빠지지 않았는지 확인한다. (문장을 고쳐도 뜻이 남도록 핵심 낱말만 본다)
+import { isMacReadOnlyCommand } from '../../src/main/orchestration/macReadOnly'
 import { describe, expect, test } from 'vitest'
 import { chatOrchestratorPrompt, orchestratorGuide, workerGuide } from '../../src/main/orchestration/guideText'
 import { RUN_LIMITS } from '../../src/main/orchestration/runModel'
@@ -250,7 +251,7 @@ describe('일꾼 안내문', () => {
 })
 
 describe('mterm exec 안내 (Codex 지휘자 확인 장치)', () => {
-  const codex = orchestratorGuide('r-0123abcd', 'codex')
+  const codex = orchestratorGuide('r-0123abcd', 'codex', 'win32')
 
   test('Claude·Codex 지휘자 모두 mterm exec 쓰는 법과 결과가 자료라는 점을 안다', () => {
     for (const text of [guide, codex]) {
@@ -270,6 +271,17 @@ describe('mterm exec 안내 (Codex 지휘자 확인 장치)', () => {
     expect(codex).toMatch(/Values never start with -/)
     expect(codex).toMatch(/apply_patch may only edit files inside the project/)
     expect(codex).not.toMatch(/confirmed by the user every time\./)
+  })
+
+  test('맥의 Codex 지휘자에게는 전체 경로만 쓰는 zsh 명령을 알리고, 적힌 모양은 실제로 통과한다', () => {
+    const mac = orchestratorGuide('r-0123abcd', 'codex', 'darwin')
+    expect(mac).toMatch(/BLOCKS every other shell command/)
+    expect(mac).toMatch(/Relative paths are blocked/)
+    expect(mac).toMatch(/default terminal of the user \(zsh;/)
+    expect(mac).not.toMatch(/PowerShell|Get-Content/)
+    const context = { root: '/Users/me/shop', cwd: '/Users/me/shop' }
+    const samples = ['cat -n /Users/me/shop/a', 'head -n 5 /Users/me/shop/a', 'tail /Users/me/shop/a', 'ls -la /Users/me/shop', 'wc -l /Users/me/shop/a', 'pwd', 'rg -n -i -l -F -w -c x /Users/me/shop']
+    expect(samples.filter((command) => !isMacReadOnlyCommand(command, context))).toEqual([])
   })
 
   test('Claude 지휘자 안내는 그대로: 그 밖의 셸 명령은 사용자가 매번 확인한다', () => {

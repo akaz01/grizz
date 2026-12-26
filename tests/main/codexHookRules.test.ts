@@ -6,7 +6,7 @@ import { codexHookVerdict, DENY_REASON, hookOutputText, patchTargets, type HookC
 const BS = String.fromCharCode(0x5c)
 const ROOT = ['C:', 'proj'].join(BS)
 const at = (...parts: string[]): string => parts.join(BS)
-const CONTEXT: HookContext = { root: ROOT }
+const CONTEXT: HookContext = { platform: 'win32', root: ROOT }
 const call = (tool: string, input: unknown, cwd: unknown = ROOT): string => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, cwd })
 const bash = (command: unknown, cwd: unknown = ROOT): string => call('Bash', { command }, cwd)
 const patch = (...headers: string[]): string => ['*** Begin Patch', ...headers.flatMap((header) => [header, '+x']), '*** End Patch'].join('\n')
@@ -35,13 +35,13 @@ describe('셸 명령 (Bash)', () => {
 
   it('프로젝트 폴더 값이 없거나 이상하면 읽기 명령은 막고, mterm 명령은 그대로 판정한다 (앱이 토큰으로 다시 확인)', () => {
     for (const root of [undefined, '', 'relative', at('C:', 'a', '..', 'b')]) {
-      expect(decide(bash('Get-Content README.md'), { root })).toBe('deny')
-      expect(decide(bash('mterm status'), { root })).toBe('allow')
+      expect(decide(bash('Get-Content README.md'), { ...CONTEXT, root })).toBe('deny')
+      expect(decide(bash('mterm status'), { ...CONTEXT, root })).toBe('allow')
     }
   })
 
   it('rg 설정 파일 환경 변수가 있으면 rg는 막는다', () => {
-    expect(decide(bash('rg foo'), { root: ROOT, hasRipgrepConfig: true })).toBe('deny')
+    expect(decide(bash('rg foo'), { ...CONTEXT, hasRipgrepConfig: true })).toBe('deny')
   })
 })
 
@@ -110,14 +110,14 @@ describe('파일 고치기 (apply_patch)', () => {
 
   it('명령 폴더가 프로젝트 밖이거나, 프로젝트 폴더 값이 없거나, 링크를 따라가면 밖이면 막는다', () => {
     expect(decide(applyPatch(patch('*** Add File: notes.txt'), 'C:/'))).toBe('deny')
-    expect(decide(applyPatch(patch('*** Add File: notes.txt')), { root: undefined })).toBe('deny')
+    expect(decide(applyPatch(patch('*** Add File: notes.txt')), { ...CONTEXT, root: undefined })).toBe('deny')
     const link = at(ROOT, 'link')
     const realPath = (path: string): string | null => {
       if (path.toLowerCase().startsWith(link.toLowerCase())) return `C:${BS}Windows${path.slice(link.length)}`
       return path.toLowerCase().startsWith(ROOT.toLowerCase()) && !path.endsWith('.md') ? path : null
     }
-    expect(decide(applyPatch(patch('*** Add File: link/new.md')), { root: ROOT, realPath })).toBe('deny')
-    expect(decide(applyPatch(patch('*** Add File: src/new.md')), { root: ROOT, realPath })).toBe('none')
+    expect(decide(applyPatch(patch('*** Add File: link/new.md')), { ...CONTEXT, realPath })).toBe('deny')
+    expect(decide(applyPatch(patch('*** Add File: src/new.md')), { ...CONTEXT, realPath })).toBe('none')
   })
 
   it('패치 원문이 글이 아니거나 모양을 모르면 막는다', () => {

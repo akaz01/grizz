@@ -6,26 +6,26 @@ import { win32 } from 'node:path'
 
 const BACKSLASH = String.fromCharCode(0x5c)
 /** 명령 전체의 최대 길이 (셸 규칙과 같다) */
-const MAX_LENGTH = 500
+export const MAX_LENGTH = 500
 /** 쓸 수 있는 글자: 보이는 ASCII와 공백, 한글 음절. (줄바꿈·탭·제어 글자·전각 기호·방향 글자·굽은 따옴표는 모두 거짓) */
-const ALLOWED_CHARS = /^[\x20-\x7E\uAC00-\uD7A3]+$/
+export const ALLOWED_CHARS = /^[\x20-\x7E\uAC00-\uD7A3]+$/
 /**
  * 어디에도(따옴표 안에도) 올 수 없는 글자: 명령 잇기·파이프·리다이렉트(; | & < >), 변수·식($ ` ( ) { }),
  * cmd 변수(% !), 주석(#), 배열(,), 홈 폴더(~), cmd 이스케이프(^), 와일드카드 묶음([ ]), =
  */
-const FORBIDDEN_CHARS = /[;|&$`(){}<>%!#,~^[\]=]/
+export const FORBIDDEN_CHARS = /[;|&$`(){}<>%!#,~^[\]=]/
 /** 낱말: 작은따옴표 묶음, 큰따옴표 묶음, 또는 따옴표·공백 없는 글. 낱말 뒤에는 공백이나 끝만 온다. */
 const TOKEN = /(?:'([^']*)'|"([^"]*)"|([^ '"]+))(?= |$)/y
 /** Windows 장치 이름 (읽으면 멈추거나 엉뚱한 곳을 읽는다) */
 const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i
 const SEPARATORS = /[\\/]/
 const DRIVE_ABSOLUTE = /^[A-Za-z]:[\\/]/
-const COUNT = /^[0-9]{1,6}$/
+export const COUNT = /^[0-9]{1,6}$/
 /** -Filter 값: 경로 구분 없이 이름 글자와 와일드카드만 */
 const FILTER = /^[A-Za-z0-9_.*?\uAC00-\uD7A3-]+$/
 /** rg에 쓸 수 있는 짧은 인자 (붙여 써도 된다: -ni) */
-const RG_SHORT_FLAGS = /^-[nilFwc]+$/
-const RG_LONG_FLAGS: readonly string[] = [
+export const RG_SHORT_FLAGS = /^-[nilFwc]+$/
+export const RG_LONG_FLAGS: readonly string[] = [
   '--line-number',
   '--ignore-case',
   '--files-with-matches',
@@ -33,7 +33,7 @@ const RG_LONG_FLAGS: readonly string[] = [
   '--word-regexp',
   '--count'
 ]
-const RG_MAX_PATHS = 10
+export const RG_MAX_PATHS = 10
 /** Grizz의 지휘 폴더: 그 아래는 runs만 읽을 수 있다 (우편함 등은 안 됨) */
 const GRIZZ_DIR = '.multiterm'
 const RUNS_DIR = 'runs'
@@ -52,7 +52,7 @@ export interface ReadContext {
   hasRipgrepConfig?: boolean
 }
 
-interface Token {
+export interface Token {
   text: string
   isQuoted: boolean
 }
@@ -106,7 +106,7 @@ const SPECS: readonly CommandSpec[] = [
 ]
 
 /** 따옴표 묶음을 푼 낱말들. 모양이 틀리면 null */
-function tokenize(command: string): Token[] | null {
+export function tokenize(command: string): Token[] | null {
   const tokens: Token[] = []
   let index = 0
   while (index < command.length) {

@@ -1,9 +1,10 @@
 // 실제 앱의 보통 터미널에서 AI를 직접 켜고 끄면 앱이 알아보는지 확인한다.
 // 진짜 AI 대신 가짜 명령을 쓴다: claude는 번호 파일만 적는 작은 프로그램, codex.exe는 명령 창(cmd.exe)의 복사본. (구독 사용량을 쓰지 않음)
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { IS_WINDOWS } from './host'
 
 const SESSION_ID = '7b0c2f7e-5a4e-4c56-9f0a-0a1b2c3d4e5f'
 /** 앱은 Enter 4초 뒤와 21초 뒤에 확인한다. 컴퓨터가 바빠 첫 확인 때 프로그램 목록을 못 읽었거나 AI가 아직 꺼지는 중이면, 두 번째 확인이 바로잡는다 */
@@ -39,6 +40,8 @@ async function launch(): Promise<void> {
       ...env,
       PATH: `${binDir}${delimiter}${PATH ?? Path ?? ''}`,
       USERPROFILE: home,
+      // 맥: 사용자의 셸 설정이 PATH를 바꿔 진짜 AI를 켜지 않게 홈을 바꾼다
+      ...(IS_WINDOWS ? {} : { HOME: home }),
       FAKE_HOME: home,
       MULTITERM_E2E: '1',
       MULTITERM_USER_DATA: userDataDir,
@@ -52,8 +55,17 @@ test.beforeAll(async () => {
   const transcripts = join(home, '.claude', 'projects', 'project')
   for (const folder of [userDataDir, projectDir, transcripts, binDir]) mkdirSync(folder, { recursive: true })
   writeFileSync(join(binDir, 'fake-claude.js'), FAKE_CLAUDE)
-  writeFileSync(join(binDir, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0fake-claude.js" %*\r\n`)
-  copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), join(binDir, 'codex.exe'))
+  if (IS_WINDOWS) {
+    writeFileSync(join(binDir, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0fake-claude.js" %*\r\n`)
+    copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), join(binDir, 'codex.exe'))
+  } else {
+    // codex는 실행 파일 이름으로 알아보므로 셸 스크립트가 아니라 실행 파일(Node)의 복사본을 쓴다. 시스템의 것은 옮기면 돌지 않는다
+    writeFileSync(join(binDir, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${join(binDir, 'fake-claude.js')}" "$@"\n`, { mode: 0o755 })
+    copyFileSync(process.execPath, join(binDir, 'codex'))
+    chmodSync(join(binDir, 'codex'), 0o755)
+    // 로그인 셸은 PATH의 순서를 바꾼다: 설치된 진짜 AI보다 가짜가 먼저 잡히게
+    writeFileSync(join(home, '.zshrc'), `export PATH="${binDir}:$PATH"\n`)
+  }
   const answer = { type: 'assistant', message: { role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: '안녕하세요' }], usage: { input_tokens: 185_000, output_tokens: 10 } } }
   writeFileSync(join(transcripts, `${SESSION_ID}.jsonl`), `${JSON.stringify(answer)}\n`)
   writeFileSync(
@@ -90,7 +102,7 @@ async function typeLine(text: string): Promise<void> {
 }
 
 test('직접 켠 Claude를 알아보고 context를 보여 주며, 끄면 보통 터미널로 되돌린다', async () => {
-  await expect.poll(screenText, { timeout: 20_000 }).toMatch(/PS .*>/)
+  await expect.poll(screenText, { timeout: 20_000 }).toMatch(IS_WINDOWS ? /PS .*>/ : /\S/)
   await typeLine('claude')
   await expect.poll(screenText, { timeout: DETECT_TIMEOUT }).toContain('FAKE-CLAUDE []')
   await expect.poll(savedTab, { timeout: DETECT_TIMEOUT }).toMatchObject({ kind: 'claude', isDetected: true, agentSessionId: SESSION_ID })
@@ -103,7 +115,8 @@ test('직접 켠 Claude를 알아보고 context를 보여 주며, 끄면 보통 
 test('직접 켠 Codex도 알아본다', async () => {
   await typeLine('codex')
   await expect.poll(savedTab, { timeout: DETECT_TIMEOUT }).toMatchObject({ kind: 'codex', isDetected: true })
-  await typeLine('exit')
+  if (IS_WINDOWS) await typeLine('exit')
+  else await page.keyboard.press('Control+KeyD')
   await expect.poll(savedTab, { timeout: DETECT_TIMEOUT }).toMatchObject({ kind: 'shell' })
 })
 

@@ -3,7 +3,8 @@
 // 그 밖(다른 명령, 명령을 실행하는 다른 도구)은 모두 Claude의 허락 창으로 사용자에게 묻게(ask) 한다.
 // 일꾼의 hook은 같은 모양의 mterm 명령만 통과시키고, 나머지에는 아무 결정도 하지 않는다. (평소처럼 Claude가 사용자에게 묻는다)
 // 사용자의 Claude 설정 파일은 건드리지 않는다: 앱이 userData에 따로 만든 설정 파일을 그 실행에만 `--settings`로 준다.
-// hook 스크립트는 파일이 아니라 설정 안의 인자(-EncodedCommand)에 들어 있어, 실행 중에 스크립트 파일을 바꿔치기할 수 없다.
+// Windows의 hook 스크립트는 파일이 아니라 설정 안의 인자(-EncodedCommand)에 들어 있어, 실행 중에 스크립트 파일을 바꿔치기할 수 없다.
+// 맥은 앱과 함께 설치된 프로그램(claudeHook.js)을 앱 실행 파일로 돌린다. (macHooks.ts)
 import { spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,10 +12,10 @@ import type { Result } from '../../shared/ipc'
 import { CLI_NAME, CONTROL_ENV_PIPE, CONTROL_ENV_TOKEN, clientTimeoutMs, HOOK_CHECK_COMMAND } from '../../shared/control'
 import type { AutoAcceptMode } from '../../shared/autoAccept'
 import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS, CONTROL_LINE_BODY, MAX_CONTROL_LINE_LENGTH } from '../../shared/controlCommandLine'
-import { writeIfChanged } from '../control/cliInstall'
+import { writeIfChanged, type CliPaths } from '../control/cliInstall'
 import { t, type TextKey } from '../../shared/i18n'
-
-export type HookRole = 'orchestrator' | 'worker'
+import { ALLOW_REASON, ASK_REASON, AUTO_REASON, type HookRole } from './hookReasons'
+import { MAC_HOOK_SHELL, macClaudeHookArgs } from './macHooks'
 
 export const HOOK_SETTINGS_NAME = 'orchestrator-settings.json'
 export const WORKER_HOOK_SETTINGS_NAME = 'worker-settings.json'
@@ -26,11 +27,8 @@ const settingsName = (role: HookRole, mode: AutoAcceptMode): string => {
 
 const BACKSLASH = String.fromCharCode(0x5c)
 const CRLF = String.fromCharCode(13, 10)
-const ALLOW_REASON = 'Grizz: mterm'
-export const AUTO_REASON = 'Grizz: automatic acceptance chosen by the user'
 /** 모두 자동 수락: 허락 창이 뜨는 도구들. (질문 도구는 넣지 않는다: 사용자의 답이 있어야 한다) */
 const ALL_MODE_TOOLS: readonly string[] = [...CLAUDE_COMMAND_TOOLS, 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'mcp__.*']
-export const ASK_REASON = 'Grizz: the user confirms every shell command of the orchestrator'
 /** 출력하지 못했을 때: 종료 코드 2 = Claude가 그 도구 호출을 막는다 (빈 출력 + 0 이면 원래 규칙으로 진행해 빈틈이 생긴다) */
 const BLOCK_EXIT_CODE = 2
 /** 앱의 통로에 접속하기를 기다리는 시간 */
@@ -132,9 +130,9 @@ export function hookArgs(role: HookRole = 'orchestrator', mode: AutoAcceptMode =
  * powershell.exe는 PATH에서 찾지 않고 Windows 폴더의 전체 경로를 쓴다.
  * 일꾼은 mterm으로 시작하는 명령일 때만 돌린다(if): 다른 명령마다 PowerShell을 띄워 느려지지 않게.
  */
-export function hookSettings(powershellPath: string, role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): string {
+export function hookSettings(program: string, role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask', args: readonly string[] = hookArgs(role, mode)): string {
   const isAsking = role === 'orchestrator' && mode === 'auto'
-  const run = { type: 'command', command: powershellPath, args: hookArgs(role, mode), ...(isAsking ? { timeout: AUTO_HOOK_TIMEOUT_SECONDS } : {}) }
+  const run = { type: 'command', command: program, args, ...(isAsking ? { timeout: AUTO_HOOK_TIMEOUT_SECONDS } : {}) }
   const askedTools = mode === 'all' ? ALL_MODE_TOOLS : CLAUDE_COMMAND_TOOLS
   const entry =
     role === 'worker'
@@ -201,13 +199,15 @@ export async function selfTestHook(
 }
 
 const HOOK_BROKEN: TextKey =
-  '이 컴퓨터에서 Orchestrator의 명령 확인 장치(PowerShell)가 제대로 돌지 않아 터미널로 띄우지 않았어요. 채팅으로 보기에서 Orchestrator를 써 주세요.'
+  '이 컴퓨터에서 Orchestrator의 명령 확인 장치가 제대로 돌지 않아 터미널로 띄우지 않았어요. 채팅으로 보기에서 Orchestrator를 써 주세요.'
 const SETTINGS_NOT_WRITTEN: TextKey = 'Orchestrator의 명령 확인 설정 파일을 만들지 못해 터미널로 띄우지 않았어요. 앱을 다시 켜 주세요.'
 
 export interface OrchestratorHookOptions {
   /** 설정 파일을 둘 폴더 (userData) */
   dir: string
   powershellPath: string
+  /** 맥: PowerShell 대신 앱 실행 파일로 돌리는 hook 프로그램 (빌드된 claudeHook.js) */
+  mac?: CliPaths
   /** 시험용: 자체 확인을 바꿔 넣는다 */
   selfTest?(powershellPath: string, args: readonly string[], role: HookRole, mode: AutoAcceptMode): Promise<boolean>
 }
@@ -223,20 +223,21 @@ export class OrchestratorHook {
   constructor(private readonly options: OrchestratorHookOptions) {}
 
   async prepare(role: HookRole = 'orchestrator', mode: AutoAcceptMode = 'ask'): Promise<Result<string>> {
-    const { dir, powershellPath } = this.options
+    const { dir, mac } = this.options
+    const program = mac ? MAC_HOOK_SHELL : this.options.powershellPath
     const settingsPath = join(dir, settingsName(role, mode))
-    const args = hookArgs(role, mode)
+    const args = mac ? macClaudeHookArgs(mac, role, mode) : hookArgs(role, mode)
     try {
       await mkdir(dir, { recursive: true })
       // 지휘자가 설정 파일을 고쳤더라도 다음 실행에는 남지 않게, 띄울 때마다 앱이 다시 쓴다.
-      await writeIfChanged(settingsPath, hookSettings(powershellPath, role, mode))
+      await writeIfChanged(settingsPath, hookSettings(program, role, mode, args))
     } catch {
       return { ok: false, error: t(SETTINGS_NOT_WRITTEN) }
     }
-    const key = `${powershellPath}${CRLF}${args.join(' ')}`
+    const key = `${program}${CRLF}${args.join(' ')}`
     let check = this.verified.get(key)
     if (!check) {
-      check = (this.options.selfTest ?? selfTestHook)(powershellPath, args, role, mode).catch(() => false)
+      check = (this.options.selfTest ?? selfTestHook)(program, args, role, mode).catch(() => false)
       this.verified.set(key, check)
     }
     if (await check) return { ok: true, data: settingsPath }

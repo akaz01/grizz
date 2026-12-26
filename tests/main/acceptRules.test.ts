@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { ApprovalRequest } from '../../src/main/orchestration/approvalQueue'
+import { IS_WINDOWS, MAIN_SHELL, MAIN_TOOL } from './hostShell'
 import { acceptedSummary, acceptsPrompt, acceptsTool, isPlainProjectFile } from '../../src/main/orchestration/acceptRules'
 
 const root = mkdtempSync(join(tmpdir(), 'grizz-accept-'))
@@ -25,7 +26,7 @@ describe('도구 요청', () => {
   })
 
   it('자동 수락: 셸 명령은 되돌리기 어려운 것과 모르는 칸이 있는 것만 묻는다', () => {
-    expect(tool('PowerShell', { command: 'npm test', description: '시험', timeout: 1000 })).toBe(true)
+    expect(tool(MAIN_TOOL, { command: 'npm test', description: '시험', timeout: 1000 })).toBe(true)
     expect(tool('Bash', { command: 'git push' })).toBe(false)
     expect(tool('Bash', { command: 'npm test', dangerouslyDisableSandbox: true })).toBe(false)
     expect(tool('Bash', undefined)).toBe(false)
@@ -113,7 +114,7 @@ describe('프로젝트의 보통 파일인지', () => {
 })
 
 describe('확인 막대의 질문', () => {
-  const command = (text: string): ApprovalRequest => ({ kind: 'command', projectName: 'shop', command: text, cwd: project, shell: 'powershell', why: '' })
+  const command = (text: string): ApprovalRequest => ({ kind: 'command', projectName: 'shop', command: text, cwd: project, shell: MAIN_SHELL, why: '' })
   const worker = (extra: object = {}): ApprovalRequest => ({ kind: 'worker', projectName: 'shop', taskId: 'T1', taskTitle: '제목', agent: 'claude', ...extra })
   const limit: ApprovalRequest = { kind: 'limit', projectName: 'shop', max: 8, current: 5, why: '' }
   const relay: ApprovalRequest = { kind: 'relay', projectName: 'shop', taskId: 'T1', taskTitle: '제목', from: 'claude', to: 'codex' }
@@ -127,7 +128,8 @@ describe('확인 막대의 질문', () => {
 
   it('어느 셸에서 돌지에 맞춰 본다', () => {
     const cmd = { ...command("echo 'a & del /q src & echo b'"), shell: 'cmd' } as ApprovalRequest
-    expect([acceptsPrompt('auto', cmd, project), acceptsPrompt('auto', command('cat src\\a.ts'), project)]).toEqual([false, true])
+    // 역슬래시는 PowerShell에서만 경로 구분이다
+    expect([acceptsPrompt('auto', cmd, project), acceptsPrompt('auto', command('cat src\\a.ts'), project)]).toEqual([false, IS_WINDOWS])
   })
 
   it('매번 묻기는 모두 묻고, 모두 자동 수락은 모두 수락한다', () => {

@@ -2,7 +2,8 @@
 // 시작한 시각만 있으면 손대지 않은 파일은 바로 알 수 있다. 지문은 손댄 파일이 처음 내용으로 돌아왔는지 볼 때만 쓰므로 뒤에서 천천히 뜬다.
 import { createHash } from 'node:crypto'
 import { lstat, readdir, readFile, stat } from 'node:fs/promises'
-import { join, win32 } from 'node:path'
+import { join } from 'node:path'
+import { hostPath, nameForm } from '../hostPath'
 
 export type PackageScripts = Readonly<Record<string, string>>
 
@@ -37,8 +38,8 @@ const textValues = (value: unknown): Record<string, string> =>
 
 /** 프로젝트 안이면 상대 경로, 밖이면 전체 경로 (Windows는 대소문자를 가리지 않는다) */
 export function keyOf(projectPath: string, path: string): string {
-  const relative = win32.relative(projectPath, path)
-  return (win32.isAbsolute(relative) || relative.startsWith('..') ? path : relative).replaceAll('\\', '/').toLowerCase()
+  const relative = hostPath.relative(projectPath, path)
+  return nameForm(hostPath.isAbsolute(relative) || relative.startsWith('..') ? path : relative).replaceAll('\\', '/').toLowerCase()
 }
 
 /**
@@ -80,7 +81,7 @@ export async function readScripts(path: string): Promise<PackageScripts | null> 
 export async function mainsOf(folder: string): Promise<string[]> {
   const main = (await readPackage(join(folder, PACKAGE_FILE)))?.main
   const path = join(folder, typeof main === 'string' ? main : 'index.js')
-  return win32.extname(path) ? [path] : [path, `${path}.js`, join(path, 'index.js')]
+  return hostPath.extname(path) ? [path] : [path, `${path}.js`, join(path, 'index.js')]
 }
 
 /** 꾸러미의 이름 (@shop/web) */
@@ -91,10 +92,10 @@ export async function packageName(folder: string): Promise<string | null> {
 
 /** npm처럼 그 폴더부터 드라이브 끝까지 위로 올라가며 package.json을 찾는다 */
 export async function nearestPackage(folder: string): Promise<string | null> {
-  for (let current = folder; ; current = win32.dirname(current)) {
-    const path = win32.join(current, PACKAGE_FILE)
+  for (let current = folder; ; current = hostPath.dirname(current)) {
+    const path = hostPath.join(current, PACKAGE_FILE)
     if ((await stat(path).catch(() => null))?.isFile()) return path
-    if (win32.dirname(current) === current) return null
+    if (hostPath.dirname(current) === current) return null
   }
 }
 
@@ -114,7 +115,7 @@ async function* filesUnder(projectPath: string): AsyncGenerator<{ path: string; 
 /** 프로젝트 안의 package.json이 있는 폴더들 (--workspaces) */
 export async function packageFolders(projectPath: string): Promise<string[]> {
   const folders: string[] = []
-  for await (const { path, name } of filesUnder(projectPath)) if (name === PACKAGE_FILE) folders.push(win32.dirname(path))
+  for await (const { path, name } of filesUnder(projectPath)) if (name === PACKAGE_FILE) folders.push(hostPath.dirname(path))
   return folders
 }
 

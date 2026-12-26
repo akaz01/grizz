@@ -48,6 +48,7 @@ async function runInTerminal(command: string): Promise<void> {
 }
 
 test.describe.configure({ mode: 'serial' })
+test.skip(process.platform !== 'win32', 'PowerShell 명령을 쓴다. 맥은 macOrchestrator.e2e.ts')
 
 test.beforeAll(async () => {
   // 격리(5단계) 시험을 위해 커밋이 하나 있는 git 프로젝트로 만든다.

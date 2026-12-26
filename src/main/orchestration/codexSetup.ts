@@ -1,6 +1,6 @@
 // 앱이 켜질 때 Codex 지휘자 준비(hook)와 `mterm exec` 실행기를 실제 컴퓨터 환경에 맞춰 만든다. (index.ts는 연결만 한다)
 import { spawn } from 'node:child_process'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { Result } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
@@ -22,7 +22,8 @@ export function createCodexGuard(userDataDir: string, appDir: string): CodexOrch
     binDir: join(userDataDir, 'bin'),
     paths: { executable: process.execPath, script: join(appDir, 'codexHook.js') },
     codexHomes: [process.env.CODEX_HOME, join(homedir(), '.codex')].filter((home): home is string => Boolean(home)),
-    comspec: comspecPath()
+    // 맥의 Codex는 SHELL이 아니라 사용자 계정에 적힌 셸로 hook을 부른다 (0.162.1에서 확인)
+    comspec: IS_MAC ? (userInfo().shell ?? '/bin/zsh') : comspecPath()
   })
 }
 

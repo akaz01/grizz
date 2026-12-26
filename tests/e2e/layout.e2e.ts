@@ -3,6 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FIRST_SHELL } from './host'
 
 const root = mkdtempSync(join(tmpdir(), 'multiterm-e2e-layout-'))
 const [userDataDir, shopDir, blogDir] = ['data', 'shop', 'blog'].map((name) => join(root, name))
@@ -80,7 +81,7 @@ test('PowerShell을 보다가 다른 터미널로 가도, 누르지 않은 터�
   await expect(row('결제')).toHaveClass(/session--off/)
   await page.getByRole('button', { name: '새 터미널' }).click()
   await expect(topBar().locator('.tabbar__title')).toHaveText('터미널 1')
-  await list().getByRole('button', { name: 'PowerShell', exact: true }).click()
+  await list().getByRole('button', { name: FIRST_SHELL, exact: true }).last().click()
   // PowerShell을 보는 동안 보던 터미널을 닫으면, 아직 안 켠 '결제'가 그 자리를 잇는다
   await row('터미널 1').hover()
   await list().getByRole('button', { name: '터미널 1 닫기' }).click()
@@ -118,10 +119,10 @@ test('프로젝트를 접으면 그 터미널들만 숨는다', async () => {
 })
 
 test('늘 있는 PowerShell은 목록 아래에 있고, 보고 있을 때만 다시 열 수 있다', async () => {
-  const reopen = page.getByRole('button', { name: 'PowerShell 다시 열기' })
+  const reopen = page.getByRole('button', { name: `${FIRST_SHELL} 다시 열기` })
   await expect(reopen).toHaveCount(0)
-  await list().getByRole('button', { name: 'PowerShell', exact: true }).click()
-  await expect(topBar().locator('.tabbar__title')).toHaveText('PowerShell')
+  await list().getByRole('button', { name: FIRST_SHELL, exact: true }).last().click()
+  await expect(topBar().locator('.tabbar__title')).toHaveText(FIRST_SHELL)
   await expect(reopen).toHaveCount(1)
   await page.keyboard.press('Control+Backquote')
   await expect(reopen).toHaveCount(0)
@@ -129,7 +130,7 @@ test('늘 있는 PowerShell은 목록 아래에 있고, 보고 있을 때만 다
 
 test('PowerShell을 보거나 설정 창이 덮고 있으면 Ctrl+Shift+W가 뒤에 숨은 터미널을 닫지 않는다', async () => {
   const before = await rowNames()
-  await list().getByRole('button', { name: 'PowerShell', exact: true }).click()
+  await list().getByRole('button', { name: FIRST_SHELL, exact: true }).last().click()
   await page.keyboard.press('Control+Shift+KeyW')
   await page.keyboard.press('Control+Backquote')
   await page.keyboard.press('Control+Comma')
@@ -159,7 +160,7 @@ test('컴퓨터 상태는 왼쪽 아래 곰돌이가 알려 주고, 정확한 �
 
 test('목록을 접으면 위쪽에 탭이 나오고, 펴면 다시 목록만 남는다', async () => {
   await page.getByRole('button', { name: '프로젝트 목록 접기' }).click()
-  await expect(page.getByRole('tab')).toHaveText([/PowerShell/, /결제/, /배송비/])
+  await expect(page.getByRole('tab')).toHaveText([new RegExp(FIRST_SHELL), /결제/, /배송비/])
   await expect(page.getByRole('img', { name: /^컴퓨터 / })).toBeInViewport({ ratio: 1 })
   expect((await topBar().boundingBox())?.height).toBe(TITLEBAR_HEIGHT)
   await page.getByRole('button', { name: '프로젝트 목록 펴기' }).click()

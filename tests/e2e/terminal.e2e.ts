@@ -3,6 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { byHost, FIRST_SHELL, IS_WINDOWS } from './host'
 
 interface TestHooks {
   __multitermTest: {
@@ -26,6 +27,13 @@ async function launch(): Promise<void> {
     env: { ...process.env, MULTITERM_E2E: '1', MULTITERM_USER_DATA: userDataDir }
   })
   page = await app.firstWindow()
+}
+
+/** 첫 탭의 셸이 정해진 폴더에서 떴는지: 프롬프트로 본다. 맥은 프롬프트가 사람마다 달라 폴더를 물어본다 */
+async function expectFirstShellReady(): Promise<void> {
+  if (IS_WINDOWS) return expect.poll(screenText, { timeout: 15_000 }).toMatch(/PS C:\\Windows\\System32>/i)
+  await runInTerminal('[ "$PWD" = "$HOME" ] && echo "집-$((1+1))"')
+  await expect.poll(screenText, { timeout: 15_000 }).toContain('집-2')
 }
 
 const screenText = (): Promise<string> =>
@@ -68,10 +76,10 @@ test('처음 켜면 폴더 추가 안내가 보인다', async () => {
 
 test('맨 앞의 PowerShell 탭은 누를 때 시작되고 System32에서 열리며, Ctrl+`로 오간다', async () => {
   expect(await isGlobalShellRunning()).toBe(false) // 미리 띄워 두지 않는다
-  await tab('PowerShell').click()
-  const view = page.getByRole('region', { name: 'PowerShell' })
+  await tab(FIRST_SHELL).click()
+  const view = page.getByRole('region', { name: FIRST_SHELL })
   await expect(view).toBeVisible()
-  await expect.poll(screenText, { timeout: 15_000 }).toMatch(/PS C:\\Windows\\System32>/i)
+  await expectFirstShellReady()
   expect(await isGlobalShellRunning()).toBe(true)
 
   await page.keyboard.press('Control+Backquote')
@@ -80,14 +88,15 @@ test('맨 앞의 PowerShell 탭은 누를 때 시작되고 System32에서 열리
 })
 
 test('PowerShell 탭의 "다시 열기"를 누르면 새 PowerShell로 바뀐다 (전에 만든 변수가 사라짐)', async () => {
-  await tab('PowerShell').click()
-  await runInTerminal('$grizzMark = "old-shell"; echo "mark=$grizzMark"')
+  await tab(FIRST_SHELL).click()
+  await runInTerminal(byHost('$grizzMark = "old-shell"; echo "mark=$grizzMark"', 'grizzMark=old-shell; echo "mark=$grizzMark"'))
   await expect.poll(screenText, { timeout: 10_000 }).toContain('mark=old-shell')
 
-  await page.getByRole('button', { name: 'PowerShell 다시 열기' }).click()
+  await page.getByRole('button', { name: `${FIRST_SHELL} 다시 열기` }).click()
   await expect.poll(screenText, { timeout: 15_000 }).not.toContain('mark=old-shell') // 화면도 새로
-  await expect.poll(screenText, { timeout: 15_000 }).toMatch(/PS C:\\Windows\\System32>/i)
+  await expectFirstShellReady()
   // 다시 연 뒤 초점은 터미널에 있다. (단추에 남으면 친 글자가 사라진다)
+  if (!IS_WINDOWS) await page.locator('.terminal-host .xterm-helper-textarea').focus() // 위에서 입력칸을 썼다
   await page.keyboard.type('echo "mark=$grizzMark;"')
   await page.keyboard.press('Enter')
   await expect.poll(screenText, { timeout: 10_000 }).toContain('mark=;')
@@ -95,8 +104,8 @@ test('PowerShell 탭의 "다시 열기"를 누르면 새 PowerShell로 바뀐다
 
   // 안 보고 있을 때는 "다시 열기"가 없다. (잘못 눌러 돌던 작업이 꺼지지 않게)
   await page.keyboard.press('Control+Backquote')
-  await expect(page.getByRole('region', { name: 'PowerShell' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'PowerShell 다시 열기' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: FIRST_SHELL })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `${FIRST_SHELL} 다시 열기` })).toHaveCount(0)
 })
 
 test('폴더를 추가하면 목록에 나오고, 무엇을 열지 고르는 화면이 보인다', async () => {
@@ -113,7 +122,7 @@ test('터미널을 열면 그 프로젝트 폴더에서 셸이 시작된다', as
   // 탭은 왼쪽 목록을 접었을 때 나온다
   await page.getByRole('button', { name: '프로젝트 목록 접기' }).click()
   await expect(tab('터미널 1')).toBeVisible()
-  await runInTerminal('echo "폴더-$((Get-Location).Path.Length -gt 0)"; (Get-Location).Path')
+  await runInTerminal(byHost('echo "폴더-$((Get-Location).Path.Length -gt 0)"; (Get-Location).Path', 'pwd'))
   await expect.poll(screenText, { timeout: 15_000 }).toContain(projectName)
 })
 
@@ -122,16 +131,19 @@ test('탭 안에서 mterm 명령으로 Grizz에 물어볼 수 있다 (사람이 
   await runInTerminal('mterm ping')
   await expect.poll(screenText, { timeout: 15_000 }).toContain('"app": "grizz"')
   // 다른 프로그램이 받아 갈 때는 ASCII JSON 한 줄 → 그대로 해석된다
-  await runInTerminal('"mterm-탭수-" + (mterm status | ConvertFrom-Json).data.tabs.Count')
+  await runInTerminal(byHost('"mterm-탭수-" + (mterm status | ConvertFrom-Json).data.tabs.Count', `echo "mterm-탭수-$(mterm status | grep -o '"isMe"' | grep -c .)"`))
   await expect.poll(screenText, { timeout: 15_000 }).toContain('mterm-탭수-1')
   // 통로가 막힌 곳(Codex 보안 상자)에서 쓰는 우편함으로도 같은 답이 온다
-  await runInTerminal('$env:MTERM_TRANSPORT="mailbox"; "우편함-" + (mterm status | ConvertFrom-Json).data.tabs.Count; Remove-Item Env:MTERM_TRANSPORT')
+  await runInTerminal(byHost(
+    '$env:MTERM_TRANSPORT="mailbox"; "우편함-" + (mterm status | ConvertFrom-Json).data.tabs.Count; Remove-Item Env:MTERM_TRANSPORT',
+    `echo "우편함-$(MTERM_TRANSPORT=mailbox mterm status | grep -o '"isMe"' | grep -c .)"`
+  ))
   await expect.poll(screenText, { timeout: 15_000 }).toContain('우편함-1')
 })
 
 test('하단 입력창에 쓴 한글 명령이 실행되고, 연달아 보내도 순서가 섞이지 않는다', async () => {
-  await runInTerminal('echo "첫째-$(1+1)"')
-  await runInTerminal('echo "둘째-$(2+2)"')
+  await runInTerminal(byHost('echo "첫째-$(1+1)"', 'echo "첫째-$((1+1))"'))
+  await runInTerminal(byHost('echo "둘째-$(2+2)"', 'echo "둘째-$((2+2))"'))
   await expect.poll(screenText, { timeout: 15_000 }).toContain('둘째-4')
   const text = await screenText()
   expect(text.indexOf('첫째-2')).toBeGreaterThan(-1)
@@ -141,7 +153,7 @@ test('하단 입력창에 쓴 한글 명령이 실행되고, 연달아 보내도
 test('탭을 하나 더 열고 오가도 이전 탭의 셸은 계속 돈다', async () => {
   await openTerminal()
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
-  await runInTerminal('echo "두번째탭-$(3+3)"')
+  await runInTerminal(byHost('echo "두번째탭-$(3+3)"', 'echo "두번째탭-$((3+3))"'))
   await expect.poll(screenText, { timeout: 15_000 }).toContain('두번째탭-6')
 
   await tab('터미널 1').getByRole('button', { name: '터미널 1', exact: true }).click()
@@ -220,7 +232,7 @@ test('격자 보기: 시작 안 한 탭은 자동으로 켜지 않고, 칸을 �
 
   await cells.nth(0).click()
   await expect(cells.nth(0)).toHaveClass(/cell--active/)
-  await runInTerminal('echo "격자-$(5+5)"')
+  await runInTerminal(byHost('echo "격자-$(5+5)"', 'echo "격자-$((5+5))"'))
   await expect.poll(screenText, { timeout: 15_000 }).toContain('격자-10')
 
   // 터미널이 2개면 위아래로 나눈다
@@ -264,7 +276,13 @@ test('Claude·Codex처럼 터미널 이름을 정하면 탭 이름이 따라 바
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
   // 진짜 Claude Code가 보내는 것과 같은 신호(OSC 0)를 보낸다. 끝나면 화면에 표시 글자가 찍힌다.
   const setTitle = async (title: string, sum: number): Promise<void> => {
-    await runInTerminal(`Write-Host -NoNewline "$([char]27)]0;${title}$([char]7)"; echo "이름보냄-$(${sum - 1}+1)"`)
+    await runInTerminal(
+      byHost(
+        `Write-Host -NoNewline "$([char]27)]0;${title}$([char]7)"; echo "이름보냄-$(${sum - 1}+1)"`,
+        // 맥의 zsh는 프롬프트마다 이름을 다시 쓰므로, 진짜 AI처럼 명령이 도는 동안 보낸다
+        `printf '\\033]0;${title}\\007'; echo "이름보냄-$((${sum - 1}+1))"`
+      )
+    )
     await expect.poll(screenText, { timeout: 15_000 }).toContain(`이름보냄-${sum}`)
   }
 
@@ -293,6 +311,7 @@ test('Claude·Codex처럼 터미널 이름을 정하면 탭 이름이 따라 바
 })
 
 test('설정: 기본 터미널을 명령 프롬프트로 바꾸면 새 탭이 cmd로 열린다', async () => {
+  test.skip(!IS_WINDOWS, '맥의 셸은 zsh 하나다')
   const dialog = page.getByRole('dialog', { name: '설정' })
   const chooseShell = async (label: string): Promise<void> => {
     await page.keyboard.press('Control+Comma')
@@ -331,7 +350,7 @@ test('안 보는 탭에서 오래 걸린 명령이 끝나면 확인 표시가 �
   await page.keyboard.press('Control+Shift+Digit1')
   await expect(tab('터미널 2')).toHaveAttribute('aria-selected', 'true')
   // 9초 동안 계속 출력하는 명령 (일반 터미널은 8초 넘게 걸린 명령만 알림)
-  await runInTerminal('1..10 | % { echo "진행-$_"; Start-Sleep -Milliseconds 900 }')
+  await runInTerminal(byHost('1..10 | % { echo "진행-$_"; Start-Sleep -Milliseconds 900 }', 'for i in {1..10}; do echo "진행-$i"; sleep 0.9; done'))
   await expect(tab('터미널 2').locator('.tab__dot--busy')).toBeVisible({ timeout: 10_000 })
   await page.keyboard.press('Control+Digit1') // 다른 탭을 보는 사이에 끝나게 한다
   const badge = tab('터미널 2').getByLabel('안 보는 사이 작업이 끝났어요')
@@ -526,7 +545,7 @@ test('빈 입력칸에서 ↑·↓로 그 탭에 보낸 말을 다시 부르고,
 })
 
 test('Ctrl+Shift+F로 터미널에서 글자를 찾고, 찾은 글이 골라져 있어도 Ctrl+C는 멈추기로 간다', async () => {
-  await runInTerminal('1..120 | % { "찾기줄 $_" }')
+  await runInTerminal(byHost('1..120 | % { "찾기줄 $_" }', 'for i in {1..120}; do echo "찾기줄 $i"; done'))
   await expect.poll(screenText, { timeout: 20_000 }).toContain('찾기줄 120')
   const host = page.locator('.terminal-host')
   const before = await host.boundingBox()
@@ -549,12 +568,12 @@ test('Ctrl+Shift+F로 터미널에서 글자를 찾고, 찾은 글이 골라져 
   await expect(bar.getByRole('button', { name: '위로 찾기' })).toBeDisabled()
 
   // 찾은 글이 골라진 채 터미널에서 Ctrl+C: 복사가 아니라 돌던 명령을 멈춘다.
-  await runInTerminal('Start-Sleep 60')
+  await runInTerminal(byHost('Start-Sleep 60', 'sleep 60'))
   await query.fill('찾기줄 7')
   await expect(bar.getByRole('status')).toHaveText('11/11')
   await host.locator('.xterm-helper-textarea').focus()
   await page.keyboard.press('Control+C')
-  await runInTerminal('echo ("멈춤" + "확인")')
+  await runInTerminal(byHost('echo ("멈춤" + "확인")', 'echo "멈춤""확인"'))
   await expect.poll(screenText, { timeout: 15_000 }).toContain('멈춤확인')
 
   // 찾는 중에 사람이 마우스로 고른 글은 출력이 더 나와도 그대로 남고, Ctrl+C로 복사된다.
@@ -567,7 +586,7 @@ test('Ctrl+Shift+F로 터미널에서 글자를 찾고, 찾은 글이 골라져 
   })
   const copied = (): Promise<string | undefined> => page.evaluate(() => (window as unknown as { copied?: string }).copied)
   await query.fill('찾기줄 7')
-  await runInTerminal('1..8 | % { Start-Sleep -Milliseconds 400 }; echo ("늦은" + "출력")')
+  await runInTerminal(byHost('1..8 | % { Start-Sleep -Milliseconds 400 }; echo ("늦은" + "출력")', 'sleep 3.2; echo "늦은""출력"'))
   const area = (await host.boundingBox())!
   await page.mouse.move(area.x + 12, area.y + area.height / 3)
   await page.mouse.down()
@@ -691,7 +710,10 @@ test('터미널에 나온 주소와 파일 이름을 눌러서 연다. 없는 �
   })
   const opened = (): Promise<string[]> => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened)
   writeFileSync(join(projectDir, 'link-target.txt'), '눌러서 연 파일\n', 'utf8')
-  await runInTerminal('Clear-Host; "http://localhost:5173에서 보세요"; "link-target.txt를 고쳤어요"; "no-such-file.txt"; "줄수=" + $Host.UI.RawUI.WindowSize.Height')
+  await runInTerminal(byHost(
+      'Clear-Host; "http://localhost:5173에서 보세요"; "link-target.txt를 고쳤어요"; "no-such-file.txt"; "줄수=" + $Host.UI.RawUI.WindowSize.Height',
+      'clear; echo "http://localhost:5173에서 보세요"; echo "link-target.txt를 고쳤어요"; echo "no-such-file.txt"; echo "줄수=$LINES"'
+    ))
   await expect.poll(screenText, { timeout: 15_000 }).toMatch(/줄수=\d+/)
 
   const screen = page.locator('.terminal-host .xterm-screen')

@@ -8,7 +8,7 @@ import { agyRoleOf, findTabLaunch, isClaudeOrchestrator, isCodexOrchestrator, is
 import { codexTabEnv, type CodexLaunch } from './orchestration/codexOrchestratorGuard'
 import { t, type TextKey } from '../shared/i18n'
 import { hostPath } from './hostPath'
-import { ORCHESTRATOR_NOT_READY } from './orchestration/notReady'
+import { AGY_NOT_READY } from './orchestration/notReady'
 
 export interface Launch {
   cwd: string
@@ -27,8 +27,8 @@ export interface TabLaunchInput {
   shell: ShellKind
   /** 격리 일꾼의 별도 작업 폴더들이 모이는 곳 (탭의 시작 폴더는 이 안이어야 한다) */
   worktreesRoot: string | null
-  /** false면 지휘자·일꾼을 아예 띄우지 않는다 (명령 확인 장치가 아직 없는 맥) */
-  isOrchestratorReady?: boolean
+  /** false면 agy 지휘자·일꾼을 띄우지 않는다 (권한 규칙을 아직 확인하지 못한 맥) */
+  isAgyRoleReady?: boolean
   /** 자동 테스트에서만: 지휘자·일꾼 탭을 실제 AI 대신 빈 셸로 띄운다 */
   fakeAgents: boolean
   /**
@@ -88,7 +88,6 @@ export function resolveTabLaunch(input: TabLaunchInput): Result<Launch> {
   }
   // 자동 테스트에서만: 지휘자·일꾼 탭을 실제 AI 대신 빈 셸로 띄운다. (구독 사용량을 쓰지 않게)
   if (input.fakeAgents && role) return { ok: true, data: { ...found.data, command: undefined, shell, stayOpen: true } }
-  if (role && input.isOrchestratorReady === false) return { ok: false, error: t(ORCHESTRATOR_NOT_READY) }
   // Claude 지휘자의 셸 명령은 늘 사용자가 확인한다: hook 설정이 없거나 이 컴퓨터에서 제대로 돌지 않으면 띄우지 않는다.
   if (tab && isClaudeOrchestrator(tab) && !settings?.ok) {
     return { ok: false, error: settings?.ok === false ? settings.error : t(NO_HOOK_SETTINGS) }
@@ -96,6 +95,7 @@ export function resolveTabLaunch(input: TabLaunchInput): Result<Launch> {
   // agy 지휘자·일꾼도 권한 설정 파일이 없으면 띄우지 않는다. (사용자의 느슨한 설정으로 돌 수 있다)
   const agyRole = tab ? agyRoleOf(tab) : null
   if (agyRole) {
+    if (input.isAgyRoleReady === false) return { ok: false, error: t(AGY_NOT_READY) }
     if (!settings?.ok) return { ok: false, error: settings?.ok === false ? settings.error : t(NO_AGY_SETTINGS) }
     return { ok: true, data: { ...found.data, shell, stayOpen: agyRole === 'orchestrator', env: { ...AGY_ENV } } }
   }

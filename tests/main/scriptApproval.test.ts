@@ -8,17 +8,19 @@ import { COMMANDS_BY_ROLE, HOOK_CHECK_COMMAND } from '../../src/shared/control'
 import { parseApprovalPrompt } from '../../src/renderer/src/state/approvalPrompt'
 import type { ApprovalPrompt } from '../../src/shared/ipc'
 import type { WorkspaceState } from '../../src/shared/workspace'
+import { fullPath } from './hostShell'
 
+const PROJECT = fullPath('no-such-shop')
 const workspace: WorkspaceState = {
   version: 1,
-  projects: [{ id: 'p1', name: 'shop', path: 'C:\\no-such-shop' }],
+  projects: [{ id: 'p1', name: 'shop', path: PROJECT }],
   tabs: [{ id: 't-orch', projectId: 'p1', title: '지휘', kind: 'claude', role: 'orchestrator', runId: 'r-0000abcd', autoAccept: 'auto' }],
   activeProjectId: 'p1',
   activeTabIds: {}
 }
 const grant = { tabId: 't-orch', role: 'orchestrator', runId: 'r-0000abcd' } as const
 
-const inputOf = (command: string, cwd = 'C:\\no-such-shop\\web', tool = 'Bash'): { input: string } => ({ input: JSON.stringify({ tool_name: tool, tool_input: { command }, cwd }) })
+const inputOf = (command: string, cwd = fullPath('no-such-shop', 'web'), tool = 'Bash'): { input: string } => ({ input: JSON.stringify({ tool_name: tool, tool_input: { command }, cwd }) })
 
 function setup(answer: ApprovalAnswer | Promise<ApprovalAnswer> = 'approved') {
   const asked: { request: ApprovalRequest; group?: string }[] = []
@@ -55,9 +57,9 @@ describe('hook의 물음', () => {
     const { hook, asked, folders } = setup()
     expect((await hook('npm test'))[0]).toBe('allow')
     expect((await hook('git push'))[0]).toBe('ask')
-    expect((await hook('npm test', 'C:\\other'))[0]).toBe('ask')
+    expect((await hook('npm test', fullPath('other')))[0]).toBe('ask')
     expect(asked).toEqual([])
-    expect(folders).toEqual(['C:\\no-such-shop\\web'])
+    expect(folders).toEqual([fullPath('no-such-shop', 'web')])
   })
 
   it.each([
