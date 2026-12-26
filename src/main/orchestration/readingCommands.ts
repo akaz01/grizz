@@ -29,7 +29,8 @@ function sedReads(args: readonly string[]): boolean {
 
 export function onlyReads(name: string, args: readonly string[]): boolean {
   if (ONLY_READ.has(name)) return true
-  const plain = args.filter((arg) => !arg.startsWith('-'))
+  // 홀로 선 - 는 표준 입력이라는 자리다: uniq - 쓸파일
+  const plain = args.filter((arg) => arg === '-' || !arg.startsWith('-'))
   const has = (shape: RegExp): boolean => args.some((arg) => shape.test(arg))
   switch (name) {
     case 'git':
@@ -44,7 +45,8 @@ export function onlyReads(name: string, args: readonly string[]): boolean {
       return !has(/^-[A-Za-z]*[oO]|^--log-file|^--LOG-FILE|^\+/)
     case 'sort':
     case 'tree':
-      return !has(/^-[A-Za-z]*o|^--output/)
+      // --out= 처럼 줄여 적어도 듣는다
+      return !has(/^-[A-Za-z]*o|^--o/)
     case 'yq':
       return !has(/^-[A-Za-z]*i|^--inplace/)
     case 'uniq':
@@ -61,5 +63,5 @@ export function onlyReads(name: string, args: readonly string[]): boolean {
 }
 
 /** 받은 이름의 파일을 열지 않는 명령 (링크를 따라가지 않는다) */
-const NAMES_ONLY: ReadonlySet<string> = new Set('rm rmdir ls echo printf print basename dirname readlink realpath mv test ['.split(' '))
+const NAMES_ONLY: ReadonlySet<string> = new Set('rm rmdir ls echo printf print basename dirname readlink realpath mv test [ du'.split(' '))
 export const usesOnlyNames = (name: string): boolean => NAMES_ONLY.has(name)

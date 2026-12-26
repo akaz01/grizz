@@ -84,6 +84,54 @@ describe('비밀 파일이 나올 수 있는 찾기와 git', () => {
     expect(await run('git grep KEY')).toEqual(['config/secrets/db.txt', 'data/credentials.csv'])
   })
 
+  it('정리 도구가 속을 화면에 내보내면 묻는다', async () => {
+    write('deploy/credentials.json', '{"KEY":1}')
+    for (const command of ['npx prettier .', 'npx prettier deploy', 'npx prettier dep*', 'prettier .', 'pnpm exec prettier deploy', 'npx biome check .', 'npx biome lint .', 'npx biome format .', 'npx biome check --write deploy', 'npx biome check']) expect((await run(command)).length, command).toBe(1)
+    for (const command of ['npx prettier --check .', 'npx prettier --write .', 'npx prettier -c .', 'npx prettier -w deploy', 'npx prettier src', 'npx biome check src', 'npx eslint .']) expect(await run(command), command).toEqual([])
+    write('web/node_modules/x/credentials.json')
+    expect(await run('npx biome check src web')).toEqual([])
+  })
+
+  it('줄 끝이 CRLF인 비밀 파일과 아주 긴 무늬도 놓치지 않는다', async () => {
+    write('data/credentials.csv', 'KEY=abcd\r\n')
+    expect(await search({ pattern: 'KEY=abcd.' })).toEqual(['data/credentials.csv'])
+    write('data/credentials.csv', 'a'.repeat(200_000))
+    expect(await search({ pattern: '.'.repeat(20_000) })).toEqual(['data/credentials.csv'])
+  })
+
+  it('파이썬 정리 도구가 줄을 보여 주면 묻는다', async () => {
+    write('app/secrets/k.py')
+    for (const command of ['black --diff .', 'ruff check .', 'ruff format --diff app', 'isort --diff .']) expect((await run(command)).length, command).toBe(1)
+    for (const command of ['black .', 'ruff format .', 'isort .', 'ruff check src']) expect(await run(command), command).toEqual([])
+  })
+
+  it('git blame도 속을 보여 주는 것으로 본다', async () => {
+    git('init')
+    write('data/credentials.csv')
+    write('data/x.csv')
+    git('add', '-A')
+    git('commit', '-m', 'a')
+    expect([await run('git blame data/*.csv'), await run('git blame -L 1,2 data/credentials.csv'), await run('git blame data/x.csv'), await run('git blame src/a.ts')]).toEqual([['data/credentials.csv'], ['data/credentials.csv'], [], []])
+  })
+
+  it('여러 줄 찾기에서는 점이 줄바꿈에도 맞는다', async () => {
+    write('web/.env', 'KEY=\nabc')
+    expect([await search({ pattern: 'KEY=.abc', multiline: true }), await search({ pattern: 'KEY=.abc' }), await search({ pattern: 'nothing.abc', multiline: true })]).toEqual([['web/.env'], [], []])
+    expect(await search({ type: 'sh' })).toEqual(['web/.env'])
+  })
+
+  it('별표로 적은 폴더도 찾고, 찾을 곳이 많으면 오래 보지 않는다', async () => {
+    write('web/.env')
+    expect(await run('grep -rn KEY we*')).toEqual(['.env'])
+    for (let index = 0; index < 60; index += 1) write(`src/f${index}.ts`)
+    expect(await run('grep -rn KEY src/*.ts')).toEqual([])
+    const start = performance.now()
+    expect(await run(`grep -rn KEY ${'web '.repeat(1_000)}`)).toEqual(['.env'])
+    for (let index = 0; index < 1_000; index += 1) mkdirSync(join(project, `d${index}`))
+    expect((await run(`grep -rn KEY ${Array.from({ length: 1_000 }, (_, index) => `d${index}`).join(' ')}`)).length).toBe(1)
+    expect(performance.now() - start).toBeLessThan(1_000)
+  })
+
   it('파일 내용의 번호로 적으면 어느 파일인지 모르니 묻는다', async () => {
     git('init')
     write('web/.env')

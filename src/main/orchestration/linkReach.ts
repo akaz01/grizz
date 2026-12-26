@@ -1,15 +1,17 @@
 // 폴더째 베끼거나 읽는 명령이 그 안의 링크를 따라 프로젝트 밖까지 가는지, 속에 설정이 들었는지. (맥의 cp -r 은 링크가 가리키는 파일을 베낀다: 2026-12-26 확인)
-import { readdirSync, type Dirent } from 'node:fs'
+import { readdirSync, readlinkSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import { IS_MAC } from '../../shared/platform'
 import { hostPath, realPathOf } from '../hostPath'
 import { isInsideProject, matches, type Budget } from './projectBounds'
-import { isSettingsName, isSettingsPath } from './settingsPlaces'
+import { isPlainGitName, isSettingsName, isSettingsPath } from './settingsPlaces'
 
 /** 폴더 하나를 훑을 때 이보다 이름이 많으면 다 보지 않고 묻는다 (판정하는 동안 앱이 멈춘다) */
 export const MAX_TREE_ENTRIES = 20_000
 /** 링크 하나를 풀어 보는 값: 이름 몇 개를 보는 것만큼 느린지. (Windows가 더 느리다: 링크 2천 개에 0.57초, 2026-12-26 자동 검사) */
 const LINK_COST = IS_MAC ? 10 : 30
+
+const GIT_STORES: readonly string[] = ['objects', 'logs', 'refs', 'lfs']
 
 const has = (args: readonly string[], shape: RegExp): boolean => args.some((arg) => shape.test(arg))
 
@@ -68,6 +70,10 @@ export interface TreeRules {
   /** 점으로 시작하는 이름은 보지 않는 명령인지 (rg, fd, ls) */
   isHidingDots?: boolean
   isShallow?: boolean
+  /** 폴더째 옮기거나 베끼는지: 폴더 밖을 가리키는 상대 링크는 옮긴 뒤에 다른 곳을 가리킨다 */
+  movesLinks?: boolean
+  /** 설정 가운데 이 경로만 (git의 무늬) */
+  picks?: (path: string) => boolean
   /** .git 속의 설정도 고칠 수 있는지 */
   entersGit?: boolean
 }
@@ -80,8 +86,10 @@ export function treeLeaves(top: string, rules: TreeRules, budget: Budget): boole
   const { projectPath, folder, isFollowing = false, findsLinks = isFollowing, findsSettings = false, names = null, skips } = rules
   const isNamed = (name: string): boolean => names === null || names.some((pattern) => matches(pattern, name))
   const isTopSettings = findsSettings && isSettingsPath(projectPath, folder, top)
-  if (isTopSettings && isNamed(hostPath.basename(top))) return true
-  const waiting = [{ dir: top, isSettings: isTopSettings }]
+  const isPicked = (path: string): boolean => rules.picks?.(path) ?? true
+  if (isTopSettings && isNamed(hostPath.basename(top)) && isPicked(top)) return true
+  if (rules.movesLinks && linksAway(top, top)) return true
+  const waiting = [{ dir: top, isSettings: isTopSettings, isGit: hostPath.relative(projectPath, top).split(/[\\/]/).includes('.git') }]
   const visited = new Set<string>()
   for (let at = waiting.pop(); at !== undefined; at = waiting.pop()) {
     const { dir } = at
@@ -96,26 +104,41 @@ export function treeLeaves(top: string, rules: TreeRules, budget: Budget): boole
       const { name } = entry
       const path = join(dir, name)
       if ((rules.isHidingDots && name.startsWith('.')) || skips?.(name, hostPath.relative(folder, path).replaceAll('\\', '/'))) continue
-      const isSettings = findsSettings && (at.isSettings || isSettingsName(name))
-      if (isSettings && isNamed(name)) return true
+      const isSettings = findsSettings && (at.isGit ? !isPlainGitName(name) : at.isSettings || isSettingsName(name))
+      if (isSettings && isNamed(name) && isPicked(path)) return true
       if (entry.isSymbolicLink()) {
         budget.left -= LINK_COST
         if (budget.left < 0) return true
+        if (rules.movesLinks && linksAway(path, top)) return true
         if ((isFollowing || (findsLinks && isNamed(name))) && !isInsideProject(projectPath, path)) return true
-        if (isFollowing) waiting.push({ dir: path, isSettings })
+        if (isFollowing) waiting.push({ dir: path, isSettings, isGit: at.isGit })
         continue
       }
       if (!entry.isDirectory() || rules.isShallow || name === 'node_modules') continue
       if (name === '.git') {
-        if (findsSettings && rules.entersGit && (isNamed('config') || isNamed('pre-commit'))) return true
+        if (findsSettings && rules.entersGit) waiting.push({ dir: path, isSettings: true, isGit: true })
         continue
       }
+      // 내용과 기록은 많기만 하고 이름으로 고를 것이 아니다
+      if (at.isGit && GIT_STORES.includes(name)) continue
       // 가상 환경의 python은 원래 밖을 가리키는 링크다
-      if (!(isVenv && name === 'bin')) waiting.push({ dir: path, isSettings })
+      if (!(isVenv && name === 'bin')) waiting.push({ dir: path, isSettings, isGit: at.isGit })
     }
     if (budget.left < 0) return true
   }
   return false
+}
+
+/** 상대 링크가 함께 옮겨 가는 폴더(top) 밖을 가리키는지. 링크가 아니면 거짓 */
+function linksAway(path: string, top: string): boolean {
+  try {
+    const target = readlinkSync(path)
+    if (hostPath.isAbsolute(target)) return false
+    const relative = hostPath.relative(top, hostPath.resolve(hostPath.dirname(path), target))
+    return path === top || hostPath.isAbsolute(relative) || relative.split(/[\\/]/)[0] === '..'
+  } catch {
+    return false
+  }
 }
 
 function entriesIn(dir: string, budget: Budget): Dirent[] {

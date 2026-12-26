@@ -4,6 +4,7 @@ import { isInterpreter, SHELLS } from './outsideNames'
 export interface EffectWord {
   alts: readonly string[]
   isGlob: boolean
+  isAppended?: boolean
 }
 
 export const first = ({ alts }: EffectWord): string => alts[0]

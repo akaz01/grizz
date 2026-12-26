@@ -23,6 +23,13 @@ export function isSameRealPath(a: string, b: string, isExact = IS_MAC): boolean 
  */
 export const foldName = (name: string): string => name.normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase()
 
+/** 이름 끝의 점과 빈칸을 뗀다. (정규식 [. ]+$ 는 점이 많고 다른 글자로 끝나면 길이의 제곱으로 느려진다: 점 5만 개에 1초) */
+export function withoutTail(name: string): string {
+  let end = name.length
+  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end -= 1
+  return name.slice(0, end)
+}
+
 /** 가리키는 곳이 아직 없는 링크: 거기에 쓰면 링크 너머에 새 파일이 생기므로 "없는 파일"과 다르다 */
 export const BROKEN_LINK = ''
 

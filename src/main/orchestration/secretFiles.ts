@@ -67,12 +67,19 @@ export async function secretsUnder(folder: string, isSkipped: (name: string, pat
 /** 어느 찾기 도구나 똑같이 읽는 글: 글자와 점(아무 글자), |(또는) */
 const SIMPLE_PATTERN = /^[\p{L}\p{N}_ .|:=@/-]+$/u
 
-/** 그 파일에 찾는 글이 있을 수 있는지. 알 수 없으면 있는 셈 친다 */
-export async function mayContain(path: string, pattern: string | null): Promise<boolean> {
+/** 그 파일에 찾는 글이 있을 수 있는지. 알 수 없으면 있는 셈 친다. isMultiline: 점이 줄바꿈에도 맞는지 */
+export async function mayContain(path: string, pattern: string | null, isMultiline = false): Promise<boolean> {
   if (pattern === null || !SIMPLE_PATTERN.test(pattern)) return true
   const info = await stat(path).catch(() => null)
   if (!info || info.size > MAX_READ_BYTES) return true
   const text = await readFile(path, 'utf8').catch(() => null)
   // 다른 글자 방식(UTF-16)으로 저장한 파일은 여기서 읽을 수 없다
-  return text === null || /[\0\uFFFD]/.test(text) || new RegExp(pattern, 'iu').test(text)
+  if (text === null || /[\0\uFFFD]/.test(text)) return true
+  try {
+    // 찾는 도구의 점은 줄 끝의 \r 에도 맞는다 (자바스크립트의 점은 맞지 않는다)
+    return new RegExp(isMultiline ? pattern : pattern.replaceAll('.', String.raw`[^\n]`), isMultiline ? 'ius' : 'iu').test(text)
+  } catch {
+    // 무늬가 너무 길어 견줄 수 없다
+    return true
+  }
 }

@@ -81,7 +81,8 @@ function searchListing(name: string, words: readonly EffectWord[]): Listing {
 
 function gitListing(words: readonly EffectWord[], folders: readonly string[]): Listing | null {
   const { sub, rest } = gitParts(textsOf(words))
-  if (sub !== 'ls-files' && sub !== 'grep') return null
+  const isNaming = /^(?:diff|show|log|whatchanged|diff-tree|diff-index|ls-tree)$/.test(sub) && rest.includes('--name-only')
+  if (sub !== 'ls-files' && sub !== 'grep' && !isNaming) return null
   const plain = rest.filter((text) => !text.startsWith('-'))
   const patterns = plain.filter(isGlobText).map((text) => text.split('/').at(-1) ?? text)
   const tops = plain.filter((text) => !isGlobText(text) && folders.some((folder) => existsSync(hostPath.resolve(folder, text))))

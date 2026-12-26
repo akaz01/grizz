@@ -7,7 +7,9 @@ import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
 import { OUTSIDE_NAMES } from './outsideNames'
 import { CommandWalk, MAX_COMMAND, type Reach } from './outsideCommand'
-import { isSettingsPath } from './settingsPlaces'
+import { FolderNames } from './folderNames'
+import { MAX_TREE_ENTRIES, treeLeaves } from './linkReach'
+import { isSettingsPath, namesSettings } from './settingsPlaces'
 import { globLeaves, isInsideProject, landsInside, pathOf } from './projectBounds'
 
 export { isInsideProject } from './projectBounds'
@@ -103,21 +105,71 @@ const isCommandField = (key: string): boolean => /^code$/i.test(key) || key.spli
 /** 이름부터 명령을 돌리는 도구 (mcp__shell__run) */
 const RUNS_COMMANDS = /(?:^|_)(?:run|exec|execute|shell|bash|terminal)(?:_|$)/i
 
+/** 경로가 드는 칸의 이름: 빈칸이 있어도 글이 아니라 경로로 본다 */
+const isPathField = (key: string): boolean => /path|file|dir|folder|dest|target|source|^(?:to|from|src|dst|uri|cwd|root|out|output)$/i.test(key)
+/** 폴더째 옮기거나 지우는 도구 (mcp__fs__move_directory) */
+const REMOVES = /move|rename|delete|remove|rmdir|trash|unlink/i
+/** 이보다 긴 글은 경로가 아니다 */
+const MAX_PATH_TEXT = 1_024
+/** 모르는 도구의 입력에서 보는 글의 수와, 디스크에서 따라가 보는 경로 조각의 수. 넘으면 묻는다 */
+const [MAX_INPUT_TEXTS, MAX_INPUT_PARTS] = [30_000, 8_000]
+
 /** 모르는 도구(MCP 등)의 입력에 프로젝트 밖의 경로나, 밖을 건드리는 명령이 있는지 */
-function inputLeaves(value: unknown, projectPath: string, shell: ShellKind, isRunner: boolean, key = '', depth = 0): boolean {
-  if (depth > MAX_INPUT_DEPTH) return true
-  if (typeof value === 'string') {
-    if (isCommandField(key) || (isRunner && /^input$/i.test(key))) return commandLeavesProject(value, shell, projectPath)
+class ToolInput {
+  private readonly names = new FolderNames()
+  private readonly seen = new Map<string, boolean>()
+  private readonly trees = { left: MAX_TREE_ENTRIES }
+  private texts = MAX_INPUT_TEXTS
+  private parts = MAX_INPUT_PARTS
+
+  constructor(
+    private readonly toolName: string,
+    private readonly projectPath: string,
+    private readonly shell: ShellKind
+  ) {}
+
+  leaves(value: unknown, key = '', depth = 0): boolean {
+    if (depth > MAX_INPUT_DEPTH) return true
+    if (typeof value === 'string') return this.textLeaves(value, key)
+    if (typeof value !== 'object' || value === null) return false
+    if (Array.isArray(value)) return value.some((item) => this.leaves(item, key, depth + 1))
+    // 칸의 이름이 경로인 도구도 있다: { files: { 'src/a.ts': '…' } }
+    return Object.entries(value).some(([name, item]) => (/[\\/.~]/.test(name) && this.textLeaves(name, 'path')) || this.leaves(item, name, depth + 1))
+  }
+
+  private textLeaves(value: string, key: string): boolean {
+    this.texts -= 1
+    if (this.texts < 0) return true
+    if (isCommandField(key) || (RUNS_COMMANDS.test(this.toolName) && /^input$/i.test(key))) return commandLeavesProject(value, this.shell, this.projectPath)
     const text = value.trim()
     if (/^[$%]\w/.test(text)) return true
-    // 여러 낱말로 된 글은 경로로 시작할 때만 본다
-    if (/\s/.test(text) && !/^(?:[~/\\]|\.\.|file:|[A-Za-z]:[\\/])/.test(text)) return false
+    // 여러 낱말로 된 글은 경로가 드는 칸이거나 경로로 시작할 때만 본다. 여러 줄이면 파일의 내용일 수 있다
+    const isPath = isPathField(key) && (!text.includes('\n') || (/path|file|dir|folder/i.test(key) && text.length <= MAX_PATH_TEXT))
+    if (/\s/.test(text) && !isPath && !/^(?:[~/\\]|\.\.|file:|[A-Za-z]:[\\/])/.test(text)) return false
     return [text, text.replace(/^[^=/\\]*=/, '')].some((part) => {
-      const path = pathOf(part, shell)
-      return path !== null && (!landsInside(projectPath, projectPath, path) || isSettingsPath(projectPath, projectPath, path))
+      const path = pathOf(part, this.shell)
+      return path !== null && this.pathLeaves(path)
     })
   }
-  return typeof value === 'object' && value !== null && Object.entries(value).some(([name, item]) => inputLeaves(item, projectPath, shell, isRunner, Array.isArray(value) ? key : name, depth + 1))
+
+  /** 같은 경로는 한 번만 본다 */
+  private pathLeaves(path: string): boolean {
+    const known = this.seen.get(path)
+    if (known !== undefined) return known
+    const parts = path.split(/[\\/]+/)
+    // 맨 위에 없는 이름으로 시작하면 링크를 거칠 수 없으니 글자만 본다
+    const isNew = path.length <= MAX_PATH_TEXT && parts[0] !== '' && !parts.includes('..') && this.names.lacks(this.projectPath, parts[0])
+    if (!isNew) this.parts -= parts.length
+    const isLeaving = this.parts < 0 || (isNew ? namesSettings(path) : this.placeLeaves(path))
+    this.seen.set(path, isLeaving)
+    return isLeaving
+  }
+
+  private placeLeaves(path: string): boolean {
+    const { projectPath } = this
+    if (!landsInside(projectPath, projectPath, path) || isSettingsPath(projectPath, projectPath, path)) return true
+    return REMOVES.test(this.toolName) && treeLeaves(hostPath.resolve(projectPath, path), { projectPath, folder: projectPath, findsSettings: true }, this.trees)
+  }
 }
 
 /** 이름을 찾는 무늬가 프로젝트 밖으로 나가는지 */
@@ -138,7 +190,7 @@ function requestLeaves(toolName: string, input: unknown, projectPath: string, sh
   if (CLAUDE_COMMAND_TOOLS.includes(toolName)) return true
   if (toolName === 'WebSearch') return false
   if (toolName === 'WebFetch') return !/^https?:\/\//i.test(String(fields.url))
-  if (!Object.hasOwn(PATH_FIELDS, toolName)) return inputLeaves(input, projectPath, shell, RUNS_COMMANDS.test(toolName))
+  if (!Object.hasOwn(PATH_FIELDS, toolName)) return new ToolInput(toolName, projectPath, shell).leaves(input)
   const isSearch = ['Glob', 'Grep', 'LS'].includes(toolName)
   const given = fields[PATH_FIELDS[toolName]]
   // 찾는 도구는 경로를 적지 않으면 프로젝트 폴더를 본다

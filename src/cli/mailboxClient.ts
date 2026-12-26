@@ -1,6 +1,6 @@
 // mterm 쪽 우편함: 통로(pipe)가 막혔을 때 프로젝트 폴더 안 `.multiterm/mailbox` 에 요청 파일을 두고 답을 기다린다.
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { MAILBOX_DIR, MAILBOX_PARENT, type ControlResponse } from '../shared/control'
 
@@ -40,7 +40,14 @@ export function isMailboxPath(dir: string): boolean {
 
 /** 우편함 폴더를 만들고, 그 안의 파일이 git에 섞이지 않게 `.multiterm/.gitignore` 를 둔다. */
 async function prepare(dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true, mode: 0o700 })
+  // 한 단계씩 만들고 본다: 받은 저장소에 든 링크를 따라가 프로젝트 밖에 폴더와 파일을 만들지 않게
+  for (const folder of [dirname(dir), dir]) {
+    await mkdir(folder, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error
+    })
+    const info = await lstat(folder)
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Grizz did not answer through the mailbox (not a real folder: ${folder})`)
+  }
   await writeFile(join(dirname(dir), '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
 }
 

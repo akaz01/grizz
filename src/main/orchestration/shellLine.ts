@@ -6,6 +6,8 @@ export interface Word {
   alts: readonly string[]
   /** 따옴표 밖의 별표가 있어 셸이 파일 이름으로 바꾼다 */
   isGlob: boolean
+  /** 파일 뒤에 덧붙이는지 (>>) */
+  isAppended?: boolean
 }
 export interface Simple {
   words: readonly Word[]
@@ -61,6 +63,7 @@ class Reader {
   private isGlob = false
   /** 다음 낱말의 쓰임: 인자, 파일, <<< 의 글, << 의 끝 표시 */
   private next: 'word' | 'file' | 'text' = 'word'
+  private isAppended = false
   private readonly variables = new Map<string, { alts: readonly string[]; isGlob: boolean }>()
   private readonly unknown = new Set<string>()
   /** 갈래·반복·괄호 안일 수 있다: 변수가 정해지지 않았을 수도 있다 */
@@ -224,6 +227,7 @@ class Reader {
     if (mark[0] === '<' && rest.startsWith('<<')) giveUp()
     this.at += mark[0].length
     this.next = mark[0] === '<<<' ? 'text' : 'file'
+    this.isAppended = mark[0].startsWith('>>')
   }
 
   private operator(): void {
@@ -278,7 +282,7 @@ class Reader {
     if (isBrace && this.next === 'word' && this.words.length > 0 && this.words[0].alts[0] !== 'function' && !this.words.every((word) => OPENERS.includes(word.alts[0]))) giveUp()
     const word: Word = { alts: [...new Set(this.alts.flatMap(expandBraces))], isGlob: this.isGlob }
     if (word.alts.length > MAX_ALTS) giveUp()
-    if (this.next === 'file') this.files.push(word)
+    if (this.next === 'file') this.files.push(this.isAppended ? { ...word, isAppended: true } : word)
     else if (this.next === 'text') this.input = `${this.input ?? ''}${word.alts.join('\n')}\n`
     else this.words.push(word)
     ;[this.alts, this.isGlob, this.next] = [null, false, 'word']

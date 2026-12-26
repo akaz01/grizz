@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { BASE_GIT_ARGS, runGitRaw, runSafeGit } from '../git/safeGit'
+import { expandGlob } from './macPlaces'
 import { isSecretPath, type SecretReach } from './secretFiles'
 
 const GIT_OPTIONS = { timeoutMs: 4_000, maxBuffer: 32 * 1024 * 1024 }
@@ -36,6 +37,7 @@ function gitCall([tool, ...rest]: readonly string[]): GitCall | null {
 }
 
 function showsLines({ name, args }: GitCall): boolean {
+  if (name === 'blame' || name === 'annotate') return true
   if (name === 'grep') return !args.some((text) => /^-[a-z]*l/.test(text))
   if (name === 'log') return args.some((text) => PATCH.test(text))
   return (name === 'diff' || name === 'show') && (args.some((text) => PATCH.test(text)) || !args.some((text) => ONLY_NAMES.test(text)))
@@ -58,6 +60,12 @@ async function namelessIn({ args }: GitCall, folder: string): Promise<string[]> 
   return names.filter((_name, index) => types[index]?.trim() === 'blob')
 }
 
+/** git blame 이 줄마다 보여 주는 파일들 */
+function blamed({ args }: GitCall, folder: string): SecretReach[] {
+  const paths = args.flatMap((text) => (text.startsWith('-') ? [] : /[*?]/.test(text) ? (expandGlob(text, folder) ?? [text]) : [text]))
+  return paths.filter(isSecretPath).map((path) => ({ name: path, key: `${folder}:${path}` }))
+}
+
 /** folders: 명령이 돌 수 있는 폴더들. pathIn: 명령에 적힌 경로를 실제 경로로 */
 export async function secretsInGit(words: readonly string[], folders: readonly string[], pathIn: (folder: string, path: string) => string): Promise<SecretReach[]> {
   const call = gitCall(words)
@@ -66,6 +74,7 @@ export async function secretsInGit(words: readonly string[], folders: readonly s
   const lists = await Promise.all(
     folders.map(async (base): Promise<SecretReach[]> => {
       const folder = call.folder === null ? base : pathIn(base, call.folder)
+      if (call.name === 'blame' || call.name === 'annotate') return blamed(call, folder)
       const nameless = await namelessIn(call, folder)
       if (nameless.length > 0) return nameless.map((name) => ({ name, key: `${folder}:${name}`, isUnsure: true }))
       if (!showsLines(call)) return []

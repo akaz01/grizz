@@ -22,6 +22,8 @@ const CHECK_INTERVAL_MS = 1000
 // 가져가지 않은 응답·쓰다 만 파일은 이만큼 지나면 지운다.
 const STALE_MS = 60_000
 const MAX_FILES_PER_SCAN = 50
+/** 한 번에 읽어 보는 요청 수: 아직 기다릴 남의 요청은 처리한 수에 넣지 않는다 */
+const MAX_READS_PER_SCAN = 1000
 // 설치판과 Store판이 같은 프로젝트를 함께 열었을 때: 모르는 탭의 요청은 주인이 가져가게 이만큼 두었다가, 그대로면 거절한다.
 const FOREIGN_GRACE_MS = 3000
 const REQUEST_FILE = /^([0-9a-f]{32})\.req$/
@@ -143,32 +145,42 @@ export class ControlMailboxes {
       do {
         entry.needsRescan = false
         if (!(await isRealFolder(dir)) || !(await isRealFolder(join(dir, '..')))) return
-        const names = await readdir(dir).catch(() => [] as string[])
-        for (const name of names.slice(0, MAX_FILES_PER_SCAN)) {
-          const id = REQUEST_FILE.exec(name)?.[1]
-          if (id) await this.handleRequest(dir, id)
-          else if (LEFTOVER_FILE.test(name)) await this.removeIfStale(join(dir, name))
+        // 개수를 자르기 전에 폴더와 다른 이름을 거른다: 이름이 앞서는 쓸데없는 것이 진짜 요청을 가리지 않게
+        const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+        const names = entries.filter((entry) => !entry.isDirectory()).map(({ name }) => name)
+        const ids = names.flatMap((name) => REQUEST_FILE.exec(name)?.[1] ?? [])
+        let handled = 0
+        for (const id of ids.slice(0, MAX_READS_PER_SCAN)) {
+          if (await this.handleRequest(dir, id)) handled += 1
+          if (handled >= MAX_FILES_PER_SCAN) break
         }
+        if (handled >= MAX_FILES_PER_SCAN) entry.needsRescan = true
+        for (const name of names.filter((name) => LEFTOVER_FILE.test(name)).slice(0, MAX_FILES_PER_SCAN)) await this.removeIfStale(join(dir, name))
       } while (entry.needsRescan)
     } finally {
       entry.isScanning = false
     }
   }
 
-  private async handleRequest(dir: string, id: string): Promise<void> {
+  /** 가져왔으면 참, 주인이 가져가게 두었거나 이미 없으면 거짓 */
+  private async handleRequest(dir: string, id: string): Promise<boolean> {
     const requestPath = join(dir, `${id}.req`)
     let line: string | null
     try {
       const request = await readRequest(requestPath)
-      if (!request) return await rm(requestPath, { force: true }) // 링크면 링크만 지워진다
+      if (!request) {
+        await rm(requestPath, { force: true }) // 링크면 링크만 지워진다
+        return true
+      }
       line = request.line
-      if (line !== null && Date.now() - request.modifiedAt < FOREIGN_GRACE_MS && this.verifier.isForeign(line)) return
+      if (line !== null && Math.abs(Date.now() - request.modifiedAt) < FOREIGN_GRACE_MS && this.verifier.isForeign(line)) return false
       await rm(requestPath, { force: true })
     } catch {
-      return // 이미 처리했거나 지워졌다.
+      return false // 이미 처리했거나 지워졌다.
     }
     // 답이 늦는 요청(`mterm wait`)이 다른 요청을 막지 않게, 기다리지 않고 따로 처리한다.
     void this.reply(dir, id, line)
+    return true
   }
 
   private async reply(dir: string, id: string, line: string | null): Promise<void> {

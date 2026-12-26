@@ -184,6 +184,42 @@ describe('우편함', () => {
     await expect(sendViaMailbox('C:\\Windows\\Temp', '{}', 200)).rejects.toThrow()
   })
 
+  it('.multiterm이나 우편함이 다른 곳을 가리키는 링크면, 보내는 쪽도 그곳에 아무것도 만들지 않는다', async () => {
+    for (const isParent of [true, false]) {
+      const { project, token, mailbox } = setup()
+      const elsewhere = mkdtempSync(join(tmpdir(), 'mterm-elsewhere-'))
+      cleanups.push(() => rmSync(elsewhere, { recursive: true, force: true }))
+      if (!isParent) mkdirSync(join(project, '.multiterm'))
+      symlinkSync(elsewhere, isParent ? join(project, '.multiterm') : mailbox, 'junction')
+      await expect(sendViaMailbox(mailbox, signedLine(token, 'status'), 300)).rejects.toThrow('not a real folder')
+      expect(readdirSync(elsewhere)).toEqual([])
+    }
+  })
+
+  it('이름이 앞서는 쓸데없는 파일이 많아도 진짜 요청을 처리한다', async () => {
+    const { token, mailbox } = setup()
+    mkdirSync(mailbox, { recursive: true })
+    for (let index = 0; index < 60; index += 1) {
+      writeFileSync(join(mailbox, `!${index}`), '')
+      writeFileSync(join(mailbox, `${String(index).padStart(32, '0')}.res`), '')
+    }
+    expect((await sendViaMailbox(mailbox, signedLine(token, 'status'), 5000)).ok).toBe(true)
+  })
+
+  it('요청 이름의 폴더나 고친 시각이 미래인 남의 요청이 많아도 진짜 요청을 처리한다', async () => {
+    const { token, mailbox } = setup()
+    mkdirSync(mailbox, { recursive: true })
+    const later = new Date(Date.now() + 3_600_000)
+    for (let index = 0; index < 60; index += 1) {
+      const name = String(index).padStart(31, '0')
+      mkdirSync(join(mailbox, `0${name}.req`))
+      writeFileSync(join(mailbox, `0${name}.req`, 'x'), '')
+      writeFileSync(join(mailbox, `1${name}.req`), signedLine(token, 'status', { tabId: 'someone-else' }))
+      utimesSync(join(mailbox, `1${name}.req`), later, later)
+    }
+    expect((await sendViaMailbox(mailbox, signedLine(token, 'status'), 5000)).ok).toBe(true)
+  })
+
   it('우편함 폴더가 다른 곳을 가리키는 링크(정션)면 처리하지 않는다', async () => {
     const { project, token } = setup()
     const elsewhere = mkdtempSync(join(tmpdir(), 'mterm-elsewhere-'))

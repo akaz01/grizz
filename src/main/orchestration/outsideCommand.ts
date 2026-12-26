@@ -6,6 +6,8 @@ import { hostPath } from '../hostPath'
 import { CommandEffects, type Effect } from './commandEffects'
 import { FolderNames } from './folderNames'
 import { runsInput } from './commandWords'
+import { hidesCommands, innerCommands, sqlitePlaces, variableCommands } from './innerCommands'
+import type { LineHistory } from './lineHistory'
 import { BRANCHES, givesOnlyNames, isInterpreter, isOutsideCall, LEADS, SHELLS, WRAPPERS } from './outsideNames'
 import { globLeaves, isInsideProject, landsInside, MAX_ENTRIES, pathOf, type Budget } from './projectBounds'
 import { readShellLine, type Simple, type Step, type Word } from './shellLine'
@@ -101,9 +103,11 @@ export class CommandWalk {
   constructor(
     private readonly place: Place,
     private readonly depth = 0,
-    private readonly budget: Budget = { left: MAX_ENTRIES }
+    private readonly budget: Budget = { left: MAX_ENTRIES },
+    /** 바깥 셸에서 앞에 일어난 일 */
+    history?: LineHistory
   ) {
-    this.effects = new CommandEffects(place.projectPath)
+    this.effects = new CommandEffects(place.projectPath, history)
   }
 
   run(command: string, start: readonly string[]): Reach {
@@ -113,7 +117,13 @@ export class CommandWalk {
     const here = start.length === 1 && !/\b(?:cd|chdir|pushd|popd)\b/.test(command) ? start[0] : null
     const steps = readShellLine(command, here)
     if (!steps || steps.reduce((sum, step) => sum + (step.kind === 'run' ? step.command.words.length : 0), 0) > MAX_WORDS) return outside
-    return this.walk(steps, start)
+    const { left } = this.budget
+    const reach = this.walk(steps, start)
+    if (reach.isOutside || this.effects.history.isEmpty || !steps.some((step, index) => loopsAt(steps, step, index))) return reach
+    // 반복과 함수는 두 번째 바퀴도 본다: 뒤에 적은 일이 앞에 적은 것보다 먼저 일어난다
+    this.budget.left = left
+    this.effects.startAgain()
+    return { ...reach, isOutside: this.walk(steps, start).isOutside }
   }
 
   private walk(steps: readonly Step[], start: readonly string[]): Reach {
@@ -127,7 +137,7 @@ export class CommandWalk {
     let [mark, hasRun, isOutside] = [';', false, false]
     const outer: string[][] = []
     // 이름() { ... } 은 언제 몇 번 불릴지 모른다
-    const isLooping = steps.some((step, index) => (step.kind === 'run' ? step.command.words.some((word) => LOOPS.has(first(word)) || first(word) === 'function') : step.mark === '(' && isMark(steps[index + 1], ')')))
+    const isLooping = steps.some((step, index) => loopsAt(steps, step, index))
     const isBranching = isLooping || steps.some((step) => step.kind === 'run' && step.command.words.some((word) => BRANCHES.has(first(word))))
     for (const [index, step] of steps.entries()) {
       if (step.kind === 'mark') {
@@ -178,6 +188,7 @@ export class CommandWalk {
   private commandLeaves({ words, files, input }: Simple, calls: readonly Call[], folders: readonly string[], pipe: readonly Call[]): boolean {
     if (files.some((file) => this.wordLeaves(file, folders))) return true
     if (words.some((word) => word.alts.some((alt) => /^(?:npm_config_|(?:HOME|CDPATH|ZDOTDIR|BASH_ENV|ENV)=)/i.test(alt)))) return true
+    if (this.innerLeaves(variableCommands(words.flatMap((word) => word.alts)), folders)) return true
     if (calls.some(({ name }) => name.startsWith('{')) || words.some((word) => word.alts.length > 1 && calls[0]?.name === nameOf(first(word)))) return true
     const isVenvPip = /^pip[\d.]*$/.test(calls[0]?.name ?? '') && this.isVenvProgram(words[words.length - calls[0].args.length - 1], folders)
     if (!isVenvPip && calls.some(({ name, args }) => this.callLeaves(name, args, input, folders, pipe))) return true
@@ -196,7 +207,8 @@ export class CommandWalk {
 
   private callLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[], pipe: readonly Call[]): boolean {
     const texts = args.flatMap((arg) => arg.alts)
-    if (isOutsideCall(name, texts)) return true
+    if (isOutsideCall(name, texts) || hidesCommands(name, texts, input) || this.innerLeaves(innerCommands(name, texts), folders)) return true
+    if (name === 'sqlite3' && input !== null && this.textLeaves(sqlitePlaces(input), folders)) return true
     if (name === 'xargs') {
       const isStopping = callsIn(args).some((call) => call.name === 'kill')
       return !isStopping && !givesOnlyNames(pipe.map((call) => ({ name: call.name, args: call.args.map(first) })))
@@ -220,10 +232,19 @@ export class CommandWalk {
     return BLIND_CODE.test(code) || /(['"`])\/+\1/.test(code.replace(SLASH_JOINS, ''))
   }
 
+  private inner(): CommandWalk {
+    return new CommandWalk(this.place, this.depth + 1, this.budget, this.effects.history)
+  }
+
+  /** 글로 넘겨 다른 셸이 돌리는 명령들. 무엇을 돌릴지 모르면(null) 밖으로 본다 */
+  private innerLeaves(commands: readonly (string | null)[], folders: readonly string[]): boolean {
+    return commands.some((command) => command === null || this.inner().run(command, folders).isOutside)
+  }
+
   /** sh -c '...' 와 sh <<EOF 는 그 안의 명령을 본다 */
   private shellLeaves(name: string, args: readonly Word[], input: string | null, folders: readonly string[]): boolean {
     if (!/^(?:ba|z|da|k)?sh$/.test(name)) return true
-    const inner = new CommandWalk(this.place, this.depth + 1, this.budget)
+    const inner = this.inner()
     const code = args.findIndex((arg) => /^-[A-Za-z]*c$/.test(first(arg)))
     if (code >= 0) return !args[code + 1] || args[code + 1].alts.some((alt) => inner.run(alt, folders).isOutside)
     if (!runsInput(name, args.map(first)) && args.some((arg) => !first(arg).startsWith('-'))) return false
@@ -307,6 +328,10 @@ export class CommandWalk {
     return isOutside
   }
 }
+
+/** for 같은 반복이나 이름() 함수가 있는 자리인지 */
+const loopsAt = (steps: readonly Step[], step: Step, index: number): boolean =>
+  step.kind === 'run' ? step.command.words.some((word) => LOOPS.has(first(word)) || first(word) === 'function') : step.mark === '(' && isMark(steps[index + 1], ')')
 
 const isMark = (step: Step | undefined, mark: string): boolean => step?.kind === 'mark' && step.mark === mark
 

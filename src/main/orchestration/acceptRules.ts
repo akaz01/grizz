@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { GUARDED_NAME, isGuardedEdit, isPlainCommand, npxToolsOf, type AutoAcceptMode } from '../../shared/autoAccept'
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
-import { foldName, hostPath, nameForm, nearestRealPath, realPathOf } from '../hostPath'
+import { foldName, hostPath, nameForm, nearestRealPath, realPathOf, withoutTail } from '../hostPath'
 import { commandLeavesProject, isInsideProject, toolLeavesProject } from './outsideProject'
 import { areMacPlacesPlain } from './macPlaces'
 import { PLAIN_GLOB } from '../../shared/plainCommand'
@@ -70,7 +70,7 @@ export function isPlainProjectFile(projectPath: string, file: unknown, isReading
   if (!relative) return isReading
   if (hostPath.isAbsolute(relative)) return false
   // Windows는 이름 끝의 점과 빈칸을 무시하고, 콜론 뒤는 같은 파일의 다른 흐름이다.
-  const parts = relative.split(/[\\/]/).map((part) => (IS_MAC ? foldName(part) : part).replace(/:.*$/, '').replace(/[. ]+$/, ''))
+  const parts = relative.split(/[\\/]/).map((part) => withoutTail((IS_MAC ? foldName(part) : part).replace(/:.*$/, '')))
   if (relative.split(/[\\/]/)[0] === '..' || parts.some((part) => GUARDED_NAME.test(part))) return false
   if (!isReading && (isGuardedEdit(parts) || relative.split('/').some(isTrickyName))) return false
   return parts[0].toLowerCase() !== APP_FOLDER || parts[1]?.toLowerCase() === APP_RUNS
