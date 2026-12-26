@@ -25,6 +25,8 @@ export interface GitRunOptions {
   maxBuffer: number
   /** 이 신호가 오면 git을 바로 끈다 (기다리기만 멈추고 git은 뒤에서 계속 도는 일이 없게) */
   signal?: AbortSignal
+  /** 파일 이름에 별표와 :!제외 를 쓴다. 없으면 이름을 글자 그대로 읽는다 */
+  usesPathspecs?: boolean
 }
 
 export interface RawResult {
@@ -130,6 +132,6 @@ export async function runSafeGit(cwd: string, args: string[], options: GitRunOpt
   if (keys.some((key) => PARTIAL_CLONE_KEY.test(key)) && !(await hasLazyFetchGuard(cwd))) return null
 
   const command = args[0] === 'status' ? ['status', '--ignore-submodules=dirty', ...args.slice(1)] : args
-  const result = await runGitRaw(cwd, ['--no-optional-locks', '--literal-pathspecs', ...BASE_GIT_ARGS, ...neutral, ...command], options)
+  const result = await runGitRaw(cwd, ['--no-optional-locks', ...(options.usesPathspecs ? [] : ['--literal-pathspecs']), ...BASE_GIT_ARGS, ...neutral, ...command], options)
   return result.code === 0 ? result.stdout.toString('utf8') : null
 }

@@ -5,10 +5,11 @@ import { win32 } from 'node:path'
 import { toAsciiJson, type ControlArgs, type ControlResponse } from '../../shared/control'
 import type { TerminalTab, WorkspaceState } from '../../shared/workspace'
 import type { ControlGrant } from '../control/controlTokens'
-import { acceptsTool, isPlainProjectFile, shellCommandOf } from './acceptRules'
+import { acceptsTool, shellCommandOf } from './acceptRules'
 import type { ApprovalOutcome, ApprovalRequest } from './approvalQueue'
-import { ASK_REASON, AUTO_REASON } from './orchestratorHook'
+import { ASK_REASON, AUTO_REASON, OUTSIDE_REASON, SECRET_REASON } from './orchestratorHook'
 import type { ScriptGuard } from './scriptGuard'
+import { showsSecrets } from './secretView'
 import type { ApprovalPrompter } from './tabBridge'
 
 type CommandRequest = Extract<ApprovalRequest, { kind: 'command' }>
@@ -53,7 +54,8 @@ export class ScriptApproval {
   }
 
   /**
-   * hook의 물음에 답한다: 자동 수락이 아는 명령이 아니면 Claude의 허락 창이 묻고, 바뀐 스크립트를 실행하면 앱의 막대가 묻는다. 막대에서 답하지 않았으면(시간이 지났거나 창이 없으면) Claude의 허락 창이 까닭과 함께 다시 묻는다.
+   * hook의 물음에 답한다. args.mode: 그 Claude를 켤 때의 값. 모두 자동 수락이면 프로젝트 밖의 일만 Claude의 허락 창이 묻는다.
+   * 자동 수락이면 아는 명령이 아닐 때 Claude의 허락 창이 묻고, 바뀐 스크립트를 실행하면 앱의 막대가 묻는다. 막대에서 답하지 않았으면(시간이 지났거나 창이 없으면) Claude의 허락 창이 까닭과 함께 다시 묻는다.
    * 답은 "그 명령을 실행해도 되는지"뿐이고 여기서 실행하지 않으므로, 다른 프로그램이 흉내 내 물어도 달라지는 것이 없다.
    */
   async answerHook(grant: ControlGrant, args: ControlArgs, caller?: AbortSignal): Promise<ControlResponse> {
@@ -61,10 +63,11 @@ export class ScriptApproval {
     const hook = parseHookInput(args.input)
     if (!tab?.runId || !project || !hook || !win32.isAbsolute(hook.cwd)) return { ok: false, error: 'malformed hook check' }
     const { tool, input, cwd } = hook
+    if (args.mode === 'all') return acceptsTool('all', tool, input, project.path, cwd) ? hookAnswer('allow', AUTO_REASON) : hookAnswer('ask', OUTSIDE_REASON)
     const shell = shellCommandOf(tool, input)
-    // 셸이 프로젝트 밖에 있으면 상대 경로도 밖을 가리킨다
-    const isPlain = isPlainProjectFile(project.path, cwd, true) && acceptsTool('auto', tool, input, project.path, cwd)
-    if (!shell || !isPlain) return hookAnswer('ask', ASK_REASON)
+    // 셸이 프로젝트 밖에 있으면 acceptsTool이 무엇이든 묻게 한다
+    if (!shell || !acceptsTool('auto', tool, input, project.path, cwd)) return hookAnswer('ask', ASK_REASON)
+    if (await showsSecrets(shell.command, shell.shell, [cwd], project.path)) return hookAnswer('ask', SECRET_REASON)
     // Claude가 물음을 거두면(멈추기 등) 막대도 거둔다
     const group = `hook-${randomUUID()}`
     const withdraw = (): void => this.deps.prompter.cancelGroup(group)

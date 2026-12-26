@@ -9,6 +9,7 @@ import { agySettings, agySettingsName } from '../../src/main/orchestration/agySe
 import { HOOK_SETTINGS_NAME, hookArgs, hookScript, hookSettings, OrchestratorHook, runHookOnce, windowsPowerShellPath } from '../../src/main/orchestration/orchestratorHook'
 import { ScriptApproval } from '../../src/main/orchestration/scriptApproval'
 import type { WorkspaceState } from '../../src/shared/workspace'
+import { OUTSIDE } from './outsideSamples'
 
 const POWERSHELL = windowsPowerShellPath(process.env.SystemRoot)
 /** Claude Code가 받는 hook 명령줄의 한도. 7,905자는 되고 8,405자는 막혔다 (2.1.358에서 잰 값). 막히면 셸 도구가 모두 막힌다 */
@@ -109,6 +110,8 @@ describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
     expect(await Promise.all(['git status', 'mterm status'].map(run))).toEqual(['ask', 'allow'])
     delete process.env.MULTITERM_PIPE
     expect(await run('npm test')).toBe('ask')
+    // 앱에 물을 수 없으면 모두 자동 수락도 묻는다
+    expect(await runHookOnce(POWERSHELL, hookArgs('orchestrator', 'all'), payload('Bash', { command: 'npm test' }))).toBe('ask')
   }, 60_000)
 
   it('hook이 고른 값대로 답한다', async () => {
@@ -141,28 +144,95 @@ describe.skipIf(process.platform !== 'win32')('실제 powershell.exe', () => {
       [auto, payload('Bash', { command: `echo ${'a'.repeat(5000)}` }), 'ask'],
       [auto, '{', 'ask'],
       [all, payload('Bash', { command: 'git push' }), 'allow'],
-      [all, payload('Write', { file_path: 'a.ts' }), 'allow']
+      [all, payload('Write', { file_path: 'a.ts' }), 'allow'],
+      // 프로젝트 밖의 일은 모두 자동 수락에서도 묻는다
+      [all, payload('Bash', { command: 'rm -r src' }), 'allow'],
+      [all, payload('Bash', { command: 'git push' }, tmpdir()), 'ask'],
+      [all, payload('Bash', { command: 'cat ../a.txt' }), 'ask'],
+      [all, payload('PowerShell', { command: 'Get-Content $env:USERPROFILE\\a.txt' }), 'ask'],
+      [all, payload('PowerShell', { command: 'Remove-Item HKCU:\\Software\\A' }), 'ask'],
+      [all, payload('Bash', { command: 'npm i -g left-pad' }), 'ask'],
+      [all, payload('Write', { file_path: join(dir, 'b.ts'), content: `${'가'.repeat(60_000)}"'\n` }), 'allow'],
+      [all, payload('Write', { file_path: join(tmpdir(), 'b.ts'), content: 'a' }), 'ask'],
+      [all, payload('Edit', { file_path: '~/a.ts', old_string: 'a', new_string: 'b' }), 'ask'],
+      [all, payload('Read', { file_path: 'C:\\Windows\\win.ini' }), 'ask'],
+      [all, payload('Grep', { pattern: 'a', path: '..' }), 'ask'],
+      [all, payload('mcp__mail__send', { to: ['a@b.c'], body: '안녕' }), 'allow'],
+      [all, payload('mcp__files__read', { deep: { paths: [{ path: 'C:\\Users\\a.txt' }] } }), 'ask'],
+      [all, payload('Bash', { command: `echo ${'a'.repeat(5000)}` }), 'allow'],
+      [all, '{', 'ask']
     ]
     const answers = await Promise.all(cases.map(([args, input]) => runHookOnce(POWERSHELL, args, input)))
     expect(cases.map(([, input], index) => [input, answers[index]])).toEqual(cases.map(([, input, answer]) => [input, answer]))
   }, 60_000)
 })
 
+describe('agy의 모두 자동 수락 명령', () => {
+  const project = 'C:\\work\\shop'
+  const rules = (mode: 'auto' | 'all', links: readonly string[] = [], hasSecrets = false): { allow: string[]; ask: string[] } => JSON.parse(agySettings('orchestrator', [], mode, { path: project, links, hasSecrets })).permissions
+  /** agy(Go)의 (?is)와 \\x{HHHH}를 JavaScript 모양으로 바꿔 견준다 */
+  const matches = (rule: string, line: string): boolean => {
+    const body = /^command\(regex:(.*)\)$/s.exec(rule)?.[1]
+    if (body === undefined) return false
+    const flags = /^\(\?([is]+)\)/.exec(body)
+    return new RegExp(`^(?:${body.slice(flags?.[0].length ?? 0).replace(/\\x\{([0-9A-F]{4})\}/g, String.raw`\u$1`)})$`, flags?.[1] ?? '').test(line)
+  }
+  const accepts = (line: string, links?: readonly string[]): boolean => {
+    const { allow, ask } = rules('all', links)
+    return allow.some((rule) => matches(rule, line)) && !ask.some((rule) => matches(rule, line))
+  }
+
+  it('안의 일은 묻지 않는다', () => {
+    const inside = [
+      ...['npm test', 'npm install left-pad', 'npm run deploy', 'npm publish', 'git push', 'git push -u origin work', 'git checkout -b work/a', 'git add -A && git commit -m "고침: 합계와 배송비"'],
+      ...['rm -r docs', 'rm src/a.ts', 'mv src/a.ts docs/b.ts', 'mkdir -p docs/new', 'cd src && npm test', 'node scripts/build.js --out docs', 'cat C:/work/shop/src/a.ts', 'cat "C:\\work\\shop\\src\\a.ts"', 'mterm status']
+    ]
+    expect(inside.filter((line) => !accepts(line))).toEqual([])
+  })
+
+  it('밖의 일과 모르는 것은 묻는다', () => {
+    const fill = (text: string): string => text.replaceAll('{P}', project).replaceAll('{p}', 'C:/work/shop').replaceAll('{m}', '/c/work/shop')
+    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect(OUTSIDE[shell].map(fill).filter((line) => accepts(line, ['linked'])), shell).toEqual([])
+  })
+
+  it('Go가 읽는 문법만 쓴다 (앞뒤 보기와 되부르기 없음)', () => {
+    for (const mode of ['auto', 'all'] as const) {
+      const { allow, ask } = rules(mode, ['linked'], true)
+      for (const rule of [...allow, ...ask]) for (const banned of [/\(\?[=!<]/, /\\[1-9]/, /\\u/]) expect(rule).not.toMatch(banned)
+    }
+  })
+
+  it('자동 수락: 켤 때 비밀이 있던 프로젝트에서는 폴더 전체 찾기와 git diff·show를, 밖을 가리키는 링크가 있으면 그 이름을 묻는다', () => {
+    const asks = (line: string, hasSecrets: boolean, links: readonly string[] = []): boolean => rules('auto', links, hasSecrets).ask.some((rule) => matches(rule, line))
+    for (const line of ['git diff', 'git show', 'git log -p', 'git grep KEY', 'grep -rn KEY src', 'rg KEY']) expect([asks(line, true), asks(line, false)], line).toEqual([true, false])
+    expect(['git status', 'git log --oneline', 'npm test'].some((line) => asks(line, true))).toBe(false)
+    expect([asks('cat linked/a.txt', false, ['linked']), asks('cat linked/a.txt', false)]).toEqual([true, false])
+  })
+})
+
 describe('agy 권한 설정', () => {
   const read = (mode: 'ask' | 'auto' | 'all') => JSON.parse(agySettings('orchestrator', ['C:\\Temp'], mode)).permissions
 
-  it('자동 수락은 되돌리기 어려운 명령과 지키는 폴더를 묻고, 모두 자동 수락은 묻지 않는다', () => {
+  it('자동 수락은 되돌리기 어려운 명령과 지키는 폴더를 묻고, 모두 자동 수락은 프로젝트 밖만 묻는다', () => {
     expect(read('auto').ask[0]).toMatch(/^command\(regex:\(\?is\)\.\*/)
     expect(read('auto').ask).toEqual(expect.arrayContaining(['write_file(.git)', 'write_file(C:\\Temp)', 'mcp(*)']))
-    expect(read('all').ask).toEqual([])
+    // MCP 도구와 브라우저는 무엇을 여는지 규칙으로 볼 수 없다
+    expect(read('all').ask).toEqual(expect.arrayContaining(['mcp(*)', 'execute_url(*)']))
     // 파일 쓰기는 지시문 폴더만: 나머지는 agy가 묻는다
     expect(read('auto').allow.filter((rule: string) => rule.startsWith('write_file'))).toEqual(['write_file(.multiterm/runs)'])
-    expect(read('all').allow).toContain('write_file(*)')
+    // 모두 자동 수락도 프로젝트 폴더만. 어디인지 모르면 agy가 묻는다
+    expect(read('all').allow).not.toContain('write_file(*)')
+    expect(JSON.parse(agySettings('orchestrator', ['C:\\Temp'], 'all', { path: 'C:\\work\\shop', links: ['linked'], hasSecrets: false })).permissions).toMatchObject({
+      allow: expect.arrayContaining(['write_file(C:\\work\\shop)']),
+      ask: expect.arrayContaining(['write_file(C:\\Temp)', 'write_file(C:\\work\\shop\\linked)'])
+    })
   })
 
   it('일꾼에게는 적용하지 않고, 파일 이름은 고른 값마다 다르다', () => {
     expect(agySettings('worker', [], 'all')).toBe(agySettings('worker', []))
     expect(new Set((['ask', 'auto', 'all'] as const).map((mode) => agySettingsName('orchestrator', mode))).size).toBe(3)
     expect(agySettingsName('worker', 'all')).toBe(agySettingsName('worker', 'ask'))
+    // 모두 자동 수락의 규칙에는 프로젝트 폴더가 들어가므로 프로젝트마다 따로 둔다
+    expect(agySettingsName('orchestrator', 'all', 'C:\\a')).not.toBe(agySettingsName('orchestrator', 'all', 'C:\\b'))
   })
 })

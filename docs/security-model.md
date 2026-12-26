@@ -24,27 +24,34 @@ Grizz is a terminal workspace: the shells and AI tools inside it run as you, wit
 
 ### When it asks
 
-This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking.
+This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking. As Orchestrator it cannot edit settings, AI instruction files or secrets that way (`.claude`, `CLAUDE.md`, `AGENTS.md`, `.vscode`, `.husky`, `.npmrc`, `.env` and the like): Grizz blocks the edit, and Codex has to ask with a command.
 
 | | Ask every time (default) | Auto-accept | Accept everything |
 |---|---|---|---|
-| Read project files | The AI tool's own rules | No, except secrets such as `.env` | No |
+| Read or search project files | The AI tool's own rules | No, except when the contents of a secret file such as `.env` would show, also through a folder-wide search or `git diff`, `git show`, `git log -p` | No |
 | Edit project files (Claude, agy) | Yes | No in the chat view, except secrets and AI instruction files such as `CLAUDE.md`. Yes in the terminal view (Claude, agy) | No |
 | Search the web | Yes | No in the chat view. Opening a web address asks | No |
 | Tests, builds, lint, `git status`, `git commit` | Yes | No | No |
 | Run a script or `npm run` that changed after the chat started | Yes | **Yes**, with the reason. You can allow it for the whole chat | No |
-| Delete, push, install, send out, leave the project folder | Yes | Yes | No |
+| Delete, push, send out, install into the project | Yes | Yes | No |
+| **Anything outside the project folder:** reading or changing files, moving there, computer-wide installs, user or system settings | Yes | Yes | **Yes** |
+| A command that hides where it goes (variables, `$(...)`, wildcards that reach a link, code passed as text) | Yes | Yes | **Yes** |
 | Start a worker | Once per run | No, unless the project's git runs commands on its own | No |
 | Use a tab you opened, or run more than five workers | Yes | Yes | No |
-| Commands Grizz does not know | Yes | Yes | No |
+| Commands Grizz does not know | Yes | Yes | **Yes** |
+
+Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz asks whenever it cannot tell.
 
 “Accept everything” goes back to the previous mode when the app restarts, unless you choose to keep it. AI tools may still ask on their own.
 
 ### What it cannot stop
 
 - **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
+- **What your project's own scripts do.** “Accept everything” runs scripts and installed tools in the project without asking. Grizz checks the paths written in the command, not what the script opens. A script can still reach outside the project.
+- **Tools from MCP servers.** Grizz looks for outside paths written in the request. It cannot know what the server does by itself.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
+- **Changes after agy (Gemini) starts.** Links that lead outside and secret files are looked up once, when it starts. It also does not tell Grizz which folder its shell is in. With “Accept everything”, agy asks about MCP tools, the browser, and any command that is not clearly inside the project, so it asks more often than Claude.
 - **Between your answer and the run.** A program already running could change a file in that moment.
 - **Anything you accept.** An accepted command can do whatever you can do.
 - **AI tools you start yourself** in a normal terminal. They follow their own settings.
@@ -80,27 +87,34 @@ Grizz는 터미널 작업 공간입니다. 그 안의 셸과 AI 도구는 내 �
 
 ### 묻는 때
 
-Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다.
+Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다. 다만 Orchestrator일 때는 설정, AI 지시문, 비밀(`.claude`, `CLAUDE.md`, `AGENTS.md`, `.vscode`, `.husky`, `.npmrc`, `.env` 등)을 그렇게 고칠 수 없습니다. Grizz가 막고, Codex는 명령으로 청해야 합니다.
 
 | | 매번 묻기 (처음 값) | 자동 수락 | 모두 자동 수락 |
 |---|---|---|---|
-| 프로젝트 파일 읽기 | AI 도구의 규칙대로 | 묻지 않음 (`.env` 같은 비밀은 물음) | 묻지 않음 |
+| 프로젝트 파일 읽기와 찾기 | AI 도구의 규칙대로 | 묻지 않음 (`.env` 같은 비밀 파일의 속이 보일 때는 물음. 폴더 전체 찾기나 `git diff`, `git show`, `git log -p`로 보일 때도) | 묻지 않음 |
 | 프로젝트 파일 고치기 (Claude·agy) | 물음 | 대화창은 묻지 않음 (비밀과 `CLAUDE.md` 같은 AI 지시문은 물음). 터미널로 볼 때(Claude·agy)는 물음 | 묻지 않음 |
 | 웹 검색 | 물음 | 대화창은 묻지 않음. 웹 주소 열기는 물음 | 묻지 않음 |
 | 시험, 빌드, 검사, `git status`, `git commit` | 물음 | 묻지 않음 | 묻지 않음 |
 | 대화를 시작한 뒤 바뀐 스크립트나 `npm run` 실행 | 물음 | 까닭과 함께 **물음**. 그 대화 동안 허용할 수 있음 | 묻지 않음 |
-| 지우기, 올리기, 설치, 외부로 보내기, 프로젝트 밖 | 물음 | 물음 | 묻지 않음 |
+| 지우기, 올리기, 외부로 보내기, 프로젝트 안에 설치 | 물음 | 물음 | 묻지 않음 |
+| **프로젝트 폴더 밖의 일:** 파일 읽기·고치기, 밖으로 이동, 컴퓨터 전체 설치, 사용자·시스템 설정 바꾸기 | 물음 | 물음 | **물음** |
+| 어디로 가는지 가린 명령 (변수, `$(...)`, 링크에 닿는 별표, 글로 넘긴 코드) | 물음 | 물음 | **물음** |
 | 일꾼 띄우기 | 지휘마다 처음 한 번 | 묻지 않음 (프로젝트의 git이 스스로 명령을 실행하면 물음) | 묻지 않음 |
 | 내가 열어 둔 탭 맡기기, 일꾼을 다섯보다 늘리기 | 물음 | 물음 | 묻지 않음 |
-| Grizz가 모르는 명령 | 물음 | 물음 | 묻지 않음 |
+| Grizz가 모르는 명령 | 물음 | 물음 | **물음** |
+
+밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. 알 수 없으면 묻습니다.
 
 “모두 자동 수락”은 유지를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아갑니다. AI 도구가 스스로 따로 물을 수는 있습니다.
 
 ### 막지 못하는 것
 
 - **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
+- **프로젝트 안의 스크립트가 하는 일.** “모두 자동 수락”은 프로젝트의 스크립트와 설치된 도구를 묻지 않고 실행합니다. 명령에 적힌 경로는 보지만, 스크립트가 무엇을 여는지는 보지 않습니다. 스크립트는 프로젝트 밖에 닿을 수 있습니다.
+- **MCP 서버의 도구.** 요청에 적힌 밖의 경로는 찾지만, 서버가 스스로 무엇을 하는지는 알 수 없습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.
+- **agy(Gemini)를 켠 뒤에 바뀐 것.** 밖을 가리키는 링크와 비밀 파일은 켤 때 한 번만 찾습니다. 셸이 어느 폴더에 있는지도 Grizz에 알려 주지 않습니다. “모두 자동 수락”에서 agy는 MCP 도구, 브라우저, 프로젝트 안의 일임이 뚜렷하지 않은 명령을 묻습니다. 그래서 Claude보다 자주 묻습니다.
 - **답한 뒤 실행되기까지의 짧은 틈.** 이미 돌고 있는 프로그램이 그사이 파일을 바꿀 수 있습니다.
 - **허락한 명령.** 허락한 명령은 내가 할 수 있는 일을 모두 할 수 있습니다.
 - **보통 터미널에서 직접 켠 AI 도구.** 그 도구의 설정을 따릅니다.

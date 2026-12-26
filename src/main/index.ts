@@ -14,6 +14,7 @@ import { createAgyModelReader } from './orchestration/agyModels'
 import { PreviewFiles, registerPreviewSchemes, servePreviews } from './files/previewProtocol'
 import { FILE_SCHEME } from '../shared/previewKind'
 import { acceptedSummary, acceptsPrompt } from './orchestration/acceptRules'
+import { showsSecrets } from './orchestration/secretView'
 import { ScriptApproval } from './orchestration/scriptApproval'
 import { ScriptGuard } from './orchestration/scriptGuard'
 import { prepareAgySettings } from './orchestration/agySettings'
@@ -347,7 +348,12 @@ if (!app.requestSingleInstanceLock()) {
       const tab = store.get().tabs.find((candidate) => candidate.role === 'orchestrator' && candidate.runId === runId)
       const project = store.get().projects.find((candidate) => candidate.id === tab?.projectId)
       const mode = autoAcceptOf(store.get(), tab?.id)
-      if (!tab?.runId || !project || !acceptsPrompt(mode, request, project.path)) {
+      // 자동 수락은 비밀 파일의 속이 나오는 명령도 묻는다
+      const isAccepted =
+        !!project &&
+        acceptsPrompt(mode, request, project.path) &&
+        !(mode === 'auto' && request.kind === 'command' && (await showsSecrets(request.command, request.shell, [request.cwd], project.path)))
+      if (!tab?.runId || !project || !isAccepted) {
         const answer = await askApproval.ask(request, runId)
         return answer === 'approved-always' ? 'approved' : answer
       }
@@ -433,7 +439,7 @@ if (!app.requestSingleInstanceLock()) {
       (state) => broadcastWorkspace(state, []),
       async (role, folder, mode) => {
         const project = await checkAgyProject(folder, homedir())
-        return project.ok ? prepareAgySettings(app.getPath('userData'), role, mode) : project
+        return project.ok ? prepareAgySettings(app.getPath('userData'), role, mode, folder) : project
       }
     )
     checkHandover = ptyIpc.checkHandover

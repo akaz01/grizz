@@ -1,5 +1,5 @@
 // Orchestrator의 요청을 사용자 대신 수락할지 정하는 규칙. (일꾼이 묻는 것에는 쓰지 않는다)
-// ask: 매번 묻기 · auto: 안전하다고 아는 것만 바로 하고 나머지는 묻기 · all: 아무것도 묻지 않기
+// ask: 매번 묻기 · auto: 안전하다고 아는 것만 바로 하고 나머지는 묻기 · all: 프로젝트 안의 일은 묻지 않기 (밖의 일과 어디로 가는지 모르는 것은 늘 묻는다: main/orchestration/insideCommand.ts)
 //
 // auto의 명령: plainCommand.ts에 적힌 모양과 딱 맞고(KNOWN_COMMAND_BODY), 비밀을 읽지 않을 때만(SECRET_READ_BODY) 묻지 않는다.
 import {
@@ -126,6 +126,23 @@ const HIDDEN: readonly string[] = [
 
 /** 되돌리기 어려운 말이 하나라도 든 명령이면 맞는 정규식의 원문 */
 export const RISKY_COMMAND_BODY = `(?:${[...DELETES, ...GIT_CHANGES, ...REMOTE, ...INSTALLS, ...SYSTEM, ...HIDDEN, ...ARGUMENTS, ...PLACES].join('|')})`
+
+/** 컴퓨터 전체에 설치하거나 사용자 설정을 바꾸는 것 */
+const EVERYWHERE: readonly string[] = [
+  anywhere(['winget', 'choco', 'scoop', 'msiexec', 'Install-(?:Module|Package|Script)[a-z]*', 'Add-AppxPackage', 'apt', 'apt-get', 'brew']),
+  withAction('(?:cargo|go|pip[0-9.]*|dotnet|gem)', ['install', 'uninstall', 'tool', 'workload']),
+  atStart(['reg', 'net', 'sc', 'at'])
+]
+
+/** 모두 자동 수락의 agy에서도 묻는 것: 홈·위 폴더·시스템 폴더, 사용자·시스템 설정, 속을 숨긴 명령 (프로젝트가 아닌 전체 경로는 agyRules.ts) */
+export const OUTSIDE_COMMAND_BODY = `(?:${[
+  PLACES[0],
+  String.raw`(?:^|[ "\x27=])(?:/[a-z]/|/(?:home|root|usr|var|tmp|mnt|opt|etc|Users)(?:/|$|[ ])|\x5C\x5C|//)`,
+  String.raw`AppData|Program[ ]Files|System32|(?:registry|filesystem|env|variable|function|alias|cert):`,
+  ...EVERYWHERE,
+  ...SYSTEM,
+  ...HIDDEN
+].join('|')})`
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 

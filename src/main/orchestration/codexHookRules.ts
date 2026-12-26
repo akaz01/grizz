@@ -1,11 +1,12 @@
 // Codex 지휘자의 PreToolUse hook이 내리는 판정 (순수 함수에 가깝다: 실제 경로 찾기만 바깥에서 받는다). 실행 파일은 src/cli/codexHook.ts.
 // - Bash(셸 명령): 엄격한 모양의 mterm 명령 하나나 읽기만 하는 명령일 때만 통과(판정을 내지 않아 Codex 규칙대로 진행), 그 밖은 막고(deny) `mterm exec`로 청하라고 알린다.
-// - apply_patch(파일 고치기): 패치가 고치는 모든 파일이 프로젝트 안이고 막는 곳(.codex·.git·.multiterm 중 runs 밖)이 아니면 판정하지 않는다
+// - apply_patch(파일 고치기): 패치가 고치는 모든 파일이 프로젝트 안이고 막는 곳(.codex·.git·.multiterm 중 runs 밖, AI 지시문과 저절로 도는 명령·비밀이 든 파일)이 아니면 판정하지 않는다
 //   (Codex 자신의 보안 상자·확인이 그대로 돈다). 하나라도 어긋나거나 읽을 수 없으면 막는다.
 // - 그 밖의 도구: 모두 막는다. (Codex는 hook의 "ask"를 지원하지 않아 사용자 확인은 Grizz의 [실행] 막대가 맡는다)
 // 프로젝트 폴더는 hook 입력의 cwd(명령이 돌 폴더)를 믿지 않고, Grizz가 탭 환경 변수로 정해 준 값만 쓴다.
 import { win32 } from 'node:path'
 import { isControlCommandLine } from '../../shared/controlCommandLine'
+import { GUARDED_EDIT_NAME, GUARDED_NAME } from '../../shared/autoAccept'
 import { hasHiddenChars } from './helperModel'
 import { isDriveFolder, isGuardedInside, isReadOnlyCommand, isSafeSegment, isSameOrInside, type ReadContext } from './readOnlyCommand'
 
@@ -26,13 +27,15 @@ const ALLOW_REASON = 'Grizz: mterm or a read-only command'
 const UNKNOWN_TOOL_REASON = 'Grizz does not allow this tool for the Codex orchestrator.'
 const PATCH_REASON =
   'Grizz blocks this patch: the orchestrator may only edit files inside the project, not in .codex, .git or .multiterm ' +
-  '(except .multiterm/runs), and every file header must be a plain path.'
+  '(except .multiterm/runs), and every file header must be a plain path. Files that change what AI tools or automatic commands do ' +
+  '(.claude, CLAUDE.md, AGENTS.md, .vscode, .husky, .npmrc and the like) and secret files such as .env need the user: ' +
+  'write a command that makes the change to a file in your run folder and run mterm exec --cmd-file <file>.'
 
 /** 패치 머리 줄: 파일 대상(줄 안에 어떤 글자가 있어도 놓치지 않게 . 대신 [^])과, 대상이 없는 알려진 줄 */
 const PATCH_TARGET = /^\*\*\* (?:Add File|Update File|Delete File|Move to): ?([^]*)$/
 const PATCH_MARKERS: readonly string[] = ['*** Begin Patch', '*** End Patch', '*** End of File']
-/** 고칠 수 없는 폴더 (프로젝트 안 어느 깊이든) */
-const GIT_DIR = '.git'
+/** 고칠 수 없는 이름 (프로젝트 안 어느 깊이든): .git, 설정, AI 지시문, 비밀. 자동 수락에서 Claude에게 묻는 것과 같다 */
+const isGuardedName = (name: string): boolean => GUARDED_NAME.test(name) || GUARDED_EDIT_NAME.test(name)
 
 export interface CodexHookVerdict {
   decision: 'allow' | 'deny'
@@ -44,6 +47,10 @@ export interface HookContext {
   root: string | undefined
   realPath?: ReadContext['realPath']
   hasRipgrepConfig?: boolean
+  leadsOutside?: ReadContext['leadsOutside']
+  isGlobInside?: ReadContext['isGlobInside']
+  /** 가리키는 곳이 없는 링크인지: 거기에 쓰면 밖에 파일이 생긴다 */
+  isBrokenLink?(path: string): boolean
 }
 
 const deny = (reason: string = DENY_REASON): CodexHookVerdict => ({ decision: 'deny', reason })
@@ -73,11 +80,12 @@ export function patchTargets(patch: string): string[] | null {
 }
 
 /** 링크를 따라간 실제 경로: 아직 없는 파일이면 있는 가장 가까운 위 폴더의 실제 경로에 나머지를 붙인다 */
-function nearestRealPath(full: string, realPath: HookContext['realPath']): string | null {
+function nearestRealPath(full: string, { realPath, isBrokenLink }: HookContext): string | null {
   if (!realPath) return full
   for (let dir = full, rest = ''; ; ) {
     const real = realPath(dir)
     if (real) return rest ? win32.join(real, rest) : real
+    if (isBrokenLink?.(dir)) return null
     const parent = win32.dirname(dir)
     if (parent === dir) return null
     rest = rest ? win32.join(win32.basename(dir), rest) : win32.basename(dir)
@@ -85,14 +93,14 @@ function nearestRealPath(full: string, realPath: HookContext['realPath']): strin
   }
 }
 
-/** 고쳐도 되는 곳인지: 프로젝트 안(글자 그대로·실제 경로 모두), 막는 곳(.codex·.git·.multiterm 중 runs 밖)이 아님 */
-function isWritablePlace(full: string, root: string, realPath: HookContext['realPath']): boolean {
-  const real = nearestRealPath(full, realPath)
+/** 고쳐도 되는 곳인지: 프로젝트 안(글자 그대로·실제 경로 모두), 막는 곳(.codex·.multiterm 중 runs 밖, 설정·지시문·비밀)이 아님 */
+function isWritablePlace(full: string, root: string, context: HookContext): boolean {
+  const real = nearestRealPath(full, context)
   if (!real) return false
   return [full, real].every((path) => {
     if (!isSameOrInside(root, path)) return false
     const inside = win32.relative(root, path).split(/[\\/]/).filter((part) => part.length > 0)
-    return inside.length > 0 && !isGuardedInside(inside) && !inside.some((part) => part.toLowerCase() === GIT_DIR)
+    return inside.length > 0 && !isGuardedInside(inside) && !inside.some(isGuardedName)
   })
 }
 
@@ -105,13 +113,13 @@ function isPlainPatchPath(path: string): boolean {
 }
 
 function patchVerdict(input: Record<string, unknown>, cwd: unknown, context: HookContext): CodexHookVerdict | null {
-  const { root, realPath } = context
+  const { root } = context
   if (typeof input.command !== 'string' || !isDriveFolder(root) || !isDriveFolder(cwd)) return deny(PATCH_REASON)
   const targets = patchTargets(input.command)
   if (!targets || !targets.every(isPlainPatchPath)) return deny(PATCH_REASON)
-  const base = nearestRealPath(cwd, realPath)
+  const base = nearestRealPath(cwd, context)
   if (!base || !isSameOrInside(root, cwd) || !isSameOrInside(root, base)) return deny(PATCH_REASON)
-  const isAllowed = targets.every((target) => isWritablePlace(win32.resolve(cwd, target), root, realPath))
+  const isAllowed = targets.every((target) => isWritablePlace(win32.resolve(cwd, target), root, context))
   return isAllowed ? null : deny(PATCH_REASON)
 }
 
@@ -121,7 +129,7 @@ function shellVerdict(input: Record<string, unknown>, cwd: unknown, context: Hoo
   // mterm 명령은 앱이 토큰으로 다시 확인하므로 프로젝트 폴더와 상관없이 판정한다.
   if (isControlCommandLine(command)) return { decision: 'allow', reason: ALLOW_REASON }
   const readContext: ReadContext | null = isDriveFolder(context.root)
-    ? { root: context.root, cwd, realPath: context.realPath, hasRipgrepConfig: context.hasRipgrepConfig }
+    ? { root: context.root, cwd, realPath: context.realPath, hasRipgrepConfig: context.hasRipgrepConfig, leadsOutside: context.leadsOutside, isGlobInside: context.isGlobInside }
     : null
   return isReadOnlyCommand(command, readContext) ? { decision: 'allow', reason: ALLOW_REASON } : deny()
 }

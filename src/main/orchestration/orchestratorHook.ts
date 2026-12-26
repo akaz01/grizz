@@ -28,11 +28,15 @@ const BACKSLASH = String.fromCharCode(0x5c)
 const CRLF = String.fromCharCode(13, 10)
 const ALLOW_REASON = 'Grizz: mterm'
 export const AUTO_REASON = 'Grizz: automatic acceptance chosen by the user'
-/** 모두 자동 수락: 허락 창이 뜨는 도구들. (질문 도구는 넣지 않는다: 사용자의 답이 있어야 한다) */
+/** 모두 자동 수락: 앱에 물어볼 도구들. (질문 도구는 넣지 않는다: 사용자의 답이 있어야 한다) */
 const ALL_MODE_TOOLS: readonly string[] = [...CLAUDE_COMMAND_TOOLS, 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'mcp__.*']
 export const ASK_REASON = 'Grizz: the user confirms every shell command of the orchestrator'
+export const OUTSIDE_REASON = 'Grizz: outside the project folder, or not clear where it goes'
+export const SECRET_REASON = 'Grizz: this would show the contents of a secret file such as .env'
 /** 출력하지 못했을 때: 종료 코드 2 = Claude가 그 도구 호출을 막는다 (빈 출력 + 0 이면 원래 규칙으로 진행해 빈틈이 생긴다) */
 const BLOCK_EXIT_CODE = 2
+/** 앱에 보내지 않는 칸: 고칠 내용은 길고, 어디의 일인지와 상관없다 */
+const BODY_FIELDS: readonly string[] = ['content', 'old_string', 'new_string', 'edits', 'new_source']
 /** 앱의 통로에 접속하기를 기다리는 시간 */
 const PIPE_CONNECT_MS = 3000
 /** Windows 통로 주소에서 이름 앞에 붙는 글자 수 */
@@ -99,19 +103,28 @@ export function hookScript(role: HookRole = 'orchestrator', mode: AutoAcceptMode
 }
 
 /**
- * 자동 수락일 때 hook에 더하는 줄. all: 모두 통과. auto: 앱에 물어 앱의 답을 그대로 낸다.
+ * 자동 수락일 때 hook에 더하는 줄: 앱에 물어 앱의 답을 그대로 낸다. (all도 묻는다: 프로젝트 밖의 일은 사용자가 정한다)
  * 규칙을 hook 안에 넣지 않는다: Claude Code는 약 8천 자가 넘는 hook 명령줄을 막고 그 도구 호출도 막는다(2.1.358에서 확인). 앱만 판단하면 규칙도 한곳에만 있다.
  * (파일 고치기는 auto에서도 Claude가 묻는다: 이 hook은 셸 도구에만 건다)
  * 통로가 없거나 답이 이상하면 오류가 나고, 바깥의 catch가 ask로 되돌린다.
  */
 function autoAcceptLines(mode: AutoAcceptMode): string[] {
   if (mode === 'ask') return []
-  if (mode === 'all') return [`  $json = ${hookOutput('allow', AUTO_REASON)}`]
+  const input =
+    mode === 'all'
+      ? [
+          "    if ($tool -cmatch '^(Edit|MultiEdit|Write|NotebookEdit)$') {",
+          `      foreach ($name in ${BODY_FIELDS.map((name) => `'${name}'`).join(',')}) { $payload.tool_input.PSObject.Properties.Remove($name) }`,
+          '    }',
+          '    $text = ConvertTo-Json -Compress -Depth 100 @{ tool_name = $tool; tool_input = $payload.tool_input; cwd = $payload.cwd }'
+        ]
+      : ['    $text = [Text.Encoding]::UTF8.GetString($buffer.ToArray())']
   return [
     '  else {',
+    ...input,
     `    $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $env:${CONTROL_ENV_PIPE}.Substring(${PIPE_ROOT_LENGTH}), 'InOut')`,
     `    $pipe.Connect(${PIPE_CONNECT_MS})`,
-    `    $line = ConvertTo-Json -Compress @{ token = $env:${CONTROL_ENV_TOKEN}; command = '${HOOK_CHECK_COMMAND}'; args = @{ input = [Text.Encoding]::UTF8.GetString($buffer.ToArray()) } }`,
+    `    $line = ConvertTo-Json -Compress @{ token = $env:${CONTROL_ENV_TOKEN}; command = '${HOOK_CHECK_COMMAND}'; args = @{ mode = '${mode}'; input = $text } }`,
     '    $bytes = [Text.Encoding]::UTF8.GetBytes($line + [char]10)',
     '    $pipe.Write($bytes, 0, $bytes.Length)',
     '    $answer = (New-Object IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json',
@@ -186,18 +199,17 @@ function decisionOf(output: string): string | null {
 const sampleInput = (command: string): string =>
   JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command } })
 
-/** 표본 두 개(mterm 명령 → allow, 되돌리기 어려운 명령 → 지휘자는 ask·일꾼은 결정 없음. 모두 자동 수락이면 둘 다 allow)로 이 컴퓨터에서 hook이 제대로 도는지 확인한다. */
+/** 표본 두 개(mterm 명령 → allow, 되돌리기 어려운 명령 → 지휘자는 ask·일꾼은 결정 없음. 자동 수락도 앱에 물을 수 없는 여기서는 ask)로 이 컴퓨터에서 hook이 제대로 도는지 확인한다. */
 export async function selfTestHook(
   powershellPath: string,
   args: readonly string[],
-  role: HookRole = 'orchestrator',
-  mode: AutoAcceptMode = 'ask'
+  role: HookRole = 'orchestrator'
 ): Promise<boolean> {
   const [allowed, asked] = await Promise.all([
     runHookOnce(powershellPath, args, sampleInput('mterm status')),
     runHookOnce(powershellPath, args, sampleInput('git push'))
   ])
-  return allowed === 'allow' && asked === (role === 'worker' ? null : mode === 'all' ? 'allow' : 'ask')
+  return allowed === 'allow' && asked === (role === 'worker' ? null : 'ask')
 }
 
 const HOOK_BROKEN: TextKey =

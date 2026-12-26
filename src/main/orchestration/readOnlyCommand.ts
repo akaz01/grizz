@@ -50,6 +50,10 @@ export interface ReadContext {
   realPath?(path: string): string | null
   /** rg 설정 파일 환경 변수(RIPGREP_CONFIG_PATH)가 있는지 (있으면 rg가 다른 인자를 몰래 읽으므로 rg는 거짓) */
   hasRipgrepConfig?: boolean
+  /** 폴더 속에 프로젝트 밖을 가리키는 링크가 있는지 (-Recurse는 링크를 따라 들어간다) */
+  leadsOutside?(folder: string): boolean
+  /** 별표에 맞는 이름이 모두 프로젝트 안인지 (별표는 링크도 지나간다) */
+  isGlobInside?(path: string, base: string): boolean
 }
 
 interface Token {
@@ -141,7 +145,7 @@ function beforeWildcard(path: string): string {
  * 와일드카드 조각이 이름과 맞을 수 있는지 (대소문자 무시).
  * 정규식으로 바꾸지 않는다: * 가 많으면 계산이 끝나지 않아 hook이 시간을 넘기고, 막는 판정을 내지 못한다.
  */
-function couldMatch(segment: string, name: string): boolean {
+export function couldMatch(segment: string, name: string): boolean {
   const pattern = segment.toLowerCase()
   const text = name.toLowerCase()
   let at = 0
@@ -237,12 +241,17 @@ interface Where {
   base: string
   root: string
   realPath: ReadContext['realPath']
+  leadsOutside: ReadContext['leadsOutside']
+  isGlobInside: ReadContext['isGlobInside']
 }
+
+const isAllowedPath = (raw: string, { base, root, realPath, isGlobInside }: Where): boolean =>
+  isProjectPath(raw, base, root, realPath) && (!/[*?]/.test(raw) || (isGlobInside?.(raw, base) ?? true))
 
 function isValidValue(kind: ValueKind, token: Token, where: Where): boolean {
   switch (kind) {
     case 'path':
-      return isProjectPath(token.text, where.base, where.root, where.realPath)
+      return isAllowedPath(token.text, where)
     case 'count':
       return COUNT.test(token.text)
     case 'filter':
@@ -252,10 +261,13 @@ function isValidValue(kind: ValueKind, token: Token, where: Where): boolean {
   }
 }
 
-/** -Recurse: 프로젝트 맨 위(또는 그것과 맞을 수 있는 와일드카드)를 훑으면 .multiterm 아래까지 보이므로 거짓 */
+/** -Recurse: 프로젝트 맨 위(또는 그것과 맞을 수 있는 와일드카드)를 훑으면 .multiterm 아래까지 보이고, 링크를 따라 밖까지 보일 수 있으므로 거짓 */
 function recursesFromRoot(paths: readonly string[], where: Where): boolean {
   const targets = paths.length > 0 ? paths.map((path) => beforeWildcard(path)) : ['']
-  return targets.some((target) => isSameOrInside(win32.resolve(where.base, target === '' ? '.' : target), where.root))
+  return targets.some((target) => {
+    const folder = win32.resolve(where.base, target === '' ? '.' : target)
+    return isSameOrInside(folder, where.root) || (where.leadsOutside?.(folder) ?? false)
+  })
 }
 
 /** 명령 이름 뒤의 낱말들이 그 명령의 허용 모양인지 */
@@ -277,7 +289,7 @@ function matchesSpec(spec: CommandSpec, args: readonly Token[], where: Where): b
       index++
       continue
     }
-    if (!spec.takesPositional || !isProjectPath(token.text, where.base, where.root, where.realPath)) return false
+    if (!spec.takesPositional || !isAllowedPath(token.text, where)) return false
     paths.push(token.text)
   }
   if (paths.length < spec.minPaths || paths.length > spec.maxPaths) return false
@@ -301,7 +313,7 @@ function matchesRipgrep(args: readonly Token[], where: Where): boolean {
       pattern = token
       continue
     }
-    if (!isProjectPath(token.text, where.base, where.root, where.realPath)) return false
+    if (!isAllowedPath(token.text, where)) return false
     paths++
   }
   return pattern !== null && paths <= RG_MAX_PATHS
@@ -330,7 +342,7 @@ export function isReadOnlyCommand(command: unknown, context: ReadContext | null)
   if (!tokens || tokens.length === 0 || tokens.some((token) => token.text.startsWith('@'))) return false
   const [head, ...args] = tokens
   if (head.isQuoted) return false
-  const where: Where = { base, root: context.root, realPath: context.realPath }
+  const where: Where = { base, root: context.root, realPath: context.realPath, leadsOutside: context.leadsOutside, isGlobInside: context.isGlobInside }
   const name = head.text.toLowerCase()
   if (name === 'rg') return !context.hasRipgrepConfig && matchesRipgrep(args, where)
   const spec = SPECS.find((candidate) => candidate.names.includes(name))

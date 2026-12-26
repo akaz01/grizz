@@ -56,6 +56,15 @@ describe('isReadOnlyCommand: 통과하는 모양', () => {
   })
 })
 
+describe('isReadOnlyCommand: 밖을 가리키는 링크', () => {
+  // src 속의 링크가 밖을 가리킨다
+  const links: Partial<ReadContext> = { leadsOutside: (folder) => folder.toLowerCase() === at(ROOT, 'src').toLowerCase(), isGlobInside: (path) => !path.startsWith('src/*/') }
+  it('-Recurse와 별표가 링크를 지나 밖을 읽으면 막는다', () => {
+    expect(['Get-ChildItem src -Recurse', 'Get-ChildItem src -Recurse -Name', 'Get-Content src/*/a.txt', 'Select-String -Path src/*/a.txt -Pattern x'].filter((command) => ok(command, links))).toEqual([])
+    expect(['Get-ChildItem docs -Recurse', 'Get-ChildItem src', 'Get-Content src/*.txt', 'Get-Content src/a.txt'].filter((command) => !ok(command, links))).toEqual([])
+  })
+})
+
 describe('isReadOnlyCommand: 막는 모양 (우회 시도)', () => {
   it.each([
     // 따옴표 친 -이름 (PowerShell은 따옴표를 벗겨 인자로 넘긴다: 보안 검토 C-1)

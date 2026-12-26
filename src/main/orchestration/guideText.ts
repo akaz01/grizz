@@ -106,6 +106,8 @@ function shellRules(agent: GuideAgent): string[] {
     '  Values never start with - (not even in quotes). Not allowed: -Recurse from the project top, .multiterm (except',
     '  .multiterm/runs), .codex, or a bare * that could match them. Your working folder must be inside the project.',
     '- apply_patch may only edit files inside the project, never in .codex, .git or .multiterm (except .multiterm/runs).',
+    '  Settings and AI instruction files (.claude, CLAUDE.md, AGENTS.md, .vscode, .husky, .npmrc and the like) and secrets such as',
+    '  .env are blocked too: if the task needs them, ask with mterm exec.',
     '  Every other tool is blocked.',
     '  For anything else (builds, tests, git, package managers, scripts, deleting or moving files) write the command to a file',
     '  and ask with mterm exec. A blocked call says so: do not retry it in another form; ask with mterm exec instead.',

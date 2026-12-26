@@ -1,12 +1,15 @@
 // Orchestrator 탭의 자동 수락(tab.autoAccept)에 따라, 앱에 온 요청을 묻지 않고 수락할지 정한다. (명령 규칙: shared/autoAccept.ts)
+// 프로젝트 밖의 일은 어떤 자동 수락에서도 사용자에게 묻는다: 명령은 insideCommand.ts, 경로는 projectPlace.ts가 본다.
 // 일꾼이 스스로 묻는 것은 여기로 오지 않는다. (일꾼 탭의 AI가 그 탭에서 직접 묻는다)
-import { existsSync, realpathSync } from 'node:fs'
-import { dirname, join, resolve, win32 } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, win32 } from 'node:path'
 import { GUARDED_EDIT_NAME, GUARDED_NAME, isPlainCommand, npxToolsOf, type AutoAcceptMode } from '../../shared/autoAccept'
 import type { ShellKind } from '../../shared/ipc'
 import { PLAIN_GLOB } from '../../shared/plainCommand'
 import { CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ApprovalRequest } from './approvalQueue'
+import { readCommandPlace } from './insideCommand'
+import { isInsideProject, isPathInside, isWordInside, realLocation, type Places } from './projectPlace'
 import { t } from '../../shared/i18n'
 import { AGENT_LABEL } from '../../shared/settings'
 
@@ -34,31 +37,31 @@ const EDIT_TOOLS: Record<string, FileTool> = {
 }
 /** 사용자의 답이나 결정이 있어야 하는 도구: 모두 자동 수락에서도 묻는다 */
 const USER_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode']
+/** 글이 명령이나 코드인 도구 가운데 셸 도구가 아닌 것 */
+const WATCH_TOOL = 'Monitor'
+const CODE_TOOL = 'REPL'
 /** 앱의 지휘 폴더: 지시문을 쓰는 runs만 (우편함 등은 묻는다) */
 const APP_FOLDER = '.multiterm'
 const APP_RUNS = 'runs'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** 링크를 따라간 실제 위치. 아직 없는 파일이면 있는 폴더까지만 따라간다. */
-function realLocation(path: string): string {
-  const missing: string[] = []
-  for (let current = path; ; current = dirname(current)) {
-    try {
-      return win32.join(realpathSync.native(current), ...missing)
-    } catch {
-      if (dirname(current) === current) return path
-      missing.unshift(win32.basename(current))
-    }
-  }
+/**
+ * 글자 그대로 파일을 가리키는 경로인지. 도구는 ~ 를 홈 폴더로 바꾸고 앞뒤의 빈칸을 뗀 뒤에 여므로,
+ * 그런 경로는 프로젝트 안의 이름처럼 보여도 어디인지 모르는 것이다.
+ */
+function isLiteralPath(file: unknown): file is string {
+  return typeof file === 'string' && file !== '' && file.trim() === file && !/[\x00-\x1F]/.test(file) && !/^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{))/i.test(file)
 }
 
 /** 프로젝트 폴더 안이고, 지키는 곳이 아닌 파일인지. (읽을 때는 프로젝트 폴더 자신도 된다) */
 export function isPlainProjectFile(projectPath: string, file: unknown, isReading = false): boolean {
-  if (typeof file !== 'string' || !file) return false
+  if (!isLiteralPath(file)) return false
   // 네트워크 폴더(\\서버)는 있는지 보기만 해도 그 서버에 접속한다
   if (/^[\\/]{2}/.test(file) && !/^[\\/]{2}/.test(projectPath)) return false
-  const relative = win32.relative(realLocation(projectPath), realLocation(resolve(projectPath, file)))
+  const [realProject, realFile] = [realLocation(projectPath), realLocation(win32.resolve(projectPath, file))]
+  if (realProject === null || realFile === null) return false
+  const relative = win32.relative(realProject, realFile)
   if (!relative) return isReading
   if (win32.isAbsolute(relative)) return false
   // Windows는 이름 끝의 점과 빈칸을 무시하고, 콜론 뒤는 같은 파일의 다른 흐름이다.
@@ -85,10 +88,20 @@ export function acceptsCommand(command: unknown, projectPath: string, shell: She
   return npxToolsOf(command as string)?.every((name) => [name, `${name}.cmd`].every((file) => existsSync(join(tools, file)))) ?? false
 }
 
+/** 셸이 있을 수 있는 폴더마다 그 파일의 전체 경로. 어디인지 모르면 null */
+function fullPaths(file: string, places: Places): string[] | null {
+  if (win32.isAbsolute(file) && /^(?:[a-z]:|[\\/]{2})/i.test(file)) return [file]
+  return places && places.length > 0 ? places.map((folder) => win32.resolve(folder, file)) : null
+}
+
+/** 그 도구의 칸만 있는지 */
+const hasOnlyFields = (tool: FileTool, fields: Record<string, unknown>): boolean => Object.keys(fields).every((key) => key === tool.path || tool.others.includes(key))
+
 /** 그 도구의 칸만 있고 경로가 프로젝트의 보통 파일인지 */
-function acceptsFileTool(tool: FileTool, fields: Record<string, unknown>, projectPath: string, isReading: boolean): boolean {
-  if (!Object.keys(fields).every((key) => key === tool.path || tool.others.includes(key))) return false
-  return isPlainProjectFile(projectPath, fields[tool.path], isReading)
+function acceptsFileTool(tool: FileTool, fields: Record<string, unknown>, projectPath: string, isReading: boolean, places: Places): boolean {
+  const file = fields[tool.path]
+  if (!hasOnlyFields(tool, fields) || !isLiteralPath(file)) return false
+  return fullPaths(file, places)?.every((path) => isPlainProjectFile(projectPath, path, isReading)) ?? false
 }
 
 /** 셸 도구의 요청이면 그 명령과 셸 (아니면 null) */
@@ -98,35 +111,90 @@ export function shellCommandOf(toolName: string, input: unknown): { command: str
   return { command, shell: toolName === 'PowerShell' ? 'powershell' : 'gitbash' }
 }
 
-/** 대화창 Orchestrator의 도구 요청을 묻지 않고 수락할지 (모르는 도구는 묻는다). folder: 셸이 있는 폴더를 알면 */
-export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder?: string): boolean {
+/** 셸이 있을 수 있는 곳. 폴더 하나, 여럿, 모르면 null */
+export type ShellFolder = string | Places
+
+const placesOf = (folder: ShellFolder): Places => (typeof folder === 'string' ? [folder] : folder)
+
+/** 셸 명령이 프로젝트 안의 일인지 */
+const isInsideCommand = (command: string, shell: ShellKind, places: Places, projectPath: string): boolean => readCommandPlace(command, shell, places, projectPath).isInside
+
+/**
+ * 대화창 Orchestrator의 도구 요청을 묻지 않고 수락할지 (모르는 도구는 묻는다).
+ * folder: 셸이 있는 폴더. 대화창처럼 확실하지 않으면 있을 수 있는 폴더들, 모르면 null
+ */
+export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder: ShellFolder = projectPath): boolean {
   if (mode === 'ask' || USER_TOOLS.includes(toolName)) return false
-  if (mode === 'all') return true
   const fields = isRecord(input) ? input : {}
-  if (CLAUDE_SHELL_TOOLS.includes(toolName)) {
-    return Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) && acceptsCommand(fields.command, projectPath, toolName === 'PowerShell' ? 'powershell' : 'gitbash', folder)
-  }
+  const places = placesOf(folder)
+  if (CLAUDE_SHELL_TOOLS.includes(toolName)) return acceptsShell(mode, toolName === 'PowerShell' ? 'powershell' : 'gitbash', fields, projectPath, places)
+  return mode === 'all' ? staysInside(toolName, fields, projectPath, places) : acceptsPlainTool(toolName, fields, projectPath, places)
+}
+
+function acceptsShell(mode: 'auto' | 'all', shell: ShellKind, fields: Record<string, unknown>, projectPath: string, places: Places): boolean {
+  const { command } = fields
+  if (!Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) || typeof command !== 'string') return false
+  if (mode === 'auto' && !(places ?? []).every((folder) => acceptsCommand(command, projectPath, shell, folder))) return false
+  return isInsideCommand(command, shell, places, projectPath)
+}
+
+/** 자동 수락: 읽기, 웹 검색, 프로젝트의 보통 파일 고치기 */
+function acceptsPlainTool(toolName: string, fields: Record<string, unknown>, projectPath: string, places: Places): boolean {
   if (SEARCH_TOOLS.includes(toolName)) return true
   if (Object.hasOwn(READ_TOOLS, toolName)) {
+    const tool = READ_TOOLS[toolName]
     if (toolName === 'Glob' && !isPlainGlob(fields.pattern)) return false
     // Grep의 glob은 무시 목록에 든 비밀 파일도 불러내므로 확장자를 적은 것만
     if (toolName === 'Grep' && fields.glob !== undefined && !(typeof fields.glob === 'string' && PLAIN_GLOB.test(fields.glob))) return false
-    const isWhole = toolName !== 'Read' && fields[READ_TOOLS[toolName].path] === undefined
-    return acceptsFileTool(READ_TOOLS[toolName], isWhole ? { ...fields, [READ_TOOLS[toolName].path]: projectPath } : fields, projectPath, true)
+    return acceptsFileTool(tool, withFolder(toolName, tool, fields), projectPath, true, places)
   }
-  return Object.hasOwn(EDIT_TOOLS, toolName) && acceptsFileTool(EDIT_TOOLS[toolName], fields, projectPath, false)
+  return Object.hasOwn(EDIT_TOOLS, toolName) && acceptsFileTool(EDIT_TOOLS[toolName], fields, projectPath, false, places)
+}
+
+/** 찾는 도구는 폴더를 적지 않으면 셸이 있는 폴더를 본다 */
+const withFolder = (toolName: string, tool: FileTool, fields: Record<string, unknown>): Record<string, unknown> =>
+  Object.hasOwn(READ_TOOLS, toolName) && toolName !== 'Read' && fields[tool.path] === undefined ? { ...fields, [tool.path]: '.' } : fields
+
+/** 모두 자동 수락: 파일 도구의 경로와, 그 밖의 도구에 적힌 경로가 모두 프로젝트 안인지 */
+function staysInside(toolName: string, fields: Record<string, unknown>, projectPath: string, places: Places): boolean {
+  if (toolName === CODE_TOOL) return false
+  // 감시 도구가 어느 셸을 쓰는지는 컴퓨터마다 다르다: 둘 다 안이어야 한다
+  if (toolName === WATCH_TOOL) return typeof fields.command === 'string' && (['gitbash', 'powershell'] as const).every((shell) => isInsideCommand(fields.command as string, shell, places, projectPath))
+  const tool = Object.hasOwn(READ_TOOLS, toolName) ? READ_TOOLS[toolName] : Object.hasOwn(EDIT_TOOLS, toolName) ? EDIT_TOOLS[toolName] : null
+  if (!tool) return textsIn(fields).every((text) => isWordInside(text, { project: projectPath, places: places ?? [projectPath], shell: 'gitbash' }))
+  const given = withFolder(toolName, tool, fields)
+  const file = given[tool.path]
+  if (!hasOnlyFields(tool, given) || !isLiteralPath(file)) return false
+  const paths = fullPaths(file, places)
+  if (!paths?.every((path) => isInsideProject(projectPath, path) && isPathInside(path, { project: projectPath, places: [projectPath], shell: 'powershell' }))) return false
+  return toolName !== 'Glob' || isInsideGlob(fields.pattern, paths, projectPath)
+}
+
+/** 이름을 찾는 무늬가 그 폴더들 안에 머무는지 */
+function isInsideGlob(pattern: unknown, folders: readonly string[], projectPath: string): boolean {
+  return typeof pattern === 'string' && pattern.trim() === pattern && !/^[\\/]/.test(pattern) && isWordInside(pattern, { project: projectPath, places: folders, shell: 'powershell' })
+}
+
+/** 입력 속의 모든 글 (이름과 값) */
+function textsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (Array.isArray(value)) return value.flatMap(textsIn)
+  return isRecord(value) ? Object.entries(value).flatMap(([key, inner]) => [key, ...textsIn(inner)]) : []
 }
 
 /**
  * 확인 막대에 띄울 질문을 묻지 않고 수락할지. 자동 수락(auto)에서도 묻는 것:
  * 되돌리기 어려운 명령, 사용자가 열어 둔 탭 맡기기(지난 대화를 읽는다), 일꾼 수 늘리기(사용량이 는다), git에 명령을 실행하는 설정이 있는 프로젝트
+ * 모두 자동 수락(all)에서도 묻는 것: 프로젝트 밖의 일이거나 어디로 가는지 모르는 명령
  */
 export function acceptsPrompt(mode: AutoAcceptMode, request: ApprovalRequest, projectPath: string): boolean {
   if (mode === 'ask') return false
+  if (request.kind === 'command') {
+    const { command, shell, cwd } = request
+    return (mode === 'all' || acceptsCommand(command, projectPath, shell)) && isInsideCommand(command, shell, [cwd], projectPath)
+  }
   if (mode === 'all') return true
   switch (request.kind) {
-    case 'command':
-      return acceptsCommand(request.command, projectPath, request.shell)
     case 'worker':
       return !request.tabTitle && !request.gitRisks?.length
     case 'relay':

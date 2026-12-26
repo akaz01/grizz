@@ -151,7 +151,8 @@ function toolResultText(content: unknown): string {
 }
 
 export type ParsedLine =
-  | { kind: 'events'; events: ChatEvent[] }
+  /** shellFolder: Claude가 셸을 되돌려 놓았다고 알린 폴더 */
+  | { kind: 'events'; events: ChatEvent[]; shellFolder?: string }
   | { kind: 'permission'; requestId: string; toolName: string; input: unknown; suggestions: unknown[] }
   /** 이 앱이 모르는 요청 (거절로 답해야 Claude가 멈추지 않는다) */
   | { kind: 'unknown-request'; requestId: string }
@@ -191,6 +192,14 @@ export function toolResultEvents(message: unknown): ChatEvent[] {
     })
   }
   return events
+}
+
+/** Claude Code는 셸이 허용된 폴더 밖에서 끝나면 시작한 폴더로 되돌리고, 결과의 맨 끝에 알린다 */
+const SHELL_RESET = /(?:^|\n)Shell cwd was reset to ([^\r\n]+?)\s*$/
+
+function shellFolderIn(message: unknown): string | undefined {
+  const content = isRecord(message) && Array.isArray(message.content) ? message.content : []
+  return content.flatMap((block) => (isRecord(block) && block.type === 'tool_result' ? (SHELL_RESET.exec(toolResultText(block.content))?.[1] ?? []) : [])).at(-1)
 }
 
 function resultEvent(message: Record<string, unknown>): ChatEvent {
@@ -252,8 +261,11 @@ export function parseClaudeLine(line: string): ParsedLine {
     }
     case 'assistant':
       return isTopLevel ? { kind: 'events', events: assistantEvents(message.message) } : IGNORE
-    case 'user':
-      return isTopLevel && message.isReplay !== true ? { kind: 'events', events: toolResultEvents(message.message) } : IGNORE
+    case 'user': {
+      if (!isTopLevel || message.isReplay === true) return IGNORE
+      const shellFolder = shellFolderIn(message.message)
+      return { kind: 'events', events: toolResultEvents(message.message), ...(shellFolder ? { shellFolder } : {}) }
+    }
     case 'result':
       return { kind: 'events', events: [resultEvent(message)] }
     case 'control_request':

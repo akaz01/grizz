@@ -7,6 +7,9 @@ import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
 import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild } from './claudeChat'
 import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
+import { placesAfter, readCommandPlace } from '../orchestration/insideCommand'
+import type { Places } from '../orchestration/projectPlace'
+import { grepShowsSecrets, showsSecrets } from '../orchestration/secretView'
 import type { ScriptGuard } from '../orchestration/scriptGuard'
 import type { WakeResult } from '../orchestration/orchestratorWaker'
 import { t } from '../../shared/i18n'
@@ -70,6 +73,22 @@ interface Entry {
   generation: number
   /** 지금 켜는 중인 것이 몇 번 때 시작한 것인지 */
   startingGeneration: number
+  /** 셸이 있을 수 있는 폴더들. 앞 명령에서 옮긴 곳에 남는다. 밖으로 갔을 수 있으면 null */
+  places: Places
+}
+
+type ShellCall = NonNullable<ReturnType<typeof shellCommandOf>>
+
+/** 그 도구를 실행한 뒤 셸이 있을 수 있는 곳들 */
+function placesOnceRun(toolName: string, input: unknown, places: Places, projectPath: string): Places {
+  const call = shellCommandOf(toolName, input)
+  return call ? placesAfter(call.command, call.shell, places, projectPath) : places
+}
+
+/** 지금 셸이 있을 수 있는 곳들. 답을 기다리는 명령이 셸을 밖으로 옮길 수 있으면 모르는 것으로 본다 */
+function placesNow(entry: Entry, projectPath: string): Places {
+  const isLeaving = entry.chat?.waitingRequests.some(({ toolName, input }) => placesOnceRun(toolName, input, entry.places, projectPath) === null)
+  return isLeaving ? null : entry.places
 }
 
 const ok: ChatResult = { ok: true }
@@ -159,26 +178,40 @@ export class ChatHub {
   }
 
   /** 물을 때마다 지금 고른 값을 본다. (대화 중에 바꾸면 다음 요청부터 바로 적용된다) */
-  private verdict({ id, runId }: TerminalTab, toolName: string, input: unknown, projectPath: string): AcceptVerdict | Promise<AcceptVerdict> {
+  private verdict({ id, runId }: TerminalTab, entry: Entry, toolName: string, input: unknown, projectPath: string): AcceptVerdict | Promise<AcceptVerdict> {
     const mode = autoAcceptOf(this.deps.store.get(), id)
-    const isAccepted = acceptsTool(mode, toolName, input, projectPath)
+    const places = placesNow(entry, projectPath)
+    const isAccepted = acceptsTool(mode, toolName, input, projectPath, places)
+    if (isAccepted && mode === 'auto' && toolName === 'Grep') {
+      return grepShowsSecrets(input as Record<string, unknown>, places, projectPath).then((isShown) => ({ isAccepted: !isShown }))
+    }
     const { scripts } = this.deps
     const shell = shellCommandOf(toolName, input)
-    if (!scripts || !runId || !shell) return { isAccepted }
-    const question = { ...shell, projectPath }
-    if (!isAccepted || mode === 'all') {
-      void scripts.follow(runId, question)
-      return { isAccepted }
+    if (isAccepted && mode === 'auto' && shell) {
+      return showsSecrets(shell.command, shell.shell, places, projectPath).then((isShown) => (isShown ? this.askAbout(runId, shell, projectPath) : this.scriptVerdict(runId, shell, projectPath)))
     }
-    return scripts.check(runId, question).then((concern) =>
-      concern ? { isAccepted: false, concern: { reason: concern.reason, allowForChat: () => void scripts.allow(runId, concern.keys) } } : { isAccepted: true }
-    )
+    if (scripts && runId && shell) void scripts.follow(runId, { ...shell, projectPath })
+    return { isAccepted }
+  }
+
+  /** 묻게 된 명령도 폴더를 옮길 수 있으니 따라가 둔다 */
+  private askAbout(runId: string | undefined, shell: ShellCall, projectPath: string): AcceptVerdict {
+    if (this.deps.scripts && runId) void this.deps.scripts.follow(runId, { ...shell, projectPath })
+    return { isAccepted: false }
+  }
+
+  /** 자동 수락: 대화를 시작한 뒤 바뀐 스크립트를 실행하면 까닭과 함께 묻는다 */
+  private async scriptVerdict(runId: string | undefined, shell: ShellCall, projectPath: string): Promise<AcceptVerdict> {
+    const { scripts } = this.deps
+    if (!scripts || !runId) return { isAccepted: true }
+    const concern = await scripts.check(runId, { ...shell, projectPath })
+    return concern ? { isAccepted: false, concern: { reason: concern.reason, allowForChat: () => void scripts.allow(runId, concern.keys) } } : { isAccepted: true }
   }
 
   private entryOf(tabId: string, model: ChatModel): Entry {
     let entry = this.entries.get(tabId)
     if (!entry) {
-      entry = { chat: null, log: [], token: null, model, isResuming: false, hasRetriedFresh: false, hasFailed: false, starting: null, generation: 0, startingGeneration: 0 }
+      entry = { chat: null, log: [], token: null, model, isResuming: false, hasRetriedFresh: false, hasFailed: false, starting: null, generation: 0, startingGeneration: 0, places: null }
       this.entries.set(tabId, entry)
     }
     return entry
@@ -195,6 +228,8 @@ export class ChatHub {
     const control = this.deps.controlFor(tab, cwd)
     entry.token = control.token
     entry.isResuming = !!tab.chatSessionId
+    // 새로 켠 Claude의 셸은 늘 프로젝트 폴더에서 시작한다
+    entry.places = [cwd]
     const args = [
       ...claude.prefixArgs,
       // 지휘자의 셸 명령은 늘 앱에 묻게 하고(사용자가 미리 허용한 규칙보다 우선), mterm 명령만 앱이 바로 허락한다.
@@ -211,7 +246,14 @@ export class ChatHub {
       spawn: () => spawnChild(claude.file, args, { cwd, env }),
       onEvent: (event) => this.handle(tabId, chat, event),
       autoAllow: isAutoAllowedShellCall,
-      autoAccept: (toolName, input) => this.verdict(tab, toolName, input, cwd),
+      autoAccept: (toolName, input) => this.verdict(tab, entry, toolName, input, cwd),
+      onAllowed: (toolName, input) => {
+        if (entry.chat === chat) entry.places = placesOnceRun(toolName, input, entry.places, cwd)
+      },
+      onShellFolder: (folder) => {
+        // 되돌린 곳이 프로젝트 안일 때만 믿는다
+        if (entry.chat === chat) entry.places = readCommandPlace('pwd', 'gitbash', [folder], cwd).isInside ? [folder] : null
+      },
       allowedSessionModes: ORCHESTRATOR_SESSION_MODES
     })
     entry.chat = chat

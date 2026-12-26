@@ -1,7 +1,7 @@
 // Codex 지휘자에게 거는 PreToolUse hook 실행 파일. (userData\bin\grizz-codex-hook.cmd 가 앱 실행 파일을 Node처럼 돌려 실행한다)
 // 표준 입력의 JSON을 읽어 판정을 표준 출력에 쓴다. 어떤 오류든 막는 판정(deny)으로 끝내고,
 // 그 판정조차 쓰지 못하면 0이 아닌 종료 코드로 끝낸다.
-import { realpathSync } from 'node:fs'
+import { lstatSync, realpathSync } from 'node:fs'
 import {
   CODEX_ROOT_ENV,
   codexHookVerdict,
@@ -10,6 +10,7 @@ import {
   type CodexHookVerdict,
   type HookContext
 } from '../main/orchestration/codexHookRules'
+import { isPathInside, leadsOutside } from '../main/orchestration/projectPlace'
 
 /** 판정을 쓰지 못했을 때의 종료 코드 (Claude·Codex 모두 2를 "막음"으로 읽는다) */
 const EXIT_BLOCK = 2
@@ -41,9 +42,26 @@ function realPath(path: string): string | null {
   }
 }
 
+/** 링크는 있는데 가리키는 곳이 없는지 (realPath가 null일 때만 부른다) */
+function isBrokenLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
 /** 프로젝트 폴더는 Grizz가 탭에 넣어 준 환경 변수만 믿는다. (hook 입력의 cwd는 명령이 돌 폴더일 뿐) */
 function hookContext(): HookContext {
-  return { root: process.env[CODEX_ROOT_ENV], realPath, hasRipgrepConfig: Boolean(process.env.RIPGREP_CONFIG_PATH) }
+  const root = process.env[CODEX_ROOT_ENV]
+  return {
+    root,
+    realPath,
+    isBrokenLink,
+    hasRipgrepConfig: Boolean(process.env.RIPGREP_CONFIG_PATH),
+    leadsOutside: (folder) => leadsOutside(folder, root ?? ''),
+    isGlobInside: (path, base) => isPathInside(path, { project: root ?? '', places: [base], shell: 'powershell' })
+  }
 }
 
 async function decide(): Promise<CodexHookVerdict | null> {

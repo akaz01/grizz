@@ -102,6 +102,30 @@ describe('파일 고치기 (apply_patch)', () => {
     expect(decide(applyPatch(patch('*** Update File: a.ts', '*** Move to: ../a.ts')))).toBe('deny')
   })
 
+  it('AI 지시문, 저절로 도는 명령, 설정, 비밀 파일은 막고 mterm exec로 청하라고 알린다', () => {
+    const guarded = [
+      ...['.claude/settings.json', 'sub/.claude/a.md', 'CLAUDE.md', 'claude.local.md', 'sub/AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.vscode/tasks.json', '.husky/pre-commit', '.githooks/pre-commit'],
+      ...['.npmrc', 'web/.npmrc', '.yarnrc.yml', '.mcp.json', '.cursorrules', '.cursor/a', 'lefthook.yml', '.pre-commit-config.yaml', '.agents/hooks.json', '_agents/hooks.json', '.gemini/settings.json'],
+      ...['.env', '.env.local', 'certs/a.pem', 'node_modules/a/index.js']
+    ]
+    for (const file of guarded) {
+      for (const header of [`*** Add File: ${file}`, `*** Update File: ${file.toUpperCase()}`, `*** Delete File: ${file}`]) {
+        const verdict = codexHookVerdict(applyPatch(patch('*** Add File: ok.md', header)), CONTEXT)
+        expect(verdict?.decision, header).toBe('deny')
+        expect(verdict?.reason).toContain('mterm exec --cmd-file')
+      }
+      expect(decide(applyPatch(patch('*** Update File: a.ts', `*** Move to: ${file}`)))).toBe('deny')
+    }
+    for (const file of ['src/claude.ts', 'docs/agents.html', 'README.md', '.gitignore', '.github/workflows/ci.yml', 'package.json']) expect(decide(applyPatch(patch(`*** Update File: ${file}`))), file).toBe('none')
+  })
+
+  it('끊어진 링크 너머로 고치면 막는다 (밖에 파일이 생긴다)', () => {
+    const realPath = (path: string): string | null => (path.toLowerCase() === ROOT.toLowerCase() ? path : null)
+    const isBrokenLink = (path: string): boolean => path.toLowerCase() === at(ROOT, 'broken').toLowerCase()
+    expect(decide(applyPatch(patch('*** Add File: broken/a.md')), { root: ROOT, realPath, isBrokenLink })).toBe('deny')
+    expect(decide(applyPatch(patch('*** Add File: new/a.md')), { root: ROOT, realPath, isBrokenLink })).toBe('none')
+  })
+
   it('공백이 아주 긴 줄이 있어도 곧바로 판정한다', () => {
     const startedAt = performance.now()
     expect(decide(applyPatch(patch('*** Add File: a.md') + `\n+${' '.repeat(900_000)}x`))).toBe('none')
