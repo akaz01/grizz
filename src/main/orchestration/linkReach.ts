@@ -1,14 +1,15 @@
 // 폴더째 베끼거나 읽는 명령이 그 안의 링크를 따라 프로젝트 밖까지 가는지, 속에 설정이 들었는지. (맥의 cp -r 은 링크가 가리키는 파일을 베낀다: 2026-12-26 확인)
 import { readdirSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
+import { IS_MAC } from '../../shared/platform'
 import { hostPath, realPathOf } from '../hostPath'
 import { isInsideProject, matches, type Budget } from './projectBounds'
 import { isSettingsName, isSettingsPath } from './settingsPlaces'
 
 /** 폴더 하나를 훑을 때 이보다 이름이 많으면 다 보지 않고 묻는다 (판정하는 동안 앱이 멈춘다) */
 export const MAX_TREE_ENTRIES = 20_000
-/** 링크 하나를 풀어 보는 값: 이름 몇 개를 보는 것만큼 느린지 */
-const LINK_COST = 10
+/** 링크 하나를 풀어 보는 값: 이름 몇 개를 보는 것만큼 느린지. (Windows가 더 느리다: 링크 2천 개에 0.57초, 2026-12-26 자동 검사) */
+const LINK_COST = IS_MAC ? 10 : 30
 
 const has = (args: readonly string[], shape: RegExp): boolean => args.some((arg) => shape.test(arg))
 

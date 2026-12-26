@@ -98,7 +98,7 @@ describe('모두 자동 수락에서도 묻는 것', () => {
     expect(
       asking([
         `find . -type f -not -path '*/.claude/*' -not -path './.git/*' -exec ${swap} {} +`, `find . \\( -name '*.ts' -o -name '*.md' \\) -not -path './.git/*' -exec ${swap} {} +`, 'find . -type d -empty -delete',
-        `grep -rl a src | grep -v test | xargs ${swap}`, "git ls-files '*.ts' | grep -v test | xargs npx prettier --write", "find src -name '*.ts' | grep -v test | xargs rm", "sed -n '/a/,$p' .claude/settings.json"
+        `grep -rl a src | grep -v test | xargs ${swap}`, "git ls-files '*.ts' | grep -v test | xargs npx prettier --write", "find src -name '*.ts' | grep -v test | xargs rm", "sed -n '/allow/,$p' .claude/settings.json"
       ])
     ).toEqual([])
   })
