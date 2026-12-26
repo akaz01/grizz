@@ -6,8 +6,10 @@ import type { ShellKind } from './ipc'
 export interface ShellWord {
   /** 따옴표와 이스케이프를 푼 글 */
   text: string
-  /** 따옴표로 감싼 곳이 있는지 (감싼 별표는 셸이 펼치지 않는다) */
+  /** 따옴표로 감싸거나 숨긴 곳이 있는지 */
   isQuoted: boolean
+  /** 감싸지 않은 별표나 {a,b} 가 있어 셸이 여러 이름으로 펼친다 (Git Bash). 글 자리에 있어도 파일 이름이 된다 */
+  isExpanded: boolean
 }
 
 /** 앞 명령과 이어진 방식 */
@@ -18,6 +20,8 @@ export interface ShellCommand {
   /** 출력·입력을 잇는 파일 (버리는 곳은 뺀다) */
   files: readonly string[]
   joint: StepJoint
+  /** & 로 끝나 뒤에서 돈다 (앞의 && 묶음까지 모두) */
+  isBackground: boolean
 }
 
 /** 보이지 않거나 셸마다 다르게 읽는 글자: 제어 글자, 특수한 빈칸, 너비 없는 글자, 글 방향을 바꾸는 글자 */
@@ -29,6 +33,8 @@ const CMD_DELAYED = /![^!\s]+!/
 const BASH_HEREDOC_TEXT = /\$\(cat <<(['"])([A-Za-z_]\w*)\1\n/y
 const HEREDOC_MARK = /(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n$`\\]+)"|([A-Za-z_]\w*))/y
 const BASH_LITERAL_BRACES = /\{\w*\}/y
+/** 앞이 정해져 있어 옵션이 될 수 없는 이름의 묶음: src/{a,b}.ts */
+const BASH_NAME_BRACES = /\{[\w.,@/-]*\}/y
 /** 값이 정해져 있어 경로를 숨길 수 없는 PowerShell 변수 */
 const POWERSHELL_CONSTANT = /\$(?:\?|(?:LASTEXITCODE|true|false|null)(?![\w:.[]))/iy
 /** 큰따옴표 안에서 변수가 아닌 $ */
@@ -83,7 +89,7 @@ class Reader {
 
   private endCommand(next: StepJoint): void {
     if (this.words.length > 0 || this.files.length > 0) {
-      this.commands.push({ words: this.words, files: this.files, joint: this.joint })
+      this.commands.push({ words: this.words, files: this.files, joint: this.joint, isBackground: next === '&' })
       this.joint = next
     } else if (next !== ';') {
       // 앞이 빈 이음 (&& 로 시작하기 등)
@@ -158,6 +164,8 @@ class Reader {
         if (this.shell === 'cmd' || this.text[this.at + 1] === '<') fail()
         this.at++
         const mark = this.take(HEREDOC_MARK) ?? fail()
+        // EOF-x 처럼 이어지면 끝 표시가 다르다
+        if (this.at < this.text.length && !/[\s;&|<>]/.test(this.text[this.at])) fail()
         this.heredocs.push({ tag: mark[2] ?? mark[3] ?? mark[4], isIndented: mark[1] === '-', isLiteral: mark[4] === undefined })
         return
       }
@@ -197,6 +205,7 @@ class Reader {
   private readBashWord(): ShellWord {
     let text = ''
     let isQuoted = false
+    let isExpanded = false
     while (this.at < this.text.length) {
       const char = this.text[this.at]
       if (/[\s;&|<>()]/.test(char)) break
@@ -220,13 +229,17 @@ class Reader {
         text += '0'
         this.at += 2
       } else if (char === '`') fail()
-      else if (char === '{') text += (this.take(BASH_LITERAL_BRACES) ?? fail())[0]
-      else {
+      else if (char === '{') {
+        const plain = this.take(BASH_LITERAL_BRACES)
+        text += plain ? plain[0] : /^[\w.@/]/.test(text) && !isQuoted ? (this.take(BASH_NAME_BRACES) ?? fail())[0] : fail()
+        isExpanded ||= !plain
+      } else {
+        isExpanded ||= /[*?[]/.test(char)
         text += char
         this.at++
       }
     }
-    return { text, isQuoted }
+    return { text, isQuoted, isExpanded }
   }
 
   private readBashDouble(): string {
@@ -300,7 +313,7 @@ class Reader {
       isStart = char === ','
     }
     if (text === '--%') fail()
-    return { text, isQuoted }
+    return { text, isQuoted, isExpanded: false }
   }
 
   private readPowerShellQuote(quote: string): string {
@@ -352,7 +365,7 @@ class Reader {
         this.at++
       }
     }
-    return { text, isQuoted }
+    return { text, isQuoted, isExpanded: false }
   }
 }
 
@@ -362,7 +375,8 @@ export function readShellCommands(line: string, shell: ShellKind): ShellCommand[
   if (ODD_CHARS.test(text)) return null
   if (shell === 'powershell' && POWERSHELL_LOOKALIKES.test(text)) return null
   // cmd는 % 를 따옴표 안에서도 바꾸고, ^ 는 뒤 글자를 숨긴다
-  if (shell === 'cmd' && (/[%^\n]/.test(text) || CMD_DELAYED.test(text))) return null
+  // \" 와 "" 는 cmd와 프로그램이 따옴표의 끝을 다르게 읽는다
+  if (shell === 'cmd' && (/[%^\n]|\\"|""/.test(text) || CMD_DELAYED.test(text))) return null
   try {
     return new Reader(text, shell).read()
   } catch (error) {

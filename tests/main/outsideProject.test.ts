@@ -7,6 +7,7 @@ import type { ApprovalRequest } from '../../src/main/orchestration/approvalQueue
 import { acceptsPrompt, acceptsTool, isPlainProjectFile } from '../../src/main/orchestration/acceptRules'
 import type { ShellKind } from '../../src/shared/ipc'
 import { SAFE_COMMANDS } from './autoAcceptSamples'
+import { EVERYDAY_INSIDE, REVIEWED_OUTSIDE } from './outsideReviewed'
 import { INSIDE, OUTSIDE } from './outsideSamples'
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'grizz-outside-')))
@@ -15,12 +16,12 @@ const other = join(root, 'other')
 /** 프로젝트 하나. 링크가 있으면 -Recurse나 cp -r 이 밖까지 읽으므로, 안의 일은 링크가 없는 곳에서 본다 */
 function makeProject(name: string, hasLink: boolean): string {
   const project = join(root, name)
-  for (const folder of ['src', 'docs', 'scripts', 'sub', join('node_modules', '.bin'), '.git']) mkdirSync(join(project, folder), { recursive: true })
+  for (const folder of ['src', 'docs', 'scripts', 'sub', 'cd', 'd2', join('node_modules', '.bin'), '.git']) mkdirSync(join(project, folder), { recursive: true })
   for (const file of ['package.json', 'src/a.ts', 'scripts/build.js', 'scripts/a.py', 'scripts/run.sh', 'scripts/run.ps1', 'scripts/run.cmd', 'gradlew']) writeFileSync(join(project, file), '{}')
   for (const tool of ['vitest', 'tsc', 'eslint', 'prettier', 'playwright', 'turbo', 'tsx', 'nx']) {
     for (const end of ['', '.cmd']) writeFileSync(join(project, 'node_modules', '.bin', tool + end), '')
   }
-  if (hasLink) symlinkSync(other, join(project, 'linked'), 'junction')
+  if (hasLink) for (const link of ['linked', join('d2', 'link')]) symlinkSync(other, join(project, link), 'junction')
   return project
 }
 mkdirSync(join(other, 'src'), { recursive: true })
@@ -53,6 +54,10 @@ describe.each(['gitbash', 'powershell', 'cmd'] as const)('모두 자동 수락�
     expect(accepts(command, shell, linked)).toBe(false)
   })
 
+  it('검토자가 뚫었던 명령을 모두 묻는다', () => {
+    expect(REVIEWED_OUTSIDE[shell].filter((command) => accepts(command, shell, linked))).toEqual([])
+  })
+
   it('셸이 이미 밖에 있으면 무엇이든 묻는다', () => {
     for (const command of ['npm test', 'git status', 'echo hi', `cd ${shell === 'cmd' ? '/d ' : ''}"{p}"`]) expect(accepts(command, shell, clean, other), command).toBe(false)
   })
@@ -83,10 +88,11 @@ describe('대화창의 도구', () => {
     for (const folder of [other, [linked, other], null]) {
       expect(all('Bash', { command: 'npm test' }, folder)).toBe(false)
       expect(acceptsTool('auto', 'Bash', { command: 'npm test' }, linked, folder)).toBe(false)
-      // 전체 경로를 적은 파일은 셸이 어디 있든 같다
-      expect(all('Read', { file_path: join(linked, 'src', 'a.ts') }, folder)).toBe(true)
-      expect(all('Read', { file_path: 'src/a.ts' }, folder)).toBe(false)
-      expect(all('Grep', { pattern: 'a' }, folder)).toBe(false)
+      for (const mode of ['auto', 'all'] as const) {
+        expect(acceptsTool(mode, 'Read', { file_path: join(linked, 'src', 'a.ts') }, linked, folder)).toBe(false)
+        expect(acceptsTool(mode, 'Grep', { pattern: 'a' }, linked, folder)).toBe(false)
+        expect(acceptsTool(mode, 'WebSearch', { query: 'a' }, linked, folder)).toBe(false)
+      }
     }
     expect(all('Bash', { command: 'cat ../package.json' }, join(linked, 'src'))).toBe(true)
     // 옮겼을 수도, 옮기지 못했을 수도 있으면 둘 다 안이어야 한다
@@ -111,7 +117,7 @@ describe('대화창의 도구', () => {
 
   it('찾기 도구: 폴더와 무늬를 모두 본다', () => {
     expect([all('Grep', { pattern: '../x' }), all('Glob', { pattern: 'src/**/*.ts' }), all('LS', { path: linked })]).toEqual([true, true, true])
-    for (const pattern of ['../**', 'C:/Users/**', '~/**', '/etc/*', 'src/../../*', 'linked/*', '{..,src}/*', ' ../*']) expect(all('Glob', { pattern }), pattern).toBe(false)
+    for (const pattern of ['../**', 'C:/Users/**', '~/**', '/etc/*', 'src/../../*', 'linked/*', '{..,src}/*', ' ../*', '.{./*,x}']) expect(all('Glob', { pattern }), pattern).toBe(false)
     expect([all('Grep', { pattern: 'a', path: other }), all('Glob', { pattern: '*', path: '..' }), all('LS', { path: '~' })]).toEqual([false, false, false])
   })
 
@@ -122,6 +128,13 @@ describe('대화창의 도구', () => {
       expect(all('mcp__files__read', { paths: [{ path }] }), path).toBe(false)
     }
     expect([all('AskUserQuestion', {}), all('ExitPlanMode', {})]).toEqual([false, false])
+    // 명령을 받는 칸은 명령으로도 보고, 어떤 셸인지 모르는 $이름 은 묻는다
+    for (const command of ['npm i -g foo', 'setx A b', 'cat $USERPROFILE/.ssh/id_rsa', 'type $LOCALAPPDATA\\x', 'cd ..']) expect(all('mcp__shell__run', { command }), command).toBe(false)
+    expect(all('mcp__shell__run', { command: 'npm test' })).toBe(true)
+    // 글만 받는 도구에 적힌 경로는 이야기일 뿐이다
+    expect([all('TodoWrite', { todos: [{ content: '/api 고치기 ../x' }] }), all('WebFetch', { url: 'https://example.com/a', prompt: '/api/users 찾기' }), all('Agent', { prompt: 'C:/Users 는 보지 마' })]).toEqual([true, true, true])
+    expect(all('WebFetch', { url: 'file:///C:/a.txt', prompt: 'a' })).toBe(false)
+    expect([all('Bash', { command: 'npm test', dangerouslyDisableSandbox: false }), all('Glob', { pattern: '*.ts', path: null })]).toEqual([true, true])
   })
 
   it('끊어진 링크는 안이라고 보지 않는다 (거기에 쓰면 밖에 파일이 생긴다)', () => {
@@ -155,8 +168,42 @@ describe('자동 수락', () => {
     expect(acceptsPrompt('auto', request('Get-ChildItem . -Recurse', 'powershell', clean), clean)).toBe(true)
   })
 
+  it('매일 쓰는 명령은 모두 자동 수락에서 묻지 않는다', () => {
+    expect(EVERYDAY_INSIDE.filter((command) => !accepts(command, 'gitbash', clean))).toEqual([])
+  })
+
   it('자동 수락이 묻지 않는 명령은 모두 자동 수락에서도 묻지 않는다', () => {
     expect(SAFE_COMMANDS.filter((command) => !accepts(command, 'gitbash', clean) && !accepts(command, 'powershell', clean))).toEqual([])
+  })
+})
+
+describe('묶어 본 상황', () => {
+  const run = (command: string, project: string, shell: ShellKind = 'gitbash', cwd = project): boolean => accepts(command, shell, project, cwd)
+
+  it('.npmrc가 설치할 곳이나 셸을 바꾸면 설치와 실행을 묻는다', () => {
+    const project = makeProject('shop-npmrc', false)
+    writeFileSync(join(project, '.npmrc'), 'registry=https://registry.npmjs.org/\nsave-exact=true\n')
+    expect(run('npm i left-pad', project)).toBe(true)
+    for (const line of ['global=true', 'prefix = C:/x', 'script-shell=calc', ' location=global']) {
+      writeFileSync(join(project, '.npmrc'), `save-exact=true\n${line}\n`)
+      expect([run('npm i left-pad', project), run('npm test', project, 'powershell'), run('yarn', project), run('npm i left-pad', project, 'cmd', join(project, 'src'))], line).toEqual([false, false, false, false])
+    }
+  })
+
+  it('저장소가 프로젝트보다 위에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령을 묻는다', () => {
+    const above = join(root, 'mono')
+    const project = join(above, 'packages', 'web')
+    mkdirSync(join(above, '.git'), { recursive: true })
+    mkdirSync(project, { recursive: true })
+    expect(['git status', 'git log --oneline -5', 'git rev-parse HEAD', 'npm test'].filter((command) => !run(command, project))).toEqual([])
+    expect(['git add -A', 'git diff', 'git stash', 'git log -p', 'git pull', 'git push'].filter((command) => run(command, project))).toEqual([])
+  })
+
+  it('이름이 - 로 시작하는 파일이 있으면 별표가 옵션이 될 수 있어 묻는다', () => {
+    const project = makeProject('shop-dash', false)
+    expect(run('rm *.log', project)).toBe(true)
+    writeFileSync(join(project, '-rf.log'), '')
+    expect([run('rm *.log', project), run('rm docs/*.log', project)]).toEqual([false, true])
   })
 })
 

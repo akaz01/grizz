@@ -9,7 +9,7 @@ import { PLAIN_GLOB } from '../../shared/plainCommand'
 import { CLAUDE_SHELL_FIELDS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ApprovalRequest } from './approvalQueue'
 import { readCommandPlace } from './insideCommand'
-import { isInsideProject, isPathInside, isWordInside, realLocation, type Places } from './projectPlace'
+import { expandBraces, isInsideProject, isPathInside, isWordInside, realLocation, type Places } from './projectPlace'
 import { t } from '../../shared/i18n'
 import { AGENT_LABEL } from '../../shared/settings'
 
@@ -37,6 +37,11 @@ const EDIT_TOOLS: Record<string, FileTool> = {
 }
 /** 사용자의 답이나 결정이 있어야 하는 도구: 모두 자동 수락에서도 묻는다 */
 const USER_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode']
+/** 글을 받는 도구: 적힌 경로는 이야기일 뿐이다. 맡은 AI가 쓰는 도구는 저마다 따로 묻는다 */
+const TEXT_TOOLS: readonly string[] = ['TodoWrite', 'Task', 'Agent', ...SEARCH_TOOLS]
+const FETCH_TOOL = 'WebFetch'
+/** 이런 이름의 칸에 적힌 글은 명령이다 */
+const COMMAND_FIELD = /^(?:command|cmd|script|code|shell|expression|function)$/i
 /** 글이 명령이나 코드인 도구 가운데 셸 도구가 아닌 것 */
 const WATCH_TOOL = 'Monitor'
 const CODE_TOOL = 'REPL'
@@ -76,7 +81,9 @@ export function isPlainProjectFile(projectPath: string, file: unknown, isReading
  * 전체 경로·위 폴더·지키는 이름·점으로 시작하는 무늬(.e*)와, 글자를 고르는 묶음([.]env)은 묻는다.
  */
 export function isPlainGlob(pattern: unknown): boolean {
-  if (typeof pattern !== 'string' || /[:~[\]]|^[\\/]/.test(pattern)) return false
+  if (typeof pattern !== 'string' || pattern.trim() !== pattern || /[:~[\]]|^[\\/]/.test(pattern)) return false
+  // 묶음을 펼치면 위 폴더가 될 수 있다: .{./*,x}
+  if (expandBraces(pattern)?.every((name) => !name.split(/[\\/]/).includes('..')) !== true) return false
   const names = pattern.split(/[\\/{},]+/).filter(Boolean)
   return names.every((name) => name !== '..' && !GUARDED_NAME.test(name) && !/^\..*[*?]/.test(name) && !/(env|pem|key)$/i.test(name))
 }
@@ -125,15 +132,19 @@ const isInsideCommand = (command: string, shell: ShellKind, places: Places, proj
  */
 export function acceptsTool(mode: AutoAcceptMode, toolName: string, input: unknown, projectPath: string, folder: ShellFolder = projectPath): boolean {
   if (mode === 'ask' || USER_TOOLS.includes(toolName)) return false
-  const fields = isRecord(input) ? input : {}
+  // 적지 않은 칸을 null로 보내는 일이 있다
+  const fields = isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null)) : {}
   const places = placesOf(folder)
+  // 셸이 이미 밖에 있거나 어디 있는지 모르면 무엇이든 묻는다
+  if (!places || places.length === 0 || !places.every((place) => isInsideProject(projectPath, place))) return false
   if (CLAUDE_SHELL_TOOLS.includes(toolName)) return acceptsShell(mode, toolName === 'PowerShell' ? 'powershell' : 'gitbash', fields, projectPath, places)
   return mode === 'all' ? staysInside(toolName, fields, projectPath, places) : acceptsPlainTool(toolName, fields, projectPath, places)
 }
 
 function acceptsShell(mode: 'auto' | 'all', shell: ShellKind, fields: Record<string, unknown>, projectPath: string, places: Places): boolean {
   const { command } = fields
-  if (!Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key)) || typeof command !== 'string') return false
+  // 켜지 않은 옵션(dangerouslyDisableSandbox: false)은 없는 것과 같다
+  if (!Object.keys(fields).every((key) => CLAUDE_SHELL_FIELDS.includes(key) || fields[key] === false) || typeof command !== 'string') return false
   if (mode === 'auto' && !(places ?? []).every((folder) => acceptsCommand(command, projectPath, shell, folder))) return false
   return isInsideCommand(command, shell, places, projectPath)
 }
@@ -159,9 +170,16 @@ const withFolder = (toolName: string, tool: FileTool, fields: Record<string, unk
 function staysInside(toolName: string, fields: Record<string, unknown>, projectPath: string, places: Places): boolean {
   if (toolName === CODE_TOOL) return false
   // 감시 도구가 어느 셸을 쓰는지는 컴퓨터마다 다르다: 둘 다 안이어야 한다
-  if (toolName === WATCH_TOOL) return typeof fields.command === 'string' && (['gitbash', 'powershell'] as const).every((shell) => isInsideCommand(fields.command as string, shell, places, projectPath))
+  const isInsideBoth = (command: string): boolean => (['gitbash', 'powershell'] as const).every((shell) => isInsideCommand(command, shell, places, projectPath))
+  if (toolName === WATCH_TOOL) return typeof fields.command === 'string' && isInsideBoth(fields.command)
+  if (TEXT_TOOLS.includes(toolName)) return true
+  if (toolName === FETCH_TOOL) return typeof fields.url === 'string' && /^https?:\/\//i.test(fields.url)
   const tool = Object.hasOwn(READ_TOOLS, toolName) ? READ_TOOLS[toolName] : Object.hasOwn(EDIT_TOOLS, toolName) ? EDIT_TOOLS[toolName] : null
-  if (!tool) return textsIn(fields).every((text) => isWordInside(text, { project: projectPath, places: places ?? [projectPath], shell: 'gitbash' }))
+  if (!tool) {
+    const where = { project: projectPath, places: places ?? [], shell: 'gitbash' } as const
+    // 서버가 어떤 셸을 쓰는지 모르므로 $이름 이 있으면 묻는다
+    return commandsIn(fields).every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where))
+  }
   const given = withFolder(toolName, tool, fields)
   const file = given[tool.path]
   if (!hasOnlyFields(tool, given) || !isLiteralPath(file)) return false
@@ -173,6 +191,13 @@ function staysInside(toolName: string, fields: Record<string, unknown>, projectP
 /** 이름을 찾는 무늬가 그 폴더들 안에 머무는지 */
 function isInsideGlob(pattern: unknown, folders: readonly string[], projectPath: string): boolean {
   return typeof pattern === 'string' && pattern.trim() === pattern && !/^[\\/]/.test(pattern) && isWordInside(pattern, { project: projectPath, places: folders, shell: 'powershell' })
+}
+
+/** 명령으로 보이는 칸의 글들 */
+function commandsIn(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(commandsIn)
+  if (!isRecord(value)) return []
+  return Object.entries(value).flatMap(([key, inner]) => (COMMAND_FIELD.test(key) ? textsIn(inner) : commandsIn(inner)))
 }
 
 /** 입력 속의 모든 글 (이름과 값) */

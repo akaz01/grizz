@@ -5,6 +5,9 @@
 //
 // plainCommand.ts와 같은 약속을 지킨다: ASCII만, 앞뒤 보기·되부르기 없음, 작은따옴표 없음(\x27), 같은 글에 두 갈래가 맞지 않게.
 import { OUTSIDE_COMMAND_BODY } from '../../shared/autoAccept'
+import { GH, GIT_CHANGES, GIT_READS } from './gitRules'
+import type { OptionSpec } from './optionSpec'
+import { PACKAGE } from './packageRules'
 
 const HANGUL = String.raw`\uAC00-\uD7A3`
 const LETTER = `[A-Za-z0-9_${HANGUL}]`
@@ -22,7 +25,7 @@ const SPACED = `${NAME}(?: ${NAME})*`
 const SPACED_RELATIVE = String.raw`(?:\.[/\x5C])?${SPACED}(?:[/\x5C]${SPACED})*/?`
 /** 글: 셸이 바꾸는 글자, 이스케이프, 명령을 잇는 글자가 없다 */
 const MESSAGE = String.raw`"[ !#()*+,./0-9:;=?@A-Z\[\]_a-z{}~\x27${HANGUL}-]*"`
-const ADDRESS = String.raw`https://${LETTER}[A-Za-z0-9_./@-]*`
+const ADDRESS = String.raw`https://${NAME}(?::[0-9]+)?(?:/${NAME})*/?`
 const SCRIPT_NAME = `${NAME}(?::${NAME})*`
 /** HEAD~1, main..dev, HEAD:refs/heads/work */
 const REFERENCE = String.raw`${NAME}(?:[~^][0-9]*)+|${NAME}\.\.\.?${NAME}|${LETTER}{2,}:${NAME}(?:/${NAME})*`
@@ -56,30 +59,50 @@ function pathsIn(project: string): { bare: string; quoted: string } {
 
 const FILE_COMMANDS: readonly string[] = [
   ...['rm', 'rmdir', 'del', 'mkdir', 'touch', 'mv', 'cp', 'move', 'copy', 'ren', 'cat', 'type', 'head', 'tail', 'wc', 'ls', 'dir', 'diff'],
-  ...['Remove-Item', 'Move-Item', 'Copy-Item', 'Rename-Item', 'New-Item', 'Get-Content', 'Get-ChildItem', 'Test-Path']
+  ...['Remove-Item', 'Move-Item', 'Copy-Item', 'Rename-Item', 'Get-Content', 'Get-ChildItem', 'Test-Path']
 ]
+/** 파일 명령이 받을 옵션. 링크를 만들거나(-s) 파일 목록을 읽는(--files0-from) 것은 없다 */
+const FILE_OPTION = '-(?:[rRfivpaAlhn1]+|Recurse|Force|Path|LiteralPath|Destination|Name|File|Directory|Raw)'
 const PACKAGE_COMMANDS =
   '(?:test|t|start|build|lint|typecheck|install|i|ci|add|remove|uninstall|update|publish|version|ls|list|outdated|audit|pack|rebuild|view)'
-const GIT_COMMANDS =
-  '(?:push|pull|fetch|checkout|switch|merge|rebase|reset|restore|revert|cherry-pick|stash|branch|tag|add|rm|mv|clean|status|diff|log|show|remote|worktree)'
+/** 첫 이름에 따라 하는 일이 크게 달라지는 것과, 다른 곳의 저장소를 만드는 것은 뺀다 */
+const GIT_LEFT_OUT: readonly string[] = ['bisect', 'submodule', 'clone', 'init', 'apply', 'am', 'archive', 'format-patch', 'commit']
+
+/** 받을 옵션의 원문 (optionSpec.ts의 목록 그대로). 모르는 옵션은 맞지 않는다 */
+function optionsOf(spec: OptionSpec, value: string): string {
+  const longs = [...(spec.flags ?? []), ...(spec.optional ?? [])].map((name) => name.slice(2))
+  const valued = [...(spec.paths ?? []), ...(spec.texts ?? [])]
+  const letters = [...new Set(spec.letters ?? '')].filter((letter) => /[A-Za-z0-9]/.test(letter) && !valued.includes(`-${letter}`)).join('')
+  return oneOf([
+    ...(longs.length > 0 ? [`--${oneOf(longs)}`] : []),
+    ...((spec.optional ?? []).length > 0 ? [`--${oneOf((spec.optional ?? []).map((name) => name.slice(2)))}=${value}`] : []),
+    ...(letters ? [`-[${letters}]+`] : []),
+    ...(valued.length > 0 ? [`${oneOf(valued)}(?:=| +)(?:${value}|${MESSAGE})`] : []),
+    ...(spec.hasNumbers ? ['-[0-9]+'] : [])
+  ])
+}
 
 /** 프로젝트 안의 일이라고 글자만으로 알 수 있는 줄 */
 export function insideLine(project: string): string {
   const { bare, quoted } = pathsIn(project)
   const option = `--?[A-Za-z][A-Za-z0-9-]*(?:=(?:${bare}|${quoted}))?`
-  const words = (...more: readonly string[]): string => `(?: +(?:${[bare, quoted, option, '--', ...more].join('|')}))*`
+  const value = `(?:${bare}|${quoted})`
+  const words = (options: string, ...more: readonly string[]): string => `(?: +(?:${[bare, quoted, options, '--', ...more].join('|')}))*`
+  const gitSubs = Object.entries({ ...GIT_READS, ...GIT_CHANGES }).filter(([name]) => !GIT_LEFT_OUT.includes(name))
   const exe = String.raw`(?:\.(?:exe|cmd))?`
   const commands = [
-    `${oneOf(FILE_COMMANDS)}${words()}`,
+    `${oneOf(FILE_COMMANDS)}${words(FILE_OPTION)}`,
+    `New-Item(?: +(?:${value}|-Path +${value}|-ItemType +(?:Directory|File)|-Force))*`,
     `cd +(?:${bare}|${quoted})`,
     `echo(?: +(?:${MESSAGE}|${bare}))*`,
-    `(?:npm|pnpm|yarn)${exe} +${PACKAGE_COMMANDS}${words()}`,
-    `npm${exe} +(?:run|run-script) +${SCRIPT_NAME}${words()}`,
-    `git${exe} +${GIT_COMMANDS}${words(REFERENCE, ADDRESS)}`,
+    `(?:npm|pnpm|yarn)${exe} +${PACKAGE_COMMANDS}${words(optionsOf(PACKAGE, value))}`,
+    `npm${exe} +(?:run|run-script) +${SCRIPT_NAME}${words(optionsOf(PACKAGE, value))}(?: +-- +${value}${words(option)})?`,
+    ...gitSubs.map(([name, spec]) => `git${exe} +${name}${words(optionsOf(spec, value), REFERENCE, ...(['push', 'pull', 'fetch', 'ls-remote'].includes(name) ? [ADDRESS] : []))}`),
+    `git${exe} +remote(?: +-v|(?: +(?:add|set-url|get-url|remove|rename|show)(?: +(?:${NAME}|${ADDRESS}))+)?)`,
     `git${exe} +commit(?: +(?:-[aqn]+|--[a-z][a-z-]*))*(?: +-[aqn]*m +${MESSAGE})+`,
     // 스크립트 파일이 꼭 있어야 한다: 옵션이 먼저 오면 글을 코드로 실행할 수 있다
-    `(?:node|python3?|py)${exe} +(?:${bare}|${quoted})${words()}`,
-    `gh${exe} +(?:pr|issue|run|release|repo|workflow)(?: +(?:${bare}|${option}|--(?:title|body|notes) +${MESSAGE}))*`
+    `(?:node|python3?|py)${exe} +(?:${bare}|${quoted})${words(option)}`,
+    `gh${exe} +(?:pr|issue|run|release|repo|workflow)${words(optionsOf(GH, value))}`
   ]
   const redirect = `(?: *(?:2>&1|>>? *(?:${bare}|${quoted})))*`
   const command = `(?:${commands.join('|')})${redirect}`
@@ -108,13 +131,13 @@ function otherFolder(project: string): string {
 }
 
 /** npm은 긴 옵션을 줄여 써도 알아듣는다 */
-const EVERYWHERE = String.raw`(?:npm|pnpm|yarn|bun)(?:\.cmd)?[ ](?:.*[ ])?(?:-(?:[a-z]*g[a-z]*|-g[^ ]*|-l(?:o|oc[a-z]*)?|-scr[^ ]*|-node-o[^ ]*|-userc[^ ]*|c|-call)(?:$|[ =])|(?:global|link|login|logout|adduser|config|set|dlx|create|exec|x)(?:$|[ ]))`
+const EVERYWHERE = String.raw`(?:npm|pnpm|yarn|bun)(?:\.cmd)?[ ](?:.*[ ])?(?:-+(?:no-)*(?:[a-z]*g[a-z]*|l(?:o|oc[a-z]*)?|scr[^ ]*|node-o[^ ]*|userc[^ ]*|c|call|prefix)(?:$|[ =])|(?:global|link|login|logout|adduser|config|set|dlx|create|exec|x)(?:$|[ ]))`
 /** 다른 프로그램을 부르거나 다른 곳의 설정을 쓰는 git 인자 */
 const GIT_RUNS = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:--(?:e|ex|exe|exec|upl|rece|no-ind|open|op|ope|config|unsafe|templ|git-dir|work-tree|global|system)[^ ]*|-x[^ ]*|-c|config|foreach)(?:$|[ =])|git(?:\.exe)?[ ](?:.*[ ])?rebase[ ](?:.*[ ])?-[a-z]*x`
-const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack)(?:$|[/\x5C])`
+const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack)(?:$|[/\x5C])|cd[ ].*node_modules`
 const MAKES_LINK = String.raw`(?:junction|symbolic-?link|hardlink|mklink)|cp[ ].*-[a-z]*s|(?:^|[ ;&|])ln[ ]`
 /** 링크를 따라 속까지 들어가는 것 */
-const GOES_DEEP = String.raw`git(?:\.exe)?[ ].*(?:add|stash|clean)|(?:cp|Copy-Item|copy|dir|ls|gci|Get-ChildItem|grep|rg|find|diff)[ ](?:.*[ ])?[-/][a-z-]*[rls]|[*?]`
+const GOES_DEEP = String.raw`git(?:\.exe)?[ ].*(?:add|stash|clean)|(?:cp|Copy-Item|copy|dir|ls|gci|Get-ChildItem|grep|rg|find|diff)[ ](?:.*[ ])?[-/][a-z-]*[rls]|cp[ ](?:.*[ ])?-[a-z-]*a|(?:mv|move|Move-Item|ren|Rename-Item)[ ]|[*?]`
 
 /** 켤 때 찾은 링크의 이름이 든 줄 */
 const namesLink = (links: readonly string[]): string[] => links.map((link) => `${EDGE_BEFORE}${literal(link.split(/[\\/]/).pop() ?? link)}${EDGE_AFTER}`)
@@ -126,7 +149,7 @@ export const outsideLine = ({ path, links }: AgyProject): string =>
   anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), EVERYWHERE, GIT_RUNS, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
 
 /** 폴더 전체를 찾거나 고친 내용을 보여 주어 비밀 파일의 속이 나올 수 있는 것 */
-const SHOWS_FILES = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:diff|show|grep)(?:$|[ ])|git(?:\.exe)?[ ](?:.*[ ])?log[ ](?:.*[ ])?(?:-p|-u|--patch|-U[0-9]+|--word-diff)|grep[ ](?:.*[ ])?-[a-z]*r|(?:^|[ ;&|])rg(?:\.exe)?[ ]`
+const SHOWS_FILES = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:diff|show|grep)(?:$|[ ])|git(?:\.exe)?[ ](?:.*[ ])?log[ ](?:.*[ ])?(?:-p|-u|--patch|-U[0-9]+|--word-diff)|grep[ ](?:.*[ ])?-[a-z]*r|(?:^|[ ;&|])rg(?:\.exe)?[ ]|(?:^|[ ;&|])(?:cat|type|gc|Get-Content|head|tail|sed|sls|Select-String|[ef]?grep)[ ].*[*?]`
 
 /** 자동 수락에서 켤 때 본 것 때문에 더 묻는 줄들 */
 export function extraAutoLines({ links, hasSecrets }: AgyProject): string[] {

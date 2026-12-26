@@ -23,6 +23,8 @@ const MAX_ENTRIES = 20_000
 const MAX_LAUNCH_ENTRIES = 200_000
 /** 규칙에 적을 수 있는 링크의 수 */
 const MAX_LINKS = 100
+/** {a,b}를 펼친 이름의 최대 수 */
+const MAX_NAMES = 200
 const NODE_MODULES = 'node_modules'
 /** 없는 파일이라는 오류 (이름으로 쓸 수 없는 글자가 든 것 포함) */
 const MISSING: readonly string[] = ['ENOENT', 'ENOTDIR', 'EINVAL', 'ENAMETOOLONG']
@@ -33,6 +35,8 @@ const WILDCARD = /[*?]|\[[^\]]*\]/
 const EXPANDED_START = /^(?:~|%[^%\\/]+%|\$(?:HOME|env:|\{|PWD|PROFILE))/i
 /** 어느 곳에 있든 환경 변수로 읽힐 수 있는 것 */
 const VARIABLE = /%[A-Za-z_][\w()]+%|\$(?:HOME|PROFILE|PSHOME|env:)|\$\{/i
+/** 셸마다 아무 데도 아닌 곳 */
+const NOWHERE: Readonly<Record<ShellKind, RegExp>> = { gitbash: /^\/dev\/null$/, powershell: /^nul$/i, cmd: /^nul$/i }
 
 /**
  * 링크를 따라간 실제 위치. 아직 없는 파일이면 있는 폴더까지만 따라간다.
@@ -99,6 +103,9 @@ function windowsPath(raw: string, { shell, project }: Where): string | null {
 
 /** 경로 하나가 프로젝트 안인지. 별표가 있으면 맞는 이름까지 본다 */
 export function isPathInside(raw: string, where: Where): boolean {
+  if (NOWHERE[where.shell].test(raw)) return true
+  // PowerShell은 경로 속의 ` 를 이스케이프로 읽는다
+  if (where.shell === 'powershell' && raw.includes('`')) return false
   const path = windowsPath(raw, where)
   if (path === null || where.places.length === 0) return false
   const isUpward = path.split(SEPARATORS).includes('..')
@@ -117,6 +124,7 @@ function isGlobInside(path: string, folder: string, project: string): boolean {
   const rest = parts.slice(first)
   if (rest.includes('..') || rest.some((part) => part.startsWith('.') && WILDCARD.test(part) && couldMatch(looser(part), '..'))) return false
   let left = MAX_MATCHES
+  const isBare = first === 0
   const walk = (base: string, [part, ...after]: readonly string[]): boolean => {
     if (part === undefined || part === '') return true
     if (!WILDCARD.test(part)) {
@@ -126,6 +134,8 @@ function isGlobInside(path: string, folder: string, project: string): boolean {
     for (const entry of entriesOf(base) ?? []) {
       if (--left < 0) return false
       if (!couldMatch(looser(part), entry.name)) continue
+      // 펼친 이름이 - 로 시작하면 프로그램은 옵션으로 읽는다
+      if (isBare && entry.name.startsWith('-')) return false
       const next = win32.join(base, entry.name)
       if (entry.isSymbolicLink() && !isInsideProject(project, next)) return false
       if (after.length > 0 && !entry.isFile() && !walk(next, after)) return false
@@ -210,8 +220,10 @@ function isFile(path: string): boolean {
 /** 낱말 가운데에서 다른 경로가 시작되는 곳 */
 const SECOND_START = /[\s=,;@"'()<>|&{}:](?:~|\.\.(?:[\\/\s,;"'}]|$)|[\\/]|[A-Za-z]:(?:[\\/]|$))/
 const WEB_ADDRESS = /^(?:https?|wss?|ssh|git|ftp):\/\/[^\s\\"']*$/i
+/** 웹 주소처럼 적어도 파일로 여는 프로그램에는 경로다: 위로 가는 것이 있으면 주소로 보지 않는다 */
+const isWebAddress = (text: string): boolean => WEB_ADDRESS.test(text) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text)
 /** PowerShell의 다른 저장소 (레지스트리, 환경 변수 등) */
-const PROVIDER = /(?:^|[\s=,;"'@(:\\])(?:HK(?:LM|CU|CR|U|CC)|HKEY_\w+|Registry|FileSystem|Env|Variable|Function|Alias|Cert|WSMan|Temp)::?/i
+const PROVIDER = /(?:^|[\s=,;"'@(:\\])(?:HK(?:LM|CU|CR|U|CC)|HKEY_\w+|Registry|FileSystem|Env|Variable|Function|Alias|Cert|WSMan|Temp)::?|(?:^|[\s=,;"'@(:\\])[A-Za-z][\w.]*::/i
 
 /**
  * 낱말 하나에 적힌 모든 경로가 프로젝트 안인지. 경로가 아닌 낱말은 이름이 같은 파일로 보므로 안이 된다.
@@ -220,11 +232,26 @@ const PROVIDER = /(?:^|[\s=,;"'@(:\\])(?:HK(?:LM|CU|CR|U|CC)|HKEY_\w+|Registry|F
 export function isWordInside(word: string, where: Where): boolean {
   if (VARIABLE.test(word)) return false
   if (where.shell === 'powershell' && PROVIDER.test(word)) return false
-  return isPartInside(word, where)
+  const names = expandBraces(word)
+  return names !== null && names.every((name) => isPartInside(name, where))
+}
+
+/** {a,b}를 셸처럼 펼친 이름들. 너무 많으면 null */
+export function expandBraces(text: string): string[] | null {
+  const found = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(text)
+  if (!found) return [text]
+  const [, before, inner, after] = found
+  const names: string[] = []
+  for (const part of inner.split(',')) {
+    const expanded = expandBraces(before + part + after)
+    if (!expanded || names.length + expanded.length > MAX_NAMES) return null
+    names.push(...expanded)
+  }
+  return names
 }
 
 function isPartInside(text: string, where: Where): boolean {
-  if (text === '' || WEB_ADDRESS.test(text)) return true
+  if (text === '' || isWebAddress(text)) return true
   const named = /^--?[A-Za-z][\w-]*[=:](.*)$/s.exec(text)
   if (named) return isPartInside(named[1], where)
   // Next.js의 app/[id] 나 C:/work 의 쌍점은 새 경로의 시작이 아니다
@@ -239,7 +266,7 @@ function isPartInside(text: string, where: Where): boolean {
 function arePiecesInside(text: string, where: Where): boolean {
   const pieces = text.split(/[\s=,;@"'()<>|&{}]+/).filter(Boolean)
   return pieces.every((piece) => {
-    const colon = /^[A-Za-z]:[\\/]/.test(piece) || WEB_ADDRESS.test(piece) ? -1 : piece.indexOf(':')
+    const colon = /^[A-Za-z]:[\\/]/.test(piece) || isWebAddress(piece) ? -1 : piece.indexOf(':')
     if (colon >= 0) return isPartInside(piece.slice(0, colon), where) && isPartInside(piece.slice(colon + 1), where)
     // 나눌 것이 더 없으면 그대로 본다 (끝없이 돌지 않게)
     return piece === text ? isPathInside(piece, where) : isPartInside(piece, where)

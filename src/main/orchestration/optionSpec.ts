@@ -1,0 +1,143 @@
+// 프로그램의 인자를 옵션과 이름으로 나눈다. 적어 둔 옵션만 받는다: 모르는 옵션이 하나라도 있으면 null(묻는다).
+// 막을 것을 적지 않는 까닭: 프로그램은 긴 옵션을 줄여 쓰거나(--upl), 값을 붙이거나(-u'…'), 줄표를 하나만 써도 알아듣는다.
+import type { ShellKind } from '../../shared/ipc'
+import type { ShellWord } from '../../shared/shellWords'
+
+export interface OptionSpec {
+  /** 값이 없는 한 글자 옵션들 */
+  letters?: string
+  /** 값이 없는 긴 옵션 */
+  flags?: readonly string[]
+  /** 값을 = 로만 받는 긴 옵션 (없어도 된다) */
+  optional?: readonly string[]
+  /** 값을 경로로 보고 확인할 옵션 */
+  paths?: readonly string[]
+  /** 값이 글이나 수라서 경로가 아닌 옵션 */
+  texts?: readonly string[]
+  /** -5 처럼 수만 적는 것 */
+  hasNumbers?: boolean
+  /** - (표준 입력)를 이름으로 받는다 */
+  takesInput?: boolean
+}
+
+export interface ReadOptions {
+  given: ReadonlySet<string>
+  /** 옵션마다 받은 값 */
+  values: ReadonlyMap<string, readonly string[]>
+  /** 경로로 확인할 옵션 값들 */
+  checked: readonly string[]
+  /** 옵션이 아닌 낱말들 */
+  names: readonly string[]
+  /** 이름을 정해진 수만큼 읽은 뒤에 남은 인자 */
+  tail: readonly ShellWord[]
+}
+
+/** 빈칸으로 적은 목록 */
+export const list = (text: string): readonly string[] => text.split(/\s+/).filter(Boolean)
+
+export const joinSpecs = (...specs: readonly OptionSpec[]): OptionSpec => ({
+  letters: specs.map(({ letters }) => letters ?? '').join(''),
+  flags: specs.flatMap(({ flags }) => flags ?? []),
+  optional: specs.flatMap(({ optional }) => optional ?? []),
+  paths: specs.flatMap(({ paths }) => paths ?? []),
+  texts: specs.flatMap(({ texts }) => texts ?? []),
+  hasNumbers: specs.some(({ hasNumbers }) => hasNumbers),
+  takesInput: specs.some(({ takesInput }) => takesInput)
+})
+
+/** maxNames: 이름을 이만큼 읽으면 멈추고 나머지를 tail로 남긴다 (뒤의 인자는 다른 프로그램의 것일 때) */
+export function readOptions(args: readonly ShellWord[], spec: OptionSpec, maxNames = Infinity): ReadOptions | null {
+  const given = new Set<string>()
+  const values = new Map<string, string[]>()
+  const checked: string[] = []
+  const names: string[] = []
+  let isEnded = false
+  let at = 0
+  const take = (name: string, value: string | undefined): boolean => {
+    // 경로 자리의 - 는 표준 입력을 설정이나 코드로 읽으라는 뜻이다 (make -f -)
+    if (value === undefined || (value === '-' && spec.paths?.includes(name))) return false
+    given.add(name)
+    values.set(name, [...(values.get(name) ?? []), value])
+    if (spec.paths?.includes(name)) checked.push(value)
+    return true
+  }
+  const readLong = (word: string): boolean => {
+    const equals = word.indexOf('=')
+    const name = equals < 0 ? word : word.slice(0, equals)
+    const hasValue = spec.paths?.includes(name) || spec.texts?.includes(name)
+    if (equals >= 0) {
+      if (hasValue) return take(name, word.slice(equals + 1))
+      if (!spec.optional?.includes(name)) return false
+      checked.push(word.slice(equals + 1))
+      return take(name, word.slice(equals + 1))
+    }
+    if (hasValue) return take(name, args[++at]?.text)
+    if (!spec.flags?.includes(name) && !spec.optional?.includes(name)) return false
+    given.add(name)
+    return true
+  }
+  const readLetters = (word: string): boolean => {
+    for (let index = 1; index < word.length; index++) {
+      const name = `-${word[index]}`
+      if (spec.paths?.includes(name) || spec.texts?.includes(name)) return take(name, index + 1 < word.length ? word.slice(index + 1) : args[++at]?.text)
+      if (!spec.letters?.includes(word[index])) return false
+      given.add(name)
+    }
+    return true
+  }
+  for (; at < args.length && names.length < maxNames; at++) {
+    const { text } = args[at]
+    if (text === '-') {
+      if (!spec.takesInput) return null
+      names.push(text)
+    } else if (isEnded || !text.startsWith('-')) names.push(text)
+    else if (text === '--') isEnded = true
+    else if (spec.hasNumbers && /^-[0-9]+$/.test(text)) given.add(text)
+    else if (!(text.startsWith('--') ? readLong(text) : readLetters(text))) return null
+  }
+  return { given, values, checked, names, tail: args.slice(at) }
+}
+
+/** 프로그램이 실행될 곳 */
+export interface ProgramPlace {
+  shell: ShellKind
+  project: string
+  /** 셸이 있을 수 있는 폴더들 */
+  places: readonly string[]
+  /** 프로젝트 안에 있는 실행 파일을 경로로 불렀다 (.venv/Scripts/pip.exe 등) */
+  isLocal: boolean
+}
+
+export interface ProgramUse {
+  /** 경로일 수 있는 낱말들 */
+  words: readonly string[]
+  /** 링크를 따라 속까지 들어가거나, 링크째 옮기는 폴더들 */
+  deep?: readonly string[]
+  /** 속까지 들어가지만 node_modules는 건너뛴다 (git add: 거의 늘 무시 목록에 있다) */
+  skipsModules?: boolean
+  /** git -C 폴더: 이 폴더에서 실행한다 */
+  folder?: string
+  /** git 저장소를 건드린다. reads: 상태와 이름만 본다 */
+  repository?: 'reads' | 'changes'
+}
+
+/** 묻지 않아도 되는 인자면 무엇을 확인할지, 아니면 null */
+export type ProgramRule = (args: readonly ShellWord[], place: ProgramPlace) => ProgramUse | null
+
+export const textsOf = (args: readonly ShellWord[]): string[] => args.map(({ text }) => text)
+export const isOption = (word: string): boolean => word.startsWith('-') && word.length > 1
+/** 받은 글을 보여 주기만 하거나 경로를 받지 않는다 (감싸지 않은 별표는 insideCommand.ts가 따로 본다) */
+export const nothing: ProgramRule = () => ({ words: [] })
+/** 어떤 인자든 경로로 확인하면 되는 것 */
+export const everyWord: ProgramRule = (args) => ({ words: textsOf(args) })
+
+/** 적은 옵션만 받고, 나머지 이름은 모두 경로로 확인한다. deepWith: 이 옵션이 있으면 폴더 속까지 본다 */
+export const withSpec =
+  (spec: OptionSpec, deepWith: readonly string[] | 'always' = []): ProgramRule =>
+  (args) => {
+    const read = readOptions(args, spec)
+    if (!read) return null
+    const words = [...read.checked, ...read.names]
+    const isDeep = deepWith === 'always' || deepWith.some((name) => read.given.has(name))
+    return { words, ...(isDeep ? { deep: read.names.length > 0 ? read.names : ['.'] } : {}) }
+  }

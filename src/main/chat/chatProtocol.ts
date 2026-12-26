@@ -151,9 +151,9 @@ function toolResultText(content: unknown): string {
 }
 
 export type ParsedLine =
-  /** shellFolder: Claude가 셸을 되돌려 놓았다고 알린 폴더 */
-  | { kind: 'events'; events: ChatEvent[]; shellFolder?: string }
-  | { kind: 'permission'; requestId: string; toolName: string; input: unknown; suggestions: unknown[] }
+  | { kind: 'events'; events: ChatEvent[] }
+  /** toolUseId: 이 요청이 끝났을 때 결과와 맞춰 볼 번호. isInner: 하위 작업(서브에이전트)이 청했다 */
+  | { kind: 'permission'; requestId: string; toolName: string; input: unknown; suggestions: unknown[]; toolUseId?: string; isInner?: true }
   /** 이 앱이 모르는 요청 (거절로 답해야 Claude가 멈추지 않는다) */
   | { kind: 'unknown-request'; requestId: string }
   | { kind: 'control-response'; requestId: string; isOk: boolean; response: unknown; error: string }
@@ -194,14 +194,6 @@ export function toolResultEvents(message: unknown): ChatEvent[] {
   return events
 }
 
-/** Claude Code는 셸이 허용된 폴더 밖에서 끝나면 시작한 폴더로 되돌리고, 결과의 맨 끝에 알린다 */
-const SHELL_RESET = /(?:^|\n)Shell cwd was reset to ([^\r\n]+?)\s*$/
-
-function shellFolderIn(message: unknown): string | undefined {
-  const content = isRecord(message) && Array.isArray(message.content) ? message.content : []
-  return content.flatMap((block) => (isRecord(block) && block.type === 'tool_result' ? (SHELL_RESET.exec(toolResultText(block.content))?.[1] ?? []) : [])).at(-1)
-}
-
 function resultEvent(message: Record<string, unknown>): ChatEvent {
   const isError = message.is_error === true || (typeof message.subtype === 'string' && message.subtype !== 'success')
   if (!isError) return { type: 'turn-end', isError: false }
@@ -219,7 +211,9 @@ function controlRequest(message: Record<string, unknown>): ParsedLine {
     requestId,
     toolName: textOf(request.tool_name),
     input: request.input,
-    suggestions: Array.isArray(request.permission_suggestions) ? request.permission_suggestions : []
+    suggestions: Array.isArray(request.permission_suggestions) ? request.permission_suggestions : [],
+    ...(textOf(request.tool_use_id) ? { toolUseId: textOf(request.tool_use_id) } : {}),
+    ...(textOf(request.agent_id) ? { isInner: true as const } : {})
   }
 }
 
@@ -261,11 +255,8 @@ export function parseClaudeLine(line: string): ParsedLine {
     }
     case 'assistant':
       return isTopLevel ? { kind: 'events', events: assistantEvents(message.message) } : IGNORE
-    case 'user': {
-      if (!isTopLevel || message.isReplay === true) return IGNORE
-      const shellFolder = shellFolderIn(message.message)
-      return { kind: 'events', events: toolResultEvents(message.message), ...(shellFolder ? { shellFolder } : {}) }
-    }
+    case 'user':
+      return isTopLevel && message.isReplay !== true ? { kind: 'events', events: toolResultEvents(message.message) } : IGNORE
     case 'result':
       return { kind: 'events', events: [resultEvent(message)] }
     case 'control_request':

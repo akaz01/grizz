@@ -106,6 +106,8 @@ describe('파일 고치기 (apply_patch)', () => {
     const guarded = [
       ...['.claude/settings.json', 'sub/.claude/a.md', 'CLAUDE.md', 'claude.local.md', 'sub/AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.vscode/tasks.json', '.husky/pre-commit', '.githooks/pre-commit'],
       ...['.npmrc', 'web/.npmrc', '.yarnrc.yml', '.mcp.json', '.cursorrules', '.cursor/a', 'lefthook.yml', '.pre-commit-config.yaml', '.agents/hooks.json', '_agents/hooks.json', '.gemini/settings.json'],
+      ...['.lefthook.yml', 'lefthook-local.yml', '.github/copilot-instructions.md', '.windsurf/rules/a.md', '.clinerules', '.kiro/a', '.devcontainer/devcontainer.json', '.zed/tasks.json', '.idea/a.xml'],
+      ...['.yarn/releases/yarn.cjs', '.huskyrc', '.lintstagedrc', '.pre-commit-config.yml', 'opencode.json', '.ignore'],
       ...['.env', '.env.local', 'certs/a.pem', 'node_modules/a/index.js']
     ]
     for (const file of guarded) {

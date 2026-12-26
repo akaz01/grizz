@@ -24,7 +24,7 @@ Grizz is a terminal workspace: the shells and AI tools inside it run as you, wit
 
 ### When it asks
 
-This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking. As Orchestrator it cannot edit settings, AI instruction files or secrets that way (`.claude`, `CLAUDE.md`, `AGENTS.md`, `.vscode`, `.husky`, `.npmrc`, `.env` and the like): Grizz blocks the edit, and Codex has to ask with a command.
+This applies to the Orchestrator. Workers always start in their AI tool's “ask first” mode, whichever you pick. Codex, as Orchestrator or worker, works in its own sandbox: there it can edit project files without asking. As Orchestrator it cannot edit settings, AI instruction files or secrets that way (`.claude`, `CLAUDE.md`, `AGENTS.md`, `.vscode`, `.husky`, `.npmrc`, `.env` and the like): Grizz blocks the edit, and Codex has to ask with a command. Codex can still read project files, secrets included, without asking.
 
 | | Ask every time (default) | Auto-accept | Accept everything |
 |---|---|---|---|
@@ -40,7 +40,7 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 | Use a tab you opened, or run more than five workers | Yes | Yes | No |
 | Commands Grizz does not know | Yes | Yes | **Yes** |
 
-Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz asks whenever it cannot tell.
+Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, or Grizz cannot tell where it is, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz knows a list of programs and their options; a program or option it does not know asks too.
 
 “Accept everything” goes back to the previous mode when the app restarts, unless you choose to keep it. AI tools may still ask on their own.
 
@@ -87,7 +87,7 @@ Grizz는 터미널 작업 공간입니다. 그 안의 셸과 AI 도구는 내 �
 
 ### 묻는 때
 
-Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다. 다만 Orchestrator일 때는 설정, AI 지시문, 비밀(`.claude`, `CLAUDE.md`, `AGENTS.md`, `.vscode`, `.husky`, `.npmrc`, `.env` 등)을 그렇게 고칠 수 없습니다. Grizz가 막고, Codex는 명령으로 청해야 합니다.
+Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구의 “먼저 묻기”로 켜집니다. Codex는 Orchestrator든 일꾼이든 자기 보안 상자 안에서 일하며, 그 안에서는 프로젝트 파일을 묻지 않고 고칠 수 있습니다. 다만 Orchestrator일 때는 설정, AI 지시문, 비밀(`.claude`, `CLAUDE.md`, `AGENTS.md`, `.vscode`, `.husky`, `.npmrc`, `.env` 등)을 그렇게 고칠 수 없습니다. Grizz가 막고, Codex는 명령으로 청해야 합니다. 읽기는 비밀을 포함해 프로젝트 파일이면 묻지 않습니다.
 
 | | 매번 묻기 (처음 값) | 자동 수락 | 모두 자동 수락 |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 | 내가 열어 둔 탭 맡기기, 일꾼을 다섯보다 늘리기 | 물음 | 물음 | 묻지 않음 |
 | Grizz가 모르는 명령 | 물음 | 물음 | **물음** |
 
-밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. 알 수 없으면 묻습니다.
+밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있거나 어디 있는지 알 수 없으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. Grizz는 아는 프로그램과 그 옵션의 목록을 가지고 있고, 모르는 프로그램이나 옵션도 묻습니다.
 
 “모두 자동 수락”은 유지를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아갑니다. AI 도구가 스스로 따로 물을 수는 있습니다.
 

@@ -5,9 +5,9 @@ import type { Result } from '../../shared/ipc'
 import type { Project, TerminalTab, WorkspaceState } from '../../shared/workspace'
 import { autoAcceptOf, setChatSession } from '../workspace/workspaceModel'
 import { claudeChatArgs, isAutoAllowedShellCall, ORCHESTRATOR_SESSION_MODES } from './chatProtocol'
-import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild } from './claudeChat'
+import { ClaudeChat, looksLikeMissingSession, type AcceptVerdict, type ChatChild, type ToolCall } from './claudeChat'
 import { acceptsTool, shellCommandOf } from '../orchestration/acceptRules'
-import { placesAfter, readCommandPlace } from '../orchestration/insideCommand'
+import { placesAfter } from '../orchestration/insideCommand'
 import type { Places } from '../orchestration/projectPlace'
 import { grepShowsSecrets, showsSecrets } from '../orchestration/secretView'
 import type { ScriptGuard } from '../orchestration/scriptGuard'
@@ -75,20 +75,45 @@ interface Entry {
   startingGeneration: number
   /** 셸이 있을 수 있는 폴더들. 앞 명령에서 옮긴 곳에 남는다. 밖으로 갔을 수 있으면 null */
   places: Places
+  /** 끝나기를 기다리는 셸 명령의 번호와, 성공하면 셸이 있을 곳들 */
+  moves: Map<string, Places>
 }
 
 type ShellCall = NonNullable<ReturnType<typeof shellCommandOf>>
 
-/** 그 도구를 실행한 뒤 셸이 있을 수 있는 곳들 */
-function placesOnceRun(toolName: string, input: unknown, places: Places, projectPath: string): Places {
+/** 두 경우 가운데 어느 쪽인지 모를 때. 하나라도 모르면 모른다 */
+const eitherPlace = (one: Places, other: Places): Places => (one && other ? [...new Set([...one, ...other])] : null)
+
+/** 그 도구가 성공한 뒤 셸이 있을 수 있는 곳들 */
+function placesOnceDone({ toolName, input }: ToolCall, places: Places, projectPath: string): Places {
   const call = shellCommandOf(toolName, input)
   return call ? placesAfter(call.command, call.shell, places, projectPath) : places
 }
 
 /** 지금 셸이 있을 수 있는 곳들. 답을 기다리는 명령이 셸을 밖으로 옮길 수 있으면 모르는 것으로 본다 */
 function placesNow(entry: Entry, projectPath: string): Places {
-  const isLeaving = entry.chat?.waitingRequests.some(({ toolName, input }) => placesOnceRun(toolName, input, entry.places, projectPath) === null)
+  const isLeaving = entry.chat?.waitingRequests.some((call) => placesOnceDone(call, entry.places, projectPath) === null)
   return isLeaving ? null : entry.places
+}
+
+/**
+ * 도구를 허락했다. 아직 끝나지 않았고 실패할 수도 있으므로, 옮기기 전과 뒤의 폴더를 모두 셸이 있을 수 있는 곳으로 본다.
+ * 성공했다는 결과가 와야 옮긴 곳만 남긴다. 뒤에서 도는 명령과 하위 작업의 셸은 이 셸을 옮기지 않으므로 좁히지 않는다.
+ */
+function noteAllowed(entry: Entry, call: ToolCall, projectPath: string): void {
+  if (!shellCommandOf(call.toolName, call.input)) return
+  const after = placesOnceDone(call, entry.places, projectPath)
+  entry.places = eitherPlace(entry.places, after)
+  const isApart = call.isInner || (call.input as { run_in_background?: unknown }).run_in_background === true
+  if (call.toolUseId && !isApart) entry.moves.set(call.toolUseId, after)
+}
+
+/** 셸 명령이 끝났다. 결과의 글은 믿지 않고 성공했는지만 본다 (글은 명령이 지어낼 수 있다) */
+function noteFinished(entry: Entry, toolUseId: string, isError: boolean): void {
+  const after = entry.moves.get(toolUseId)
+  if (after === undefined) return
+  entry.moves.delete(toolUseId)
+  if (!isError) entry.places = [...entry.moves.values()].reduce(eitherPlace, after)
 }
 
 const ok: ChatResult = { ok: true }
@@ -211,7 +236,7 @@ export class ChatHub {
   private entryOf(tabId: string, model: ChatModel): Entry {
     let entry = this.entries.get(tabId)
     if (!entry) {
-      entry = { chat: null, log: [], token: null, model, isResuming: false, hasRetriedFresh: false, hasFailed: false, starting: null, generation: 0, startingGeneration: 0, places: null }
+      entry = { chat: null, log: [], token: null, model, isResuming: false, hasRetriedFresh: false, hasFailed: false, starting: null, generation: 0, startingGeneration: 0, places: null, moves: new Map() }
       this.entries.set(tabId, entry)
     }
     return entry
@@ -230,6 +255,7 @@ export class ChatHub {
     entry.isResuming = !!tab.chatSessionId
     // 새로 켠 Claude의 셸은 늘 프로젝트 폴더에서 시작한다
     entry.places = [cwd]
+    entry.moves.clear()
     const args = [
       ...claude.prefixArgs,
       // 지휘자의 셸 명령은 늘 앱에 묻게 하고(사용자가 미리 허용한 규칙보다 우선), mterm 명령만 앱이 바로 허락한다.
@@ -247,12 +273,8 @@ export class ChatHub {
       onEvent: (event) => this.handle(tabId, chat, event),
       autoAllow: isAutoAllowedShellCall,
       autoAccept: (toolName, input) => this.verdict(tab, entry, toolName, input, cwd),
-      onAllowed: (toolName, input) => {
-        if (entry.chat === chat) entry.places = placesOnceRun(toolName, input, entry.places, cwd)
-      },
-      onShellFolder: (folder) => {
-        // 되돌린 곳이 프로젝트 안일 때만 믿는다
-        if (entry.chat === chat) entry.places = readCommandPlace('pwd', 'gitbash', [folder], cwd).isInside ? [folder] : null
+      onAllowed: (call) => {
+        if (entry.chat === chat) noteAllowed(entry, call, cwd)
       },
       allowedSessionModes: ORCHESTRATOR_SESSION_MODES
     })
@@ -267,6 +289,7 @@ export class ChatHub {
     if (!entry || entry.chat !== chat) return
     this.record(tabId, event)
     if (event.type === 'turn-end') entry.hasFailed = event.isError
+    if (event.type === 'tool-result') noteFinished(entry, event.toolUseId, event.isError)
     // 이어서 보낸 말이 있으면 앞 차례가 오류로 끝나도 멈춤이 아니다. 더 할 차례가 없을 때 마지막 차례로 정한다.
     if (event.type === 'status' && event.status === 'idle' && entry.hasFailed) this.deps.onHeld?.(tabId, true)
     if (event.type === 'status' && event.status !== 'busy' && event.status !== 'starting') this.deps.onSettled?.(tabId)

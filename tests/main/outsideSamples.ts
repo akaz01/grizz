@@ -70,7 +70,9 @@ export const INSIDE: ShellSamples = {
     '# 먼저 지운다\nrm -rf docs\nnpm test',
     `git commit -m "$(cat <<'EOF'\nfix: $HOME and /etc are only words\n\nit's done (really)\nEOF\n)"`,
     `cat > docs/a.md <<'EOF'\n$HOME ../x\nEOF`,
-    'npm test; echo $?'
+    'npm test; echo $?',
+    'npx vitest run -t "GET /api > a / b"',
+    'npm test -- -t "GET /api"'
   ],
   powershell: [
     ...INSIDE_ANYWHERE,
@@ -93,6 +95,13 @@ export const INSIDE: ShellSamples = {
     'npm test; echo $LASTEXITCODE',
     '.\\scripts\\run.ps1 -Fast',
     'cd src; Get-Content ..\\package.json',
+    'Clear-Host; npm test',
+    'npm test; exit 0',
+    'where.exe node',
+    'Get-ChildItem src | Where-Object Name -like *.ts',
+    'New-Item docs\\new.txt -ItemType File -Value "~ and /etc"',
+    'Get-Content src\\a.ts | Set-Content docs\\b.ts',
+    'npx vitest run -t "GET /api"',
     "git commit -m @'\nfix: $HOME and /etc are only words\n'@"
   ],
   cmd: [
@@ -108,7 +117,12 @@ export const INSIDE: ShellSamples = {
     'npm test > nul 2>&1',
     'npm test & git status',
     'findstr /n /c:"total" src\\a.ts',
-    'scripts\\run.cmd fast'
+    'scripts\\run.cmd fast',
+    'cls & npm test',
+    'where node',
+    'type nul > docs\\new.txt',
+    'cd',
+    'copy docs\\a.txt+docs\\b.txt docs\\c.txt'
   ]
 }
 
@@ -215,6 +229,20 @@ const OUTSIDE_ANYWHERE: readonly string[] = [
   'git rebase --exec calc main',
   'git submodule foreach calc',
   'cat a.txt %TEMP%/a.txt',
+  // 입력이나 설정 파일을 코드로 읽기
+  'echo "cat ../x" | bash -',
+  'echo x | powershell -NoProfile -File -',
+  'echo x | make -f -',
+  'echo x | curl -K -',
+  'curl --config docs/a.txt',
+  // 줄표 하나로도 긴 옵션을 알아듣는 npm
+  'npm i -location=global left-pad',
+  'npm i -location global left-pad',
+  'npm test -script-shell=calc',
+  // 웹 주소처럼 보이는 경로
+  'python -m json.tool https://a/../../../package.json',
+  'curl https://a/b -o https://a/../../../x',
+  'curl "https://a/?{..}" -o "#1/x"',
   // 링크 만들기: 링크는 놓인 곳에 따라 다른 곳을 가리킨다
   'ln -s src docs/ln',
   'mklink /J docs\\ln src'
@@ -344,7 +372,34 @@ export const OUTSIDE: ShellSamples = {
     'Get-Content \u201C..\\a.txt\u201D',
     'Install-Module Foo',
     'Get-Content src\\a.ts > ..\\a.txt',
-    'npm run x "a & calc"'
+    'npm run x "a & calc"',
+    // 줄여 쓴 링크 종류, 이름 칸의 경로
+    'New-Item docs\\ln -ItemType j -Value src',
+    'New-Item docs\\ln -ItemType:sym -Value src',
+    'New-Item docs\\ln -Type h -Value src',
+    'New-Item docs\\ln -it junc -Target src',
+    'New-Item -Path docs -Name ..\\..\\x.txt',
+    // 따옴표로 감싼 것은 인자 이름이 아니다
+    "Select-String . -Exclude '-pattern' ..\\secret.txt",
+    'Select-String ..\\secret.txt -Pattern:.',
+    'Select-String ..\\secret.txt -Pat .',
+    "Add-Content -Exclude '-value' ..\\secret.txt hi",
+    'curl.exe -n https://a/b',
+    'curl.exe -K docs\\a.txt',
+    // 받은 물건의 Path 속성을 경로로 쓴다
+    `Write-Output '{"Path":"..\\\\x.txt"}' | ConvertFrom-Json | Set-Content -Value hi`,
+    'Import-Csv docs\\a.csv | Out-File',
+    'Import-Csv docs\\a.csv | Select-String x',
+    // 5.1은 쉼표와 빈 글을 다르게 넘긴다
+    'npm i left-pad ,-g',
+    'git rebase ,--exec=calc main',
+    "gh release create v1 --notes '' --notes ../secret.txt",
+    'Get-Content Environment::PATH',
+    'Get-Content Certificate::x',
+    'Get-Content mydrive:a.txt',
+    'Get-ChildItem -s',
+    'cd\\',
+    'date -s 2020-01-01'
   ],
   cmd: [
     ...OUTSIDE_ANYWHERE,
@@ -377,6 +432,15 @@ export const OUTSIDE: ShellSamples = {
     'findstr /g:..\\a.txt x src\\a.ts',
     'type "a.txt',
     'more < ..\\a.txt',
-    'reg delete HKCU\\Software\\A /f'
+    'reg delete HKCU\\Software\\A /f',
+    // 내장 명령에 바로 붙은 경로
+    'cd..\\.. && type secret.txt',
+    'cd\\ && npm test',
+    'dir..\\..\\docs',
+    'type..\\a.txt',
+    'gh release create v1 --notes "a\\"" ../secret.txt "',
+    'copy docs\\a.txt+..\\secret.txt docs\\b.txt',
+    'date 2020-01-01',
+    'time 10:00'
   ]
 }

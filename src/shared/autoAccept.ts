@@ -224,4 +224,4 @@ export const GUARDED_NAME = new RegExp(
  * HEAD: 보통 폴더를 git 저장소로 보이게 만들어, git status만 해도 설정에 적힌 명령이 돌게 할 수 있다
  */
 export const GUARDED_EDIT_NAME =
-  /^((claude|agents|gemini)(\..+)?\.md|\.cursorrules|\.windsurfrules|lefthook\.ya?ml|\.pre-commit-config\.yaml|node_modules|head)$/i
+  /^((claude|agents|gemini|copilot-instructions)(\..+)?\.md|\.cursorrules|\.windsurf(rules)?|\.clinerules|\.kiro|\.devcontainer(\.json)?|\.zed|\.idea|\.yarn|\.?lefthook(-local)?\.(ya?ml|toml|json)|\.pre-commit-config\.ya?ml|\.huskyrc.*|\.lintstagedrc.*|\.simple-git-hooks\..+|opencode\.jsonc?|\.(rg)?ignore|node_modules|head)$/i

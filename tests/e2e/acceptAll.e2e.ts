@@ -99,20 +99,24 @@ test('켜져 있는 동안 대화창을 닫아도 작은 표시가 보이고, �
 })
 
 test('모두 자동 수락에서도 프로젝트 밖의 일은 묻고, 안의 일은 묻지 않는다', async () => {
-  const input = panel().getByRole('textbox').first()
-  const ask = async (command: string): Promise<void> => {
+  const input = page.getByLabel('Orchestrator에게 보낼 글')
+  const say = async (command: string): Promise<void> => {
+    await expect(input).toBeEnabled()
     await input.fill(`명령 시험: ${command}`)
     await input.press('Enter')
   }
-  const allow = () => panel().getByRole('button', { name: '허락', exact: true })
-  await ask('git push')
-  await expect(panel().getByText('자동으로 수락 · git push')).toBeVisible({ timeout: 20_000 })
-  await expect(allow()).toHaveCount(0)
-  await ask('cat ../../secret.txt')
-  await expect(allow()).toBeVisible({ timeout: 20_000 })
+  const cards = page.locator('.chat-perm:not(.chat-perm--done)')
+  const accepted = page.locator('.chat-tool__accepted')
+  await say('git push')
+  await expect(accepted).toHaveCount(1, { timeout: 20_000 })
+  await expect(cards).toHaveCount(0)
+  await say('cat ../../secret.txt')
+  await expect(cards).toHaveCount(1, { timeout: 20_000 })
+  await expect(cards).toContainText('cat ../../secret.txt')
   await shot('all-outside')
-  await panel().getByRole('button', { name: '거절', exact: true }).click()
-  await expect(allow()).toHaveCount(0)
+  await cards.getByRole('button', { name: '거절' }).click()
+  await expect(cards).toHaveCount(0)
+  await expect(accepted).toHaveCount(1)
 })
 
 test('유지를 고르지 않으면 다시 켤 때 이전 방식으로, 고르면 그대로', async () => {

@@ -92,7 +92,9 @@ function shellRules(agent: GuideAgent): string[] {
     return [
       ...alone,
       '  Only then Grizz lets it through without asking. Every other shell command (anything else, or mterm mixed with',
-      '  something else) is confirmed by the user every time.'
+      '  something else) is confirmed by the user every time.',
+      '- Stay inside the project folder: anything outside it always needs the user. If your shell left the project, go back with',
+      '  a single command, cd and the full project path; until then Grizz asks the user about everything.'
     ]
   }
   return [

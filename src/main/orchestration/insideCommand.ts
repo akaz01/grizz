@@ -5,7 +5,7 @@ import { existsSync, statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import { readShellCommands, type ShellCommand, type ShellWord } from '../../shared/shellWords'
-import { canTakePiped, cmdletOf, isBatch, programRule, type ProgramUse } from './programRules'
+import { canTakePiped, cmdletOf, hasAttachedText, isBatch, programRule, type ProgramUse } from './programRules'
 import { isInsideProject, isPathInside, isWordInside, leadsOutside, realLocation, type Places, type Where } from './projectPlace'
 
 /** 이보다 긴 명령은 사람이 본다 */
@@ -27,6 +27,14 @@ const unique = (items: readonly string[]): string[] => [...new Set(items)]
 function isFolder(path: string): boolean {
   try {
     return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
   } catch {
     return false
   }
@@ -58,7 +66,9 @@ interface Track {
 class Inspection {
   constructor(
     private readonly project: string,
-    private readonly shell: ShellKind
+    private readonly shell: ShellKind,
+    /** 뒤에서 도는 묶음(&)이 있다: 그 안에서 옮긴 것은 이 셸에 남지 않는다 */
+    private readonly hasBackground: boolean
   ) {}
 
   private where(places: readonly string[]): Where {
@@ -67,16 +77,19 @@ class Inspection {
 
   /** 옮긴 뒤의 자취. 밖으로 가거나 어디인지 모르면 null */
   move(track: Track, command: ShellCommand, next: ShellCommand | undefined): Track | null {
+    // cmd의 cd는 있는 곳만 보여 준다
+    if (this.shell === 'cmd' && command.words.length === 1 && command.files.length === 0) return track
     const target = targetOf(command.words.slice(1), this.shell)
     if (target === null || command.files.length > 0 || !isWordInside(target, this.where(track.now)) || !isPathInside(target, this.where(track.now))) return null
     if (this.shell === 'gitbash' && process.env.CDPATH && !/^(?:\.|[\\/]|[A-Za-z]:)/.test(target)) return null
     const path = this.shell === 'gitbash' ? target.replace(/^\/([a-z])(?=\/|$)/i, '$1:/') : target
     const full = track.now.map((folder) => win32.resolve(folder, path))
     const moved = unique(full.flatMap((folder) => [folder, realLocation(folder) ?? folder]))
-    const isApart = command.joint === '|' || next?.joint === '|' || next?.joint === '&'
+    // 다른 셸에서 돌거나(| &), 앞이 성공하면 건너뛰어(||) 옮기지 않았을 수도 있다
+    const isMaybe = this.hasBackground || command.joint === '|' || command.joint === '||' || next?.joint === '|'
     const ever = unique([...track.ever, ...moved])
-    if (isApart) return { ...track, now: ever, seen: ever, ever }
-    const isSure = !track.hasRun && command.joint !== '||' && full.every(isFolder)
+    if (isMaybe) return { ...track, now: ever, seen: ever, ever }
+    const isSure = !track.hasRun && full.every(isFolder)
     return { now: moved, seen: isSure ? moved : unique([...track.seen, ...moved]), ever, hasRun: track.hasRun }
   }
 
@@ -92,8 +105,12 @@ class Inspection {
     // PowerShell에서 따옴표로 시작하면 명령이 아니라 글이다
     if (this.shell === 'powershell' && head.isQuoted) return false
     if (!this.isPassedWhole(head.text, args)) return false
+    // 감싸지 않은 별표는 글 자리에 있어도 파일 이름으로 바뀐다
+    if (!words.every((word) => !word.isExpanded || (isWordInside(word.text, where) && !word.text.startsWith('-')) || /^--[\w-]+=/.test(word.text))) return false
     if (this.shell === 'powershell' && piped.length > 0 && !canTakePiped(head.text, piped)) return false
     const use = this.useOf(head.text, args, places)
+    // 이름: 으로 시작하는 것은 PowerShell의 다른 저장소다 (사용자가 만든 드라이브 포함)
+    if (use && this.shell === 'powershell' && cmdletOf(head.text) && use.words.some((word) => /^\w{2,}:/.test(word) && !/^https?:\/\//i.test(word))) return false
     return use !== null && this.isUseInside(use, places)
   }
 
@@ -109,11 +126,13 @@ class Inspection {
   private isPassedWhole(name: string, args: readonly ShellWord[]): boolean {
     if (isBatch(name, this.shell) && args.some(({ text }) => /[&|<>^%"\n]/.test(text))) return false
     if (this.shell !== 'powershell' || cmdletOf(name)) return true
-    return !args.some(({ text }) => text.includes('"') || (/\s/.test(text) && text.endsWith('\\')))
+    // 5.1은 빈 글을 빼고 넘기고, 쉼표로 시작하는 낱말의 쉼표를 뗀다
+    return !args.some(({ text }) => text === '' || text.startsWith(',') || text.includes('"') || (/\s/.test(text) && text.endsWith('\\')))
   }
 
   private useOf(name: string, args: readonly ShellWord[], places: readonly string[]): ProgramUse | null {
     const place = { shell: this.shell, project: this.project, places, isLocal: false }
+    if (this.shell === 'cmd' && hasAttachedText(name)) return null
     if (!/[\\/]/.test(name)) return programRule(name, this.shell)?.(args, place) ?? null
     // 프로젝트 안의 실행 파일이나 스크립트. cmd는 / 를 옵션의 시작으로 읽는다
     if (this.shell === 'cmd' && name.includes('/')) return null
@@ -122,7 +141,9 @@ class Inspection {
     const base = win32.basename(name).replace(/\.ps1$/i, '')
     const rule = programRule(base, this.shell === 'powershell' ? 'gitbash' : this.shell)
     if (rule) return rule(args, { ...place, isLocal: true })
-    const isThere = places.every((folder) => ['', '.exe', '.cmd', '.bat', '.ps1'].some((end) => existsSync(win32.resolve(folder, this.shell === 'gitbash' ? name.replace(/^\/([a-z])\//i, '$1:/') : name) + end)))
+    // 설치된 꾸러미 가운데 모르는 도구는 받은 명령을 실행해 줄 수도 있다
+    if (places.some((folder) => /[\\/]node_modules[\\/]/i.test(win32.resolve(folder, name)))) return null
+    const isThere = places.every((folder) => ['', '.exe', '.cmd', '.bat', '.ps1'].some((end) => isFile(win32.resolve(folder, this.shell === 'gitbash' ? name.replace(/^\/([a-z])\//i, '$1:/') : name) + end)))
     return isThere ? { words: args.map(({ text }) => text) } : null
   }
 
@@ -169,7 +190,12 @@ export interface CommandReading {
   /** 명령이 끝난 뒤 셸이 있을 수 있는 곳들 (대화창의 셸은 다음 명령에도 거기에 남는다) */
   places: Places
   /** 옮기는 것을 뺀 명령들과, 저마다 돌 수 있는 곳들 (안의 일일 때만) */
-  steps?: readonly { words: readonly string[]; places: readonly string[] }[]
+  steps?: readonly CommandStep[]
+}
+
+export interface CommandStep {
+  words: readonly ShellWord[]
+  places: readonly string[]
 }
 
 /** 명령 한 줄을 읽는다. places: 지금 셸이 있을 수 있는 폴더들 */
@@ -177,10 +203,10 @@ export function readCommandPlace(command: string, shell: ShellKind, places: Plac
   if (places === null || places.length === 0 || !places.every((folder) => win32.isAbsolute(folder) && isInsideProject(project, folder))) return { isInside: false, places }
   const commands = command.length > MAX_LENGTH ? null : readShellCommands(command, shell)
   if (!commands || commands.length === 0) return { isInside: false, places }
-  const inspection = new Inspection(project, shell)
+  const inspection = new Inspection(project, shell, commands.some(({ isBackground }) => isBackground))
   let track: Track = { now: places, seen: places, ever: places, hasRun: false }
   let piped: (readonly ShellWord[])[] = []
-  const steps: { words: readonly string[]; places: readonly string[] }[] = []
+  const steps: CommandStep[] = []
   for (const [index, current] of commands.entries()) {
     const { joint, words } = current
     if (joint !== '&&') track = { ...track, now: joint === '||' ? track.ever : track.seen }
@@ -192,7 +218,7 @@ export function readCommandPlace(command: string, shell: ShellKind, places: Plac
       continue
     }
     if (!inspection.isInside(current, track.now, piped)) return { isInside: false, places }
-    steps.push({ words: words.map(({ text }) => text), places: track.now })
+    steps.push({ words, places: track.now })
     track = { ...track, hasRun: true }
   }
   // 명령이 실패하면 옮긴 것이 남지 않으므로 전에 있던 곳도 함께 본다. 옮기기만 한 명령은 옮긴 곳만

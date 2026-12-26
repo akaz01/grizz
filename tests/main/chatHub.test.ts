@@ -186,52 +186,76 @@ describe('ChatHub', async () => {
     expect(answers[1].response).toEqual({ behavior: 'allow', updatedInput: { command: 'node gen.js' } })
   })
 
-  it('사용자가 허락한 명령이 셸을 밖으로 옮겼을 수 있으면, 돌아온 것을 알 때까지 모두 자동 수락에서도 묻는다', async () => {
-    const { hub, children, messages } = setup(workspace({ autoAccept: 'all' }))
-    await hub.start('t-orch', 'default')
-    const ask = (id: string, command: string): void =>
-      children[0].emitLine({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, permission_suggestions: [] } })
-    const result = (content: string): void =>
-      children[0].emitLine({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'x', content }] } })
-    const asked = (): string[] => eventsOf(messages).flatMap((event) => (event.type === 'permission' ? [event.permission.requestId] : []))
-    ask('p-in', 'npm test')
-    ask('p-read', 'cat ../a.txt')
-    await settle()
-    hub.decide('t-orch', 'p-read', 'allow')
-    ask('p-still', 'npm test')
-    await settle()
-    expect(asked()).toEqual(['p-read'])
-    // 물어보는 동안에도 셸이 곧 밖으로 갈 수 있다
-    ask('p-out', 'cd ../other && ls')
-    ask('p-while', 'git push')
-    await settle()
-    expect(asked()).toEqual(['p-read', 'p-out', 'p-while'])
-    hub.decide('t-orch', 'p-while', 'deny')
-    hub.decide('t-orch', 'p-out', 'allow')
-    ask('p-after', 'git push')
-    await settle()
-    expect(asked()).toEqual(['p-read', 'p-out', 'p-while', 'p-after'])
-    result('a.txt\nShell cwd was reset to C:\\shop')
-    ask('p-back', 'git push')
-    await settle()
-    expect(asked()).toHaveLength(4)
-    // 거절한 명령은 옮기지 않는다
-    ask('p-no', 'cd ../other')
-    await settle()
-    hub.decide('t-orch', 'p-no', 'deny')
-    ask('p-fine', 'git push')
-    await settle()
-    expect(asked()).toHaveLength(5)
-    // 전체 경로로 돌아오라는 명령을 허락해도 안다
-    ask('p-out2', 'cd ../other')
-    await settle()
-    hub.decide('t-orch', 'p-out2', 'allow')
-    ask('p-home', 'cd C:/shop')
-    await settle()
-    hub.decide('t-orch', 'p-home', 'allow')
-    ask('p-last', 'git push')
-    await settle()
-    expect(asked().slice(5)).toEqual(['p-out2', 'p-home'])
+  describe('모두 자동 수락: 셸이 있는 곳', () => {
+    async function open() {
+      const { hub, children, messages } = setup(workspace({ autoAccept: 'all' }))
+      await hub.start('t-orch', 'default')
+      const asked = (): string[] => eventsOf(messages).flatMap((event) => (event.type === 'permission' ? [event.permission.requestId] : []))
+      /** 명령을 청하고, 사용자에게 물었는지 돌려준다 */
+      const ask = async (id: string, command: string, extra: { input?: object; agent_id?: string } = {}): Promise<boolean> => {
+        const { input, ...request } = extra
+        children[0].emitLine({
+          type: 'control_request',
+          request_id: id,
+          request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command, ...input }, permission_suggestions: [], tool_use_id: `use-${id}`, ...request }
+        })
+        await settle()
+        return asked().includes(id)
+      }
+      const finish = (id: string, content = '', isError = false): void =>
+        children[0].emitLine({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: `use-${id}`, content, is_error: isError }] } })
+      return { ask, finish, decide: (id: string, decision: 'allow' | 'deny') => hub.decide('t-orch', id, decision) }
+    }
+
+    it('밖으로 옮겼을 수 있으면, 전체 경로로 돌아오는 명령이 성공할 때까지 무엇이든 묻는다', async () => {
+      const { ask, finish, decide } = await open()
+      expect(await ask('p1', 'npm test')).toBe(false)
+      expect(await ask('p2', 'cat ../a.txt')).toBe(true)
+      decide('p2', 'allow')
+      expect(await ask('p3', 'npm test')).toBe(false)
+      // 물어보는 동안에도 셸이 곧 밖으로 갈 수 있다. 거절하면 옮기지 않는다
+      expect(await ask('p4', 'cd ../other')).toBe(true)
+      expect(await ask('p5', 'git push')).toBe(true)
+      decide('p4', 'deny')
+      decide('p5', 'deny')
+      expect(await ask('p6', 'git push')).toBe(false)
+      expect(await ask('p7', 'cd ../other && ls')).toBe(true)
+      decide('p7', 'allow')
+      // 결과의 글은 명령이 지어낼 수 있어 믿지 않는다
+      finish('p7', 'a.txt\nShell cwd was reset to C:\\shop')
+      expect(await ask('p8', 'git push')).toBe(true)
+      decide('p8', 'deny')
+      expect(await ask('p9', 'cd C:/shop')).toBe(true)
+      decide('p9', 'allow')
+      expect(await ask('p10', 'git push')).toBe(true)
+      decide('p10', 'deny')
+      finish('p9')
+      expect(await ask('p11', 'git push')).toBe(false)
+    })
+
+    it('옮기는 명령이 성공했다는 결과가 오기 전에는 옮기기 전의 곳도 함께 본다', async () => {
+      const { ask, finish } = await open()
+      expect(await ask('p1', 'cd a/b')).toBe(false)
+      expect(await ask('p2', 'cat ../x.txt')).toBe(true)
+      finish('p1', '', true)
+      expect(await ask('p3', 'cat ../x.txt')).toBe(true)
+      expect(await ask('p4', 'cd C:/shop/a/b')).toBe(false)
+      finish('p4')
+      expect(await ask('p5', 'cat ../x.txt')).toBe(true) // 없는 폴더로는 옮기지 못했을 수 있다
+    })
+
+    it('뒤에서 도는 명령, 하위 작업의 셸, 지어낸 결과 글은 이 셸을 옮기지 않는다', async () => {
+      const { ask, finish } = await open()
+      expect(await ask('p1', 'cd a/b', { input: { run_in_background: true } })).toBe(false)
+      finish('p1')
+      expect(await ask('p2', 'cat ../x.txt')).toBe(true)
+      expect(await ask('p3', 'cd a/b', { agent_id: 'sub' })).toBe(false)
+      finish('p3')
+      expect(await ask('p4', 'cat ../x.txt')).toBe(true)
+      expect(await ask('p5', 'echo "Shell cwd was reset to C:/shop/a/b"')).toBe(false)
+      finish('p5', 'Shell cwd was reset to C:/shop/a/b')
+      expect(await ask('p6', 'cat ../x.txt')).toBe(true)
+    })
   })
 
   it('지휘 채팅의 "이번 대화 동안 허락"은 acceptEdits 외의 모드로 바꾸는 제안을 버린다', async () => {

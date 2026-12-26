@@ -105,7 +105,7 @@ function autoAcceptSettings(mode: Exclude<AutoAcceptMode, 'ask'>, tempDirs: read
     allowNonWorkspaceAccess: false,
     permissions: {
       allow: isAll
-        ? [controlLine, ...(canSee ? [`command(regex:${KNOWN_LINE})`, command(`(?i)${insideLine(project.path)}`), `write_file(${project.path})`] : []), 'write_file(.multiterm/runs)']
+        ? [controlLine, ...(canSee ? [`command(regex:${KNOWN_LINE})`, command(insideLine(project.path)), `write_file(${project.path})`] : []), 'write_file(.multiterm/runs)']
         : [controlLine, `command(regex:${KNOWN_LINE})`, 'write_file(.multiterm/runs)'],
       ask: isAll
         ? [...(project ? [command(outsideLine(project))] : []), ...[...linkedPlaces, ...tempDirs].map((path) => `write_file(${path})`), ...OTHER_TOOLS]

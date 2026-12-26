@@ -67,6 +67,34 @@ describe('git', () => {
   }, GIT_TEST_TIMEOUT_MS)
 })
 
+describe('검토에서 나온 길', () => {
+  it('빼는 조건(:!), 옛 가지에만 있는 비밀, 두 커밋의 범위', async () => {
+    const old = repo('old', { 'src/a.ts': 'KEY', 'README.md': 'KEY', '.env': 'KEY=1' })
+    git(old, 'branch', 'before')
+    git(old, 'rm', '-q', '.env')
+    git(old, 'commit', '-q', '-m', 'no secret')
+    put(old, { 'src/a.ts': 'KEY 2' })
+    git(old, 'commit', '-q', '-am', 'plain')
+    const asked = ['git log -p ":!README.md"', 'git log -p --all', 'git grep KEY before', 'git diff before HEAD', 'git show HEAD~1', 'git show HEAD~2..HEAD', 'git diff HEAD:src/a.ts src/a.ts']
+    expect(await askedIn(old, asked)).toEqual(asked)
+    expect(await askedIn(old, ['git grep KEY', 'git grep KEY HEAD', 'git show HEAD~1..HEAD', 'git diff HEAD~1 ":!README.md"', 'git log -p -1 ":!README.md"'])).toEqual([])
+  }, GIT_TEST_TIMEOUT_MS)
+
+  it('무시 목록을 git과 찾기가 다르게 읽는 곳', async () => {
+    const mixed = repo('mixed', { '.gitignore': '.env\ndata/\nsecrets.json\n', 'src/a.ts': 'KEY' })
+    put(mixed, { 'data/secrets.json': 'KEY', 'secrets.json': 'KEY', 'src/a.ts': 'KEY' })
+    expect(await askedIn(mixed, ['rg KEY', 'rg KEY src'])).toEqual([])
+    expect(await askedIn(mixed, ['rg KEY data', 'cd data && rg KEY', 'rg -L KEY data'])).toEqual(['rg KEY data', 'cd data && rg KEY', 'rg -L KEY data'])
+    // 속에 든 다른 저장소는 자기 무시 목록만 본다
+    put(mixed, { 'vendor/lib/.git/HEAD': '', 'vendor/lib/secrets.json': 'KEY' })
+    expect(await shows(mixed, 'rg KEY')).toBe(true)
+    rmSync(join(mixed, 'vendor'), { recursive: true })
+    expect(await shows(mixed, 'rg KEY')).toBe(false)
+    put(mixed, { '.ignore': '!secrets.json' })
+    expect(await shows(mixed, 'rg KEY')).toBe(true)
+  }, GIT_TEST_TIMEOUT_MS)
+})
+
 describe('폴더 전체 찾기', () => {
   it('찾는 곳에 비밀이 없거나 이름만 보여 주면 묻지 않는다', async () => {
     expect(await askedIn(plain, ['grep -rn KEY src', 'rg KEY', 'rg -n KEY .', 'grep -rn --include=*.ts KEY .', 'cat src/*.ts', 'grep KEY src/a.ts', 'cd src && grep -rn KEY src'])).toEqual([])

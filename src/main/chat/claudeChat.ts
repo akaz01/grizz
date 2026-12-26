@@ -38,6 +38,9 @@ export interface AcceptVerdict {
   }
 }
 
+/** 허락을 청한 도구 하나 */
+export type ToolCall = Pick<PermissionLine, 'toolName' | 'input' | 'toolUseId' | 'isInner'>
+
 export interface ClaudeChatOptions {
   spawn(): ChatChild
   onEvent(event: ChatEvent): void
@@ -51,9 +54,7 @@ export interface ClaudeChatOptions {
   /** 사용자가 고른 자동 수락에 드는 요청인지. autoAllow와 달리 대화에 한 줄 남긴다. 없으면 자동으로 수락하지 않는다. */
   autoAccept?(toolName: string, input: unknown): AcceptVerdict | Promise<AcceptVerdict>
   /** 자동으로든 사용자가 눌러서든, 도구를 허락했다 (셸이 어디로 옮겨 가는지 따라간다) */
-  onAllowed?(toolName: string, input: unknown): void
-  /** Claude가 셸을 이 폴더로 되돌려 놓았다 */
-  onShellFolder?(folder: string): void
+  onAllowed?(call: ToolCall): void
   /** "이번 대화 동안 허락"으로 바꿀 수 있는 권한 모드. 없으면 Claude가 제안한 모드를 그대로 둔다. */
   allowedSessionModes?: readonly string[]
 }
@@ -68,7 +69,7 @@ const STOPPED_MESSAGE = 'Grizz closed the chat before the user answered.'
 type PermissionLine = Extract<ParsedLine, { kind: 'permission' }>
 
 interface PendingPermission {
-  toolName: string
+  call: ToolCall
   input: unknown
   suggestions: unknown[]
   allowForChat?(): void
@@ -104,8 +105,8 @@ export class ClaudeChat {
   }
 
   /** 사용자의 답을 기다리는 요청들 */
-  get waitingRequests(): readonly { toolName: string; input: unknown }[] {
-    return [...this.permissions.values()]
+  get waitingRequests(): readonly ToolCall[] {
+    return [...this.permissions.values()].map(({ call }) => call)
   }
 
   /** 켜져 있고, 끄는 중도 아닌지 */
@@ -175,7 +176,7 @@ export class ClaudeChat {
     const pending = this.permissions.get(requestId)
     if (!pending) return
     this.permissions.delete(requestId)
-    if (decision !== 'deny') this.options.onAllowed?.(pending.toolName, pending.input)
+    if (decision !== 'deny') this.options.onAllowed?.(pending.call)
     if (decision === 'deny') this.write(denyLine(requestId, DENIED_MESSAGE))
     else if (decision === 'allow-always' && pending.allowForChat) {
       pending.allowForChat()
@@ -229,7 +230,6 @@ export class ClaudeChat {
   private handleLine(parsed: ParsedLine): void {
     switch (parsed.kind) {
       case 'events':
-        if (parsed.shellFolder) this.options.onShellFolder?.(parsed.shellFolder)
         for (const event of parsed.events) this.handleEvent(event)
         return
       case 'permission': {
@@ -281,14 +281,14 @@ export class ClaudeChat {
     const { requestId, toolName, input } = request
     const { summary, detail, isDetailImportant } = describeTool(toolName, input)
     if (isAccepted) {
-      this.options.onAllowed?.(toolName, input)
+      this.options.onAllowed?.(request)
       this.write(allowLine(requestId, input))
       this.options.onEvent({ type: 'auto-accepted', summary })
       return
     }
     // "이번 대화 동안 허락"은 이 대화에만 적용한다. (사용자 설정 파일에 영구히 저장되지 않게)
     const suggestions = sessionOnlySuggestions(request.suggestions, this.options.allowedSessionModes)
-    this.permissions.set(requestId, { toolName, input, suggestions, ...(concern ? { allowForChat: concern.allowForChat } : {}) })
+    this.permissions.set(requestId, { call: request, input, suggestions, ...(concern ? { allowForChat: concern.allowForChat } : {}) })
     this.options.onEvent({
       type: 'permission',
       permission: {
