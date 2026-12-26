@@ -51,7 +51,8 @@ export function pathOf(word: string, shell: ShellKind): string | null {
   const isFile = /^file:/i.test(word)
   // %65tc 처럼 바꿔 적은 주소
   if (isFile && word.includes('%')) return hostPath.resolve('/')
-  const text = word.replace(/^file:(?:\/\/[^/]*)?/i, '').replace(/^(?:@|-[A-Za-z]+(?=[~/\\]|\.\.))/, '')
+  // 옵션에 붙여 적은 경로: -I../a, -C/a, -CC:/a (Windows)
+  const text = word.replace(/^file:(?:\/\/[^/]*)?/i, '').replace(/^(?:@|-[A-Za-z]+?(?=[~/\\]|\.\.|[A-Za-z]:[\\/]))/, '')
   if (!text || (!isFile && /^[a-z][\w+.-]+:\/\//i.test(text))) return null
   if (/^~(?:[\\/]|$)/.test(text)) return join(homedir(), text.slice(1))
   // ~다른사람, ~+, ~1

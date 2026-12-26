@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { OUTSIDE_LINE } from '../../src/main/orchestration/agySettings'
 import { acceptsPrompt, acceptsTool } from '../../src/main/orchestration/acceptRules'
 import { commandReach } from '../../src/main/orchestration/outsideProject'
+import { pathOf } from '../../src/main/orchestration/projectBounds'
 import { LEAVING, STAYING } from './outsideCommands'
 import { IS_WINDOWS, MAIN_SHELL, MAIN_TOOL } from './hostShell'
 
@@ -80,12 +81,16 @@ describe('모두 자동 수락과 프로젝트 밖', () => {
     expect(slow).toEqual([])
   })
 
+  it('옵션에 붙여 적은 경로를 알아본다', () => {
+    expect(['-CC:/a', '-CC:\\a', '-I../a', '-rf', '--out=a', '-p80:80'].map((word) => pathOf(word, 'gitbash'))).toEqual(['C:/a', 'C:\\a', '../a', '-rf', '--out=a', '-p80:80'])
+  })
+
   it('아주 긴 명령도 바로 판정한다', () => {
     symlinkSync(outside, join(project, 'a'.repeat(40)), 'junction')
-    const start = performance.now()
     mkdirSync(join(project, 'many'))
     for (let index = 0; index < 2_800; index += 1) writeFileSync(join(project, 'many', `f${index}`), '')
     const values = Array.from({ length: 60 }, (_, index) => `n${index}`).join(' ')
+    const start = performance.now()
     for (const command of [`echo $(${' '.repeat(15_000)}`, `for x in ${values}; do ls ${'$x '.repeat(1_900)}; done`, `ls ${'many/* '.repeat(100)}`, '\n'.repeat(100_000), 'git '.repeat(25_000), 'a/'.repeat(9_000), `ls ${'*a'.repeat(12)}*b`, '$a '.repeat(6_000)]) run(command)
     expect(performance.now() - start).toBeLessThan(1_000)
   })

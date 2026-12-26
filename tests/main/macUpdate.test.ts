@@ -15,7 +15,7 @@ describe('스스로 업데이트할 수 있는지', () => {
   })
 
   test('설치하지 않고 켠 앱(dmg, 맥이 옮긴 임시 자리)은 바꿀 수 없으니 확인하지 않는다', () => {
-    const moved = join(dir, 'AppTranslocation', 'x')
+    const moved = `${dir.replaceAll('\\', '/')}/AppTranslocation/x` // 맥의 경로 모양 (이 시험은 Windows에서도 돈다)
     mkdirSync(moved, { recursive: true })
     writeFileSync(join(moved, 'app-update.yml'), 'provider: github')
     expect(canSelfUpdate(true, moved)).toBe(false)
