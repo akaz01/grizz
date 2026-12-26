@@ -52,7 +52,7 @@ export interface ClaudeChatOptions {
    */
   autoAllow?(toolName: string, input: unknown): boolean
   /** 사용자가 고른 자동 수락에 드는 요청인지. autoAllow와 달리 대화에 한 줄 남긴다. 없으면 자동으로 수락하지 않는다. */
-  autoAccept?(toolName: string, input: unknown): AcceptVerdict | Promise<AcceptVerdict>
+  autoAccept?(toolName: string, input: unknown, call: ToolCall): AcceptVerdict | Promise<AcceptVerdict>
   /** 자동으로든 사용자가 눌러서든, 도구를 허락했다 (셸이 어디로 옮겨 가는지 따라간다) */
   onAllowed?(call: ToolCall): void
   /** "이번 대화 동안 허락"으로 바꿀 수 있는 권한 모드. 없으면 Claude가 제안한 모드를 그대로 둔다. */
@@ -237,7 +237,7 @@ export class ClaudeChat {
           this.write(allowLine(parsed.requestId, parsed.input))
           return
         }
-        const verdict = this.options.autoAccept?.(parsed.toolName, parsed.input) ?? { isAccepted: false }
+        const verdict = this.options.autoAccept?.(parsed.toolName, parsed.input, parsed) ?? { isAccepted: false }
         if (!(verdict instanceof Promise)) {
           this.settlePermission(parsed, verdict)
           return

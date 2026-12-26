@@ -189,6 +189,15 @@ export function leadsOutside(folder: string, project: string, skipsModules = fal
   return false
 }
 
+/** folder를 다루는 git 저장소가 프로젝트보다 위 폴더에서 시작하는지. 알 수 없으면 그렇다고 본다 */
+export function isRepositoryAbove(folder: string, project: string): boolean {
+  for (let current = realLocation(folder); current !== null; current = win32.dirname(current)) {
+    if (exists(win32.join(current, '.git')) !== false) return !isInsideProject(project, current)
+    if (win32.dirname(current) === current) return false
+  }
+  return true
+}
+
 /** 프로젝트에서 밖을 가리키는 링크들의 상대 경로. 다 훑지 못하거나 너무 많으면 null */
 export async function findOutsideLinks(project: string): Promise<string[] | null> {
   const links: string[] = []
@@ -217,8 +226,8 @@ function isFile(path: string): boolean {
   }
 }
 
-/** 낱말 가운데에서 다른 경로가 시작되는 곳 */
-const SECOND_START = /[\s=,;@"'()<>|&{}:](?:~|\.\.(?:[\\/\s,;"'}]|$)|[\\/]|[A-Za-z]:(?:[\\/]|$))/
+/** 한 낱말에 여러 경로를 붙여 적을 때 쓰는 글자 */
+const JOINTS = /[\s=,;@"'()<>|&{}]+/
 const WEB_ADDRESS = /^(?:https?|wss?|ssh|git|ftp):\/\/[^\s\\"']*$/i
 /** 웹 주소처럼 적어도 파일로 여는 프로그램에는 경로다: 위로 가는 것이 있으면 주소로 보지 않는다 */
 const isWebAddress = (text: string): boolean => WEB_ADDRESS.test(text) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text)
@@ -250,25 +259,36 @@ export function expandBraces(text: string): string[] | null {
   return names
 }
 
+/** 프로젝트 경로에 빈칸이 있으면 조각내기 전에 뗀다. 이름이 비슷한 옆 폴더(shop 2)는 떼지 않는다 */
+function withoutProject(text: string, project: string): string {
+  const slashed = text.replaceAll('/', '\\').toLowerCase()
+  const root = project.replace(/[\\/]+$/, '').toLowerCase()
+  if (!slashed.startsWith(root) || !/^(?:\\|$)/.test(slashed.slice(root.length))) return text
+  return `.${text.slice(root.length)}`
+}
+
+/** 전체를 한 경로로 봐도, 붙임 글자에서 나눈 조각마다 봐도 모두 안인지 */
 function isPartInside(text: string, where: Where): boolean {
   if (text === '' || isWebAddress(text)) return true
   const named = /^--?[A-Za-z][\w-]*[=:](.*)$/s.exec(text)
   if (named) return isPartInside(named[1], where)
-  // Next.js의 app/[id] 나 C:/work 의 쌍점은 새 경로의 시작이 아니다
-  if (SECOND_START.test(text.replace(/^[A-Za-z]:[\\/]/, ''))) return arePiecesInside(text, where)
-  if (!text.startsWith('-') || text.length < 3) return isPathInside(text, where)
-  // -C../a, -I/usr: 옵션 글자에 붙은 경로
-  const attached = /(?:~|\.\.(?![\w.])|[\\/]|[A-Za-z]:[\\/]).*$/s.exec(text)
-  if (attached && !isPathInside(attached[0], where)) return false
-  return text.startsWith('--') || isPathInside(text.slice(2), where)
+  const local = withoutProject(text, where.project)
+  const pieces = local.split(JOINTS).filter(Boolean)
+  if (pieces.length !== 1 || pieces[0] !== local) return (text.startsWith('-') || isPathInside(text, where)) && pieces.every((piece) => isPieceInside(piece, where))
+  return isPieceInside(text, where)
 }
 
-function arePiecesInside(text: string, where: Where): boolean {
-  const pieces = text.split(/[\s=,;@"'()<>|&{}]+/).filter(Boolean)
-  return pieces.every((piece) => {
-    const colon = /^[A-Za-z]:[\\/]/.test(piece) || isWebAddress(piece) ? -1 : piece.indexOf(':')
-    if (colon >= 0) return isPartInside(piece.slice(0, colon), where) && isPartInside(piece.slice(colon + 1), where)
-    // 나눌 것이 더 없으면 그대로 본다 (끝없이 돌지 않게)
-    return piece === text ? isPathInside(piece, where) : isPartInside(piece, where)
-  })
+/** 붙임 글자가 없는 조각 하나 */
+function isPieceInside(text: string, where: Where): boolean {
+  if (isWebAddress(text)) return true
+  if (text.startsWith('-') && text.length > 2) {
+    // -C../a, -I/usr: 옵션 글자에 붙은 경로
+    const attached = /(?:~|\.\.(?![\w.])|\.[\\/]|[\\/]|[A-Za-z]:[\\/]).*$/s.exec(text)
+    if (attached && !isPathInside(attached[0], where)) return false
+    return text.startsWith('--') || isPathInside(text.slice(2), where)
+  }
+  // HEAD:../a, file:./../a 는 쌍점 뒤도 본다. 한 글자 뒤의 쌍점은 드라이브다
+  const colon = /^[A-Za-z]:/.test(text) ? -1 : text.indexOf(':')
+  if (!isPathInside(text, where)) return false
+  return colon < 0 || colon === text.length - 1 || isPieceInside(text.slice(colon + 1), where)
 }

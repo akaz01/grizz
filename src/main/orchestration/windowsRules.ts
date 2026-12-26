@@ -80,6 +80,8 @@ function readCmdlet(args: readonly ShellWord[]): CmdletArgs | null {
   const given = new Map<string, string | null>()
   const names: string[] = []
   const checked: string[] = []
+  // 쉼표로 이은 목록(a, b)은 한 값이다: 어느 것이 경로이고 글인지 순서로 알 수 없다
+  if (args.some(({ text }) => /^,|,$/.test(text))) return null
   for (let at = 0; at < args.length; at++) {
     const { text, isQuoted } = args[at]
     const found = /^-([A-Za-z]\w*)(?::(.*))?$/s.exec(text)
@@ -95,6 +97,8 @@ function readCmdlet(args: readonly ShellWord[]): CmdletArgs | null {
       const value = found[2] ?? args[++at]?.text
       if (value === undefined || given.has(name)) return null
       given.set(name, value)
+      // 7은 -Filter의 ..\ 도 따라간다
+      if (name === 'filter' && /[\\/]|\.\./.test(value)) return null
       if (VALUES.includes(name)) checked.push(value)
     } else return null
   }
@@ -142,7 +146,7 @@ const webRequest: ProgramRule = (args) => {
   const read = readCmdlet(args)
   if (!read) return null
   const uris = [read.given.get('uri'), ...read.names].filter((uri) => typeof uri === 'string')
-  if (!uris.every((uri) => /^(?:https?:\/\/)?[\w.-]+(?::[0-9]+)?(?:[/?]\S*)?$/i.test(uri))) return null
+  if (!uris.every((uri) => /^(?:https?:\/\/)?[A-Za-z0-9][\w.-]*(?::[0-9]+)?(?:[/?]\S*)?$/i.test(uri))) return null
   return { words: read.checked.filter((value) => value !== read.given.get('uri')) }
 }
 
@@ -208,17 +212,23 @@ const copy: ProgramRule = (args, place) => {
 /** /g:파일 /f:파일 /d:폴더 는 경로를 받는다. /c:"찾을 글"은 글이다 */
 const findstr: ProgramRule = (args) => {
   const texts = textsOf(args)
-  if (texts.some((text) => /^\/[gfd]/i.test(text))) return null
+  // 묶어 적은 것(/sn)은 하나씩 본다. 모르는 것은 묻는다
+  const switches = texts.filter((text) => text.startsWith('/') && !/^\/c:/i.test(text)).flatMap((text) => text.slice(1).split('/'))
+  if (!switches.every((name) => /^(?:[belrsinxvmop]|offline)$/i.test(name))) return null
   const hasText = texts.some((text) => /^\/c:/i.test(text))
-  const words = texts.filter((text) => !CMD_SWITCH.test(text) && !/^\/c:/i.test(text))
-  return { words: hasText ? words : words.slice(1), ...(texts.some((text) => /^\/s$/i.test(text)) ? { deep: ['.'] } : {}) }
+  const words = texts.filter((text) => !text.startsWith('/'))
+  return { words: hasText ? words : words.slice(1), ...(switches.some((name) => /^s$/i.test(name)) ? { deep: ['.'] } : {}) }
 }
+/** 이름이 어디 있는지만. 폴더:무늬 로 적으면 그 폴더의 이름을 늘어놓는다 */
+export const whereIs: ProgramRule = (args) => (args.every(({ text }) => /^[\w.-]+$/.test(text) && !/^\.+$/.test(text)) ? { words: [] } : null)
+
 /** 날짜와 시각은 보여 주기만 (/t). 값을 적으면 컴퓨터의 시계를 바꾼다 */
 const clock: ProgramRule = (args) => (args.length === 1 && /^\/t$/i.test(args[0].text) ? { words: [] } : null)
 
 export const CMD_RULES: Readonly<Record<string, ProgramRule>> = {
-  ...Object.fromEntries(list('rd rmdir md mkdir ren rename type more find where').map((name) => [name, builtin()])),
+  ...Object.fromEntries(list('rd rmdir md mkdir ren rename type more find').map((name) => [name, builtin()])),
   ...Object.fromEntries(list('del erase dir').map((name) => [name, builtin(hasSubfolders)])),
+  where: whereIs,
   move: builtin(() => true),
   tree: builtin(() => true),
   sort: (args, place) => (args.some(({ text }) => /^\/[ot]/i.test(text)) ? null : builtin()(args, place)),

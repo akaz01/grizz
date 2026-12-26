@@ -7,7 +7,7 @@ import type { ApprovalRequest } from '../../src/main/orchestration/approvalQueue
 import { acceptsPrompt, acceptsTool, isPlainProjectFile } from '../../src/main/orchestration/acceptRules'
 import type { ShellKind } from '../../src/shared/ipc'
 import { SAFE_COMMANDS } from './autoAcceptSamples'
-import { EVERYDAY_INSIDE, REVIEWED_OUTSIDE } from './outsideReviewed'
+import { EVERYDAY_INSIDE, REVIEWED_AGAIN, REVIEWED_OUTSIDE } from './outsideReviewed'
 import { INSIDE, OUTSIDE } from './outsideSamples'
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'grizz-outside-')))
@@ -55,7 +55,7 @@ describe.each(['gitbash', 'powershell', 'cmd'] as const)('모두 자동 수락�
   })
 
   it('검토자가 뚫었던 명령을 모두 묻는다', () => {
-    expect(REVIEWED_OUTSIDE[shell].filter((command) => accepts(command, shell, linked))).toEqual([])
+    expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell]].filter((command) => accepts(command, shell, linked))).toEqual([])
   })
 
   it('셸이 이미 밖에 있으면 무엇이든 묻는다', () => {
@@ -131,10 +131,26 @@ describe('대화창의 도구', () => {
     // 명령을 받는 칸은 명령으로도 보고, 어떤 셸인지 모르는 $이름 은 묻는다
     for (const command of ['npm i -g foo', 'setx A b', 'cat $USERPROFILE/.ssh/id_rsa', 'type $LOCALAPPDATA\\x', 'cd ..']) expect(all('mcp__shell__run', { command }), command).toBe(false)
     expect(all('mcp__shell__run', { command: 'npm test' })).toBe(true)
+    for (const input of [{ command: 'npm', args: ['install', '-g', 'x'] }, { commands: ['winget install x'] }, { command_line: 'setx A b' }, { shell_command: 'setx A b' }, { input: 'setx A b' }]) {
+      expect(all('mcp__shell__run', input), JSON.stringify(input)).toBe(false)
+    }
+    expect(all('mcp__shell__run', { command: 'npm', args: ['test'] })).toBe(true)
+    // 맡은 AI의 허락 방식이나 폴더를 바꾸는 칸
+    expect([all('Agent', { prompt: 'a', mode: 'bypassPermissions' }), all('Task', { prompt: 'a', cwd: 'C:\\Users' })]).toEqual([false, false])
+    expect(all('Task', { description: 'a', prompt: 'b', subagent_type: 'c' })).toBe(true)
     // 글만 받는 도구에 적힌 경로는 이야기일 뿐이다
     expect([all('TodoWrite', { todos: [{ content: '/api 고치기 ../x' }] }), all('WebFetch', { url: 'https://example.com/a', prompt: '/api/users 찾기' }), all('Agent', { prompt: 'C:/Users 는 보지 마' })]).toEqual([true, true, true])
     expect(all('WebFetch', { url: 'file:///C:/a.txt', prompt: 'a' })).toBe(false)
     expect([all('Bash', { command: 'npm test', dangerouslyDisableSandbox: false }), all('Glob', { pattern: '*.ts', path: null })]).toEqual([true, true])
+  })
+
+  it('Claude의 허락 설정은 프로젝트 안에 있어도 묻는다: 고치면 밖의 일이 앱에 오지 않게 된다', () => {
+    for (const name of ['settings.json', 'settings.local.json']) {
+      const file = join(linked, '.claude', name)
+      expect([all('Write', { file_path: file, content: '{}' }), all('Edit', { file_path: file }), all('Read', { file_path: file })]).toEqual([false, false, true])
+      expect([all('Bash', { command: `echo "{}" > .claude/${name}` }), all('PowerShell', { command: `Copy-Item docs\\a.json .claude\\${name}` }), all('Bash', { command: 'mv docs/a .claude' })]).toEqual([false, false, false])
+    }
+    expect(all('Write', { file_path: join(linked, '.claude', 'commands', 'a.md'), content: '' })).toBe(true)
   })
 
   it('끊어진 링크는 안이라고 보지 않는다 (거기에 쓰면 밖에 파일이 생긴다)', () => {
@@ -175,6 +191,15 @@ describe('자동 수락', () => {
   it('자동 수락이 묻지 않는 명령은 모두 자동 수락에서도 묻지 않는다', () => {
     expect(SAFE_COMMANDS.filter((command) => !accepts(command, 'gitbash', clean) && !accepts(command, 'powershell', clean))).toEqual([])
   })
+})
+
+it('프로젝트 경로에 빈칸이 있어도 안의 일은 묻지 않고, 이름이 비슷한 옆 폴더는 묻는다', () => {
+  const project = makeProject('my shop', false)
+  mkdirSync(join(root, 'my shop 2'))
+  for (const [command, shell] of [['cat "{p}/src/a.ts"', 'gitbash'], ['cd "{P}"; npm test', 'powershell'], ['npm run build -- --out="{p}/docs"', 'gitbash'], ['del "{P}\\docs\\a.txt"', 'cmd'], ['cat "docs/my note.md"', 'gitbash']] as const) {
+    expect(accepts(command, shell, project), command).toBe(true)
+  }
+  expect([accepts('cat "{p} 2/a.ts"', 'gitbash', project), accepts('cat "{p}/../my shop 2/a"', 'gitbash', project), accepts('cat "{p}/a ../../x"', 'gitbash', project)]).toEqual([false, false, false])
 })
 
 describe('묶어 본 상황', () => {

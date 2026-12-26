@@ -5,20 +5,30 @@ import { win32 } from 'node:path'
 import { isOrdinaryScript } from '../../shared/scriptRuns'
 import type { ShellWord } from '../../shared/shellWords'
 import { nodeScript } from './codeRules'
-import { everyWord, isOption, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
+import { everyWord, isOption, joinSpecs, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
 
-export const PACKAGE: OptionSpec = {
+const PACKAGE: OptionSpec = {
   letters: 'DESOPByfsqdrRv',
   flags: list(`--save --save-dev --save-exact --save-optional --save-peer --save-prod --no-save --legacy-peer-deps --strict-peer-deps --force --silent --quiet --verbose --if-present --ignore-scripts
     --production --prod --dev --exact --optional --peer --no-optional --audit --no-audit --fund --no-fund --prefer-offline --prefer-online --offline --dry-run --json --long --parseable --all --workspaces
     --include-workspace-root --workspace-root --frozen-lockfile --no-frozen-lockfile --immutable --recursive --parallel --stream --no-progress --yes --latest --interactive --package-lock-only
     --no-package-lock --lockfile-only --no-lockfile --allow-same-version --no-git-tag-version --version --help --no-color --color --no-cache --no-update-notifier --bun`),
-  optional: list('--color --watch'),
-  texts: list('--omit --include --only --depth --loglevel --tag --access --otp --message -m --reporter --preid --filter -F --audit-level --before'),
-  paths: list('--prefix -C --dir --cwd --workspace -w --registry --pack-destination')
+  optional: list('--color --watch')
 }
+type PackageTool = 'npm' | 'pnpm' | 'yarn' | 'bun'
+/** 값을 받는 옵션은 도구마다 다르다: 받지 않는 도구에서는 값이 하위 명령이 된다 (yarn --filter global add x) */
+const PACKAGE_VALUES: Readonly<Record<PackageTool, OptionSpec>> = {
+  npm: {
+    texts: list('--omit --include --depth --loglevel --tag --access --otp --message -m --preid --audit-level --before'),
+    paths: list('--prefix -C --workspace -w --registry --pack-destination')
+  },
+  pnpm: { letters: 'w', texts: list('--filter -F --reporter --depth --tag --access --otp --loglevel'), paths: list('--dir -C --registry --pack-destination') },
+  yarn: { texts: list('--tag --access --otp'), paths: list('--cwd --registry') },
+  bun: { texts: list('--filter -F --tag --access --otp'), paths: list('--cwd --registry') }
+}
+export const packageSpec = (tool: PackageTool): OptionSpec => joinSpecs(PACKAGE, PACKAGE_VALUES[tool])
 /** npm이 모르는 옵션이라 뜻이 없지만, 스크립트의 인자로 잘못 적는 일이 잦은 것 */
-const SCRIPT_FLAGS: OptionSpec = { ...PACKAGE, flags: [...(PACKAGE.flags ?? []), ...list('--run --coverage --fix --runInBand --ci --headed --watch --no-watch')] }
+const SCRIPT_FLAGS: OptionSpec = joinSpecs(packageSpec('npm'), { flags: list('--run --coverage --fix --runInBand --ci --headed --watch --no-watch') })
 
 const PACKAGE_COMMANDS = list(`test t tst start stop restart build lint typecheck install i in add ci clean-install it cit remove rm uninstall un r update up
   ls list ll la outdated view info show why explain audit fund dedupe ddp prune pack publish unpublish deprecate dist-tag version rebuild rb pkg root bin ping whoami search diff query sbom`)
@@ -33,6 +43,9 @@ function* upward(from: string, project: string): Generator<string> {
     if (folder.toLowerCase() === win32.resolve(project).toLowerCase() || win32.dirname(folder) === folder) return
   }
 }
+
+/** 가장 가까운 package.json이 있는 폴더. 없으면 프로젝트 폴더 (더 위의 것을 쓸 수도 있으므로 가장 바깥으로 본다) */
+const packageFolder = (from: string, project: string): string => [...upward(from, project)].find((folder) => existsSync(win32.join(folder, 'package.json'))) ?? project
 
 /** 프로젝트에 설치된 도구인지 */
 function isInstalled(name: string, { places, project }: ProgramPlace): boolean {
@@ -80,41 +93,48 @@ function testWords(words: readonly string[]): string[] {
 }
 
 export const packageTool =
-  (tool: 'npm' | 'pnpm' | 'yarn' | 'bun'): ProgramRule =>
+  (tool: PackageTool): ProgramRule =>
   (args, place) => {
-    if (args.length === 0) return tool === 'yarn' && isRedirected(place, []) ? null : { words: [] }
-    if (args.length === 1 && /^(?:--version|-v|--help)$/.test(args[0].text)) return { words: [] }
-    const first = readOptions(args, PACKAGE, 1)
-    if (!first) return null
-    const folders = ['--prefix', '-C', '--dir', '--cwd'].flatMap((name) => first.values.get(name) ?? [])
-    if (isRedirected(place, folders)) return null
-    const sub = first.names[0]
-    if (sub === undefined) return tool === 'yarn' || tool === 'pnpm' ? { words: first.checked } : null
-    if (sub === 'exec' || (sub === 'x' && tool !== 'npm')) return first.given.size > 0 ? null : launch(first.tail[0]?.text === '--' ? first.tail.slice(1) : first.tail, place)
-    const isRun = sub === 'run' || sub === 'run-script'
-    if (tool !== 'npm') return runOther(tool, sub, isRun, first.tail, first.checked, place)
-    if (sub === 'init') return first.tail.length === 1 && /^(?:-y|--yes)$/.test(first.tail[0].text) ? { words: [] } : null
-    if (!isRun && !PACKAGE_COMMANDS.includes(sub)) return null
-    // -- 뒤는 스크립트의 인자다
-    const split = args.findIndex(({ text }) => text === '--')
-    const own = readOptions(split < 0 ? args : args.slice(0, split), isRun || isOrdinaryScript(sub) ? SCRIPT_FLAGS : PACKAGE)
-    if (!own) return null
-    const script = isRun ? own.names[1] : sub
-    const passed = split < 0 ? [] : textsOf(args.slice(split + 1))
-    const isTest = /^(?:t|tst|tests?)(?:$|[:_-])/.test(script ?? '')
-    return { words: [...own.checked, ...own.names.slice(1), ...(isTest ? testWords(passed) : passed)] }
+    const use = packageUse(tool, args, place)
+    // 스크립트는 가장 가까운 package.json이 있는 폴더에서 돈다
+    return use && { ...use, alsoFrom: place.places.map((from) => packageFolder(from, place.project)) }
+  }
+
+function packageUse(tool: PackageTool, args: readonly ShellWord[], place: ProgramPlace): ProgramUse | null {
+  if (args.length === 0) return tool === 'yarn' && isRedirected(place, []) ? null : { words: [] }
+  if (args.length === 1 && /^(?:--version|-v|--help)$/.test(args[0].text)) return { words: [] }
+  const spec = packageSpec(tool)
+  const first = readOptions(args, spec, 1)
+  if (!first) return null
+  const folders = ['--prefix', '-C', '--dir', '--cwd'].flatMap((name) => first.values.get(name) ?? [])
+  if (isRedirected(place, folders)) return null
+  const sub = first.names[0]
+  if (sub === undefined) return tool === 'yarn' || tool === 'pnpm' ? { words: first.checked } : null
+  if (sub === 'exec' || (sub === 'x' && tool !== 'npm')) return first.given.size > 0 ? null : launch(first.tail[0]?.text === '--' ? first.tail.slice(1) : first.tail, place)
+  const isRun = sub === 'run' || sub === 'run-script'
+  if (tool !== 'npm') return runOther(tool, sub, isRun, first.tail, first.checked, place)
+  if (sub === 'init') return first.tail.length === 1 && /^(?:-y|--yes)$/.test(first.tail[0].text) ? { words: [] } : null
+  if (!isRun && !PACKAGE_COMMANDS.includes(sub)) return null
+  // -- 뒤는 스크립트의 인자다
+  const split = args.findIndex(({ text }) => text === '--')
+  const own = readOptions(split < 0 ? args : args.slice(0, split), isRun || isOrdinaryScript(sub) ? SCRIPT_FLAGS : spec)
+  if (!own) return null
+  const script = isRun ? own.names[1] : sub
+  const passed = split < 0 ? [] : textsOf(args.slice(split + 1))
+  const isTest = /^(?:t|tst|tests?)(?:$|[:_-])/.test(script ?? '')
+  return { words: [...own.checked, ...own.names.slice(1), ...(isTest ? testWords(passed) : passed)] }
   }
 
 /**
  * pnpm·yarn·bun. 스크립트 이름 뒤의 인자는 모두 스크립트의 것이다.
  * 없는 이름이면 컴퓨터의 아무 프로그램이나 실행하므로(bun run rm) 아는 이름만 받는다.
  */
-function runOther(tool: string, sub: string, isRun: boolean, tail: readonly ShellWord[], checked: readonly string[], place: ProgramPlace): ProgramUse | null {
+function runOther(tool: PackageTool, sub: string, isRun: boolean, tail: readonly ShellWord[], checked: readonly string[], place: ProgramPlace): ProgramUse | null {
   if (!isRun && PACKAGE_COMMANDS.includes(sub) && !isOrdinaryScript(sub)) {
-    const read = readOptions(tail, PACKAGE)
+    const read = readOptions(tail, packageSpec(tool))
     return read && { words: [...checked, ...read.checked, ...read.names] }
   }
-  const named = isRun ? readOptions(tail, PACKAGE, 1) : null
+  const named = isRun ? readOptions(tail, packageSpec(tool), 1) : null
   if (isRun && !named) return null
   const script = named ? named.names[0] : sub
   const passed = textsOf(named ? named.tail : tail)

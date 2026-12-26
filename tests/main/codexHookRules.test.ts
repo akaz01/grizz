@@ -108,6 +108,7 @@ describe('파일 고치기 (apply_patch)', () => {
       ...['.npmrc', 'web/.npmrc', '.yarnrc.yml', '.mcp.json', '.cursorrules', '.cursor/a', 'lefthook.yml', '.pre-commit-config.yaml', '.agents/hooks.json', '_agents/hooks.json', '.gemini/settings.json'],
       ...['.lefthook.yml', 'lefthook-local.yml', '.github/copilot-instructions.md', '.windsurf/rules/a.md', '.clinerules', '.kiro/a', '.devcontainer/devcontainer.json', '.zed/tasks.json', '.idea/a.xml'],
       ...['.yarn/releases/yarn.cjs', '.huskyrc', '.lintstagedrc', '.pre-commit-config.yml', 'opencode.json', '.ignore'],
+      ...['a.code-workspace', '.opencode/a.md', 'bunfig.toml', '.mise.toml', '.pnpmfile.mjs', 'lint-staged.config.js', '.github/instructions/a.instructions.md', '.roo/a', '.continue/a', '.junie/a.md', 'QWEN.md', '.claude-plugin/plugin.json'],
       ...['.env', '.env.local', 'certs/a.pem', 'node_modules/a/index.js']
     ]
     for (const file of guarded) {

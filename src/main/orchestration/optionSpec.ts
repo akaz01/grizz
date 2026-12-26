@@ -8,8 +8,12 @@ export interface OptionSpec {
   letters?: string
   /** 값이 없는 긴 옵션 */
   flags?: readonly string[]
+  /** 수를 붙여서만 받는 한 글자 옵션들 (-U3) */
+  joined?: string
   /** 값을 = 로만 받는 긴 옵션 (없어도 된다) */
   optional?: readonly string[]
+  /** 값을 = 로만 받고, 그 값이 글인 긴 옵션 (--format="%h %s") */
+  joinedTexts?: readonly string[]
   /** 값을 경로로 보고 확인할 옵션 */
   paths?: readonly string[]
   /** 값이 글이나 수라서 경로가 아닌 옵션 */
@@ -37,8 +41,10 @@ export const list = (text: string): readonly string[] => text.split(/\s+/).filte
 
 export const joinSpecs = (...specs: readonly OptionSpec[]): OptionSpec => ({
   letters: specs.map(({ letters }) => letters ?? '').join(''),
+  joined: specs.map(({ joined }) => joined ?? '').join(''),
   flags: specs.flatMap(({ flags }) => flags ?? []),
   optional: specs.flatMap(({ optional }) => optional ?? []),
+  joinedTexts: specs.flatMap(({ joinedTexts }) => joinedTexts ?? []),
   paths: specs.flatMap(({ paths }) => paths ?? []),
   texts: specs.flatMap(({ texts }) => texts ?? []),
   hasNumbers: specs.some(({ hasNumbers }) => hasNumbers),
@@ -53,6 +59,11 @@ export function readOptions(args: readonly ShellWord[], spec: OptionSpec, maxNam
   const names: string[] = []
   let isEnded = false
   let at = 0
+  /** 다음 낱말을 값으로. 옵션처럼 생겼으면 값이 아니라 다음 옵션일 수 있다 (그 도구가 이 옵션에 값을 받지 않으면) */
+  const next = (): string | undefined => {
+    const value = args[++at]?.text
+    return value !== undefined && value.startsWith('-') && !/^-[0-9]*$/.test(value) ? undefined : value
+  }
   const take = (name: string, value: string | undefined): boolean => {
     // 경로 자리의 - 는 표준 입력을 설정이나 코드로 읽으라는 뜻이다 (make -f -)
     if (value === undefined || (value === '-' && spec.paths?.includes(name))) return false
@@ -66,20 +77,21 @@ export function readOptions(args: readonly ShellWord[], spec: OptionSpec, maxNam
     const name = equals < 0 ? word : word.slice(0, equals)
     const hasValue = spec.paths?.includes(name) || spec.texts?.includes(name)
     if (equals >= 0) {
-      if (hasValue) return take(name, word.slice(equals + 1))
+      if (hasValue || spec.joinedTexts?.includes(name)) return take(name, word.slice(equals + 1))
       if (!spec.optional?.includes(name)) return false
       checked.push(word.slice(equals + 1))
       return take(name, word.slice(equals + 1))
     }
-    if (hasValue) return take(name, args[++at]?.text)
-    if (!spec.flags?.includes(name) && !spec.optional?.includes(name)) return false
+    if (hasValue) return take(name, next())
+    if (!spec.flags?.includes(name) && !spec.optional?.includes(name) && !spec.joinedTexts?.includes(name)) return false
     given.add(name)
     return true
   }
   const readLetters = (word: string): boolean => {
     for (let index = 1; index < word.length; index++) {
       const name = `-${word[index]}`
-      if (spec.paths?.includes(name) || spec.texts?.includes(name)) return take(name, index + 1 < word.length ? word.slice(index + 1) : args[++at]?.text)
+      if (spec.paths?.includes(name) || spec.texts?.includes(name)) return take(name, index + 1 < word.length ? word.slice(index + 1) : next())
+      if (spec.joined?.includes(word[index])) return /^[0-9]*%?$/.test(word.slice(index + 1)) && given.add(name) !== undefined
       if (!spec.letters?.includes(word[index])) return false
       given.add(name)
     }
@@ -115,6 +127,8 @@ export interface ProgramUse {
   deep?: readonly string[]
   /** 속까지 들어가지만 node_modules는 건너뛴다 (git add: 거의 늘 무시 목록에 있다) */
   skipsModules?: boolean
+  /** 이 폴더들에서 보아도 안이어야 한다 (전체 경로) */
+  alsoFrom?: readonly string[]
   /** git -C 폴더: 이 폴더에서 실행한다 */
   folder?: string
   /** git 저장소를 건드린다. reads: 상태와 이름만 본다 */

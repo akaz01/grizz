@@ -40,7 +40,7 @@ This applies to the Orchestrator. Workers always start in their AI tool's “ask
 | Use a tab you opened, or run more than five workers | Yes | Yes | No |
 | Commands Grizz does not know | Yes | Yes | **Yes** |
 
-Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, or Grizz cannot tell where it is, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz knows a list of programs and their options; a program or option it does not know asks too.
+Outside means outside after following links, `..`, `~`, other drives, network folders and `/c/...` paths. If the shell is already outside, or Grizz cannot tell where it is, everything asks. If the git repository starts above the project folder, git commands that change or show files ask too. Grizz knows a list of programs and their options; a program or option it does not know asks too. Claude's permission settings in the project (`.claude/settings*.json`) also always ask, because changing them could keep requests from reaching Grizz.
 
 “Accept everything” goes back to the previous mode when the app restarts, unless you choose to keep it. AI tools may still ask on their own.
 
@@ -48,6 +48,7 @@ Outside means outside after following links, `..`, `~`, other drives, network fo
 
 - **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
 - **What your project's own scripts do.** “Accept everything” runs scripts and installed tools in the project without asking. Grizz checks the paths written in the command, not what the script opens. A script can still reach outside the project.
+- **What you already allowed in the AI tool itself.** If your own Claude Code settings allow a file tool everywhere, Claude does not ask Grizz about it.
 - **Tools from MCP servers.** Grizz looks for outside paths written in the request. It cannot know what the server does by itself.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
 - **Changed scripts with agy (Gemini).** Its rules are fixed when it starts, so Grizz cannot compare files. agy still asks before each file edit.
@@ -103,7 +104,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 | 내가 열어 둔 탭 맡기기, 일꾼을 다섯보다 늘리기 | 물음 | 물음 | 묻지 않음 |
 | Grizz가 모르는 명령 | 물음 | 물음 | **물음** |
 
-밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있거나 어디 있는지 알 수 없으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. Grizz는 아는 프로그램과 그 옵션의 목록을 가지고 있고, 모르는 프로그램이나 옵션도 묻습니다.
+밖인지는 링크, `..`, `~`, 다른 드라이브, 네트워크 폴더, `/c/...` 경로를 모두 따라가 본 곳으로 정합니다. 셸이 이미 밖에 있거나 어디 있는지 알 수 없으면 무엇이든 묻습니다. git 저장소가 프로젝트보다 위 폴더에서 시작하면, 파일을 바꾸거나 보여 주는 git 명령도 묻습니다. Grizz는 아는 프로그램과 그 옵션의 목록을 가지고 있고, 모르는 프로그램이나 옵션도 묻습니다. 프로젝트 안에 있는 Claude의 허락 설정(`.claude/settings*.json`)을 고치는 것도 늘 묻습니다. 바꾸면 요청이 Grizz에 오지 않게 될 수 있기 때문입니다.
 
 “모두 자동 수락”은 유지를 고르지 않으면 앱을 다시 켤 때 이전 방식으로 돌아갑니다. AI 도구가 스스로 따로 물을 수는 있습니다.
 
@@ -111,6 +112,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 
 - **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
 - **프로젝트 안의 스크립트가 하는 일.** “모두 자동 수락”은 프로젝트의 스크립트와 설치된 도구를 묻지 않고 실행합니다. 명령에 적힌 경로는 보지만, 스크립트가 무엇을 여는지는 보지 않습니다. 스크립트는 프로젝트 밖에 닿을 수 있습니다.
+- **AI 도구에 직접 허락해 둔 것.** 내 Claude Code 설정에 파일 도구를 어디서나 허락해 두었다면, Claude는 그것을 Grizz에 묻지 않습니다.
 - **MCP 서버의 도구.** 요청에 적힌 밖의 경로는 찾지만, 서버가 스스로 무엇을 하는지는 알 수 없습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
 - **agy(Gemini)에서 바뀐 스크립트.** 규칙이 켤 때 정해져 파일을 비교할 수 없습니다. 파일을 고칠 때는 agy가 묻습니다.

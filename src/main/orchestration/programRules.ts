@@ -4,10 +4,10 @@ import { win32 } from 'node:path'
 import type { ShellKind } from '../../shared/ipc'
 import { cargo, dotnetSafe, go, gradle, java, make, maven, nodeScript, pip, powershellFile, pytest, python, pythonTool, shellScript } from './codeRules'
 import { gh, git } from './gitRules'
-import { everyWord, list, nothing, type ProgramRule } from './optionSpec'
+import { everyWord, list, nothing, textsOf, type ProgramRule } from './optionSpec'
 import { KNOWN_TOOL_NAMES, launch, packageTool, toolRule } from './packageRules'
 import { UNIX_RULES } from './unixRules'
-import { CMD_RULES, cmdletOf, cmdletRule } from './windowsRules'
+import { CMD_RULES, cmdletOf, cmdletRule, whereIs } from './windowsRules'
 
 export { canTakePiped, cmdletOf, hasAttachedText } from './windowsRules'
 export { readSearch, type SearchTool } from './unixRules'
@@ -41,18 +41,27 @@ const PROGRAMS: Readonly<Record<string, ProgramRule>> = {
   gradlew: gradle,
   make,
   java,
-  where: everyWord,
+  where: whereIs,
   exit: nothing,
   // 앱이 스스로 다시 확인한다
   mterm: nothing
 }
 
+/** PowerShell 5.1의 curl은 Invoke-WebRequest이고 7의 curl은 진짜 curl이다: 진짜 curl로 읽히면서, 모든 낱말이 안이어야 한다 */
+const eitherCurl: ProgramRule = (args, place) => {
+  const use = UNIX_RULES.curl(args, place)
+  return use && { ...use, words: [...use.words, ...textsOf(args)] }
+}
+/** Windows의 find.exe는 파일 속을 찾고, Git의 find는 이름을 찾는다. 어느 것인지 모르면 모든 낱말이 안이어야 한다 */
+const eitherFind: ProgramRule = (args, place) => (args.some(({ text }) => text.startsWith('-')) && !UNIX_RULES.find(args, place) ? null : everyWord(args, place))
+
 /** 셸에 따라 그 이름으로 실행되는 것의 규칙. 모르는 이름이면 undefined */
 export function programRule(name: string, shell: ShellKind): ProgramRule | undefined {
   const cmdlet = shell === 'powershell' ? cmdletOf(name) : undefined
   if (cmdlet) return cmdletRule(cmdlet)
+  if (shell === 'powershell' && name.toLowerCase() === 'curl') return eitherCurl
   const key = name.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, '')
-  for (const table of shell === 'cmd' ? [CMD_RULES, PROGRAMS, UNIX_RULES] : [PROGRAMS, UNIX_RULES]) if (Object.hasOwn(table, key)) return table[key]
+  for (const table of shell === 'cmd' ? [CMD_RULES, PROGRAMS, UNIX_RULES] : [PROGRAMS, UNIX_RULES]) if (Object.hasOwn(table, key)) return shell !== 'gitbash' && key === 'find' ? eitherFind : table[key]
   return undefined
 }
 

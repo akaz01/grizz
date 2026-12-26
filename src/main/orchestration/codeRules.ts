@@ -1,11 +1,11 @@
 // 스크립트를 실행하는 것과 빌드 도구가 받을 수 있는 인자. (programRules.ts가 모은다)
 // 스크립트 파일이 꼭 있어야 한다: 없으면 글(-e)이나 표준 입력을 코드로 실행한다. 스크립트의 속은 보지 않는다.
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import { isOption, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse } from './optionSpec'
 
-/** 꾸러미 도구 자신을 스크립트로 부르면 packageRules.ts의 규칙을 지나치게 된다 */
-const PACKAGE_CLI = /[\\/]node_modules[\\/](?:npm|pnpm|yarn|corepack)(?:[\\/]|$)/i
+/** 꾸러미에 든 스크립트(npm 자신, 받은 명령을 실행해 주는 도구)를 직접 부르면 packageRules.ts의 규칙을 지나치게 된다 */
+const PACKAGE_CLI = /[\\/]node_modules(?:[\\/]|$)/i
 /** 불러올 모듈: 이름이나 경로만 (data: 주소는 글을 코드로 실행한다) */
 const MODULE_NAME = /^(?:[A-Za-z]:[\\/])?[\w@./\\-]+$/
 
@@ -22,6 +22,16 @@ function scriptUse(script: string, rest: readonly string[], checked: readonly st
   return { words: [...checked, script, ...rest] }
 }
 
+/** 어느 폴더에서 보아도 있는 파일인지: 없으면 bash는 PATH에서 같은 이름의 프로그램을 찾는다 */
+const isThere = (script: string, { places, shell }: ProgramPlace): boolean =>
+  places.every((folder) => {
+    try {
+      return statSync(win32.resolve(folder, shell === 'gitbash' ? script.replace(/^\/([a-z])\//i, '$1:/') : script)).isFile()
+    } catch {
+      return false
+    }
+  })
+
 export const nodeScript: ProgramRule = (args, place) => {
   const read = readOptions(args, NODE, 1)
   if (!read || !['-r', '--require', '--import'].flatMap((name) => read.values.get(name) ?? []).every((name) => MODULE_NAME.test(name))) return null
@@ -37,7 +47,7 @@ export const nodeScript: ProgramRule = (args, place) => {
 const PYTHON_FLAG = /^(?:-[uBOsSEIvq]+|-[23](?:\.[0-9]+)?(?:-[0-9]+)?)$/
 const PYTEST: OptionSpec = {
   letters: 'xqvsl',
-  flags: list('--lf --ff --nf --sw --stepwise --last-failed --failed-first --no-header --no-summary --collect-only --co --exitfirst --verbose --quiet --showlocals --cov --cov-append --version --durations-min --strict-markers --pdb --runxfail --disable-warnings'),
+  flags: list('--lf --ff --nf --sw --stepwise --last-failed --failed-first --no-header --no-summary --collect-only --co --exitfirst --verbose --quiet --showlocals --cov --cov-append --version --durations-min --strict-markers --runxfail --disable-warnings'),
   optional: list('--cov --cov-report --cov-config --tb --maxfail --durations --color --junitxml --basetemp --rootdir --capture --timeout'),
   texts: list('-k -m -n -W'),
   paths: list('--ignore --deselect --confcutdir')
@@ -87,7 +97,7 @@ export const python: ProgramRule = (args, place) => {
   if (first === undefined) return null
   if (args.length === 1 && /^(?:--version|-V)$/.test(first)) return { words: [] }
   const rest = args.slice(at + 1)
-  if (first !== '-m') return isOption(first) || first === '-' ? null : scriptUse(first, textsOf(rest), [], place)
+  if (first !== '-m') return isOption(first) || !/\.pyw?$|[\\/]/i.test(first) ? null : scriptUse(first, textsOf(rest), [], place)
   const name = rest[0]?.text ?? ''
   const given = rest.slice(1)
   if (name === 'pip') return pip(given, place)
@@ -102,7 +112,7 @@ export const python: ProgramRule = (args, place) => {
 
 export const shellScript: ProgramRule = (args, place) => {
   const [script, ...rest] = textsOf(args)
-  return script === undefined || !/^[\w./\\:]/.test(script) || script === '.' ? null : scriptUse(script, rest, [], place)
+  return script === undefined || !/^[\w./\\:]/.test(script) || !isThere(script, place) ? null : scriptUse(script, rest, [], place)
 }
 export const powershellFile: ProgramRule = (args, place) => {
   const words = textsOf(args)
@@ -156,13 +166,13 @@ export const go: ProgramRule = (args, place) => {
   )(plain, place)
 }
 export const dotnet = builder(
-  list('build test run restore publish clean new add remove list sln format pack watch'),
+  list('build test run restore publish clean new add remove list sln format pack'),
   {
     letters: '',
     flags: list('--no-restore --no-build --nologo --self-contained --no-incremental --force --blame --include-prerelease --verify-no-changes --no-launch-profile --outdated'),
     optional: list('--self-contained'),
-    texts: list('-c --configuration -v --verbosity -f --framework -r --runtime --filter --version --launch-profile -n --name -lang'),
-    paths: list('-o --output --project --results-directory')
+    texts: list('-c --configuration -v --verbosity -f --framework --filter --version --launch-profile -n --name -lang'),
+    paths: list('-o --output --project --results-directory -r --runtime')
   }
 )
 /** dotnet new install 은 사용자 폴더에 틀을 설치한다 */

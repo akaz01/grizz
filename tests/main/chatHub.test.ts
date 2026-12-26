@@ -187,8 +187,9 @@ describe('ChatHub', async () => {
   })
 
   describe('모두 자동 수락: 셸이 있는 곳', () => {
-    async function open() {
-      const { hub, children, messages } = setup(workspace({ autoAccept: 'all' }))
+    async function open(path = 'C:\\shop') {
+      const state = workspace({ autoAccept: 'all' })
+      const { hub, children, messages } = setup({ ...state, projects: state.projects.map((project) => ({ ...project, path })) })
       await hub.start('t-orch', 'default')
       const asked = (): string[] => eventsOf(messages).flatMap((event) => (event.type === 'permission' ? [event.permission.requestId] : []))
       /** 명령을 청하고, 사용자에게 물었는지 돌려준다 */
@@ -242,6 +243,30 @@ describe('ChatHub', async () => {
       expect(await ask('p4', 'cd C:/shop/a/b')).toBe(false)
       finish('p4')
       expect(await ask('p5', 'cat ../x.txt')).toBe(true) // 없는 폴더로는 옮기지 못했을 수 있다
+    })
+
+    it('하위 작업의 셸은 프로젝트 폴더에서 시작할 수 있으므로 두 곳 모두에서 안이어야 한다', async () => {
+      const { ask, decide, finish } = await open(process.cwd())
+      const root = process.cwd().replaceAll('\\', '/')
+      expect(await ask('p1', `cd ${root}/src/main`)).toBe(false)
+      finish('p1')
+      expect(await ask('p2', 'cat ../../package.json')).toBe(false)
+      expect(await ask('p3', 'cat ../../package.json', { agent_id: 'sub' })).toBe(true)
+      decide('p3', 'deny')
+      expect(await ask('p4', 'npm test', { agent_id: 'sub' })).toBe(false)
+    })
+
+    it('사용자가 허락한 명령이 다른 글자로 옮겼을 수 있어도 모르는 것으로 본다', async () => {
+      for (const [index, command] of ['c\\d ..', '$(echo cd) ..', 'eval "c"d ..', '(cd .. && ls)', '. ./move.sh'].entries()) {
+        const { ask, decide } = await open()
+        expect(await ask(`a${index}`, command), command).toBe(true)
+        decide(`a${index}`, 'allow')
+        expect(await ask(`b${index}`, 'npm test'), command).toBe(true)
+      }
+      const { ask, decide } = await open()
+      expect(await ask('c1', 'docker ps')).toBe(true)
+      decide('c1', 'allow')
+      expect(await ask('c2', 'npm test')).toBe(false)
     })
 
     it('뒤에서 도는 명령, 하위 작업의 셸, 지어낸 결과 글은 이 셸을 옮기지 않는다', async () => {

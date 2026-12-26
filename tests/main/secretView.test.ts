@@ -1,6 +1,6 @@
 // 자동 수락: 폴더 전체 찾기와 git diff·show·log -p 가 비밀 파일의 속을 실제로 보여 줄 때만 묻는지 (실제 git과 폴더로)
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -78,6 +78,23 @@ describe('검토에서 나온 길', () => {
     const asked = ['git log -p ":!README.md"', 'git log -p --all', 'git grep KEY before', 'git diff before HEAD', 'git show HEAD~1', 'git show HEAD~2..HEAD', 'git diff HEAD:src/a.ts src/a.ts']
     expect(await askedIn(old, asked)).toEqual(asked)
     expect(await askedIn(old, ['git grep KEY', 'git grep KEY HEAD', 'git show HEAD~1..HEAD', 'git diff HEAD~1 ":!README.md"', 'git log -p -1 ":!README.md"'])).toEqual([])
+  }, GIT_TEST_TIMEOUT_MS)
+
+  it('파일 내용의 번호는 이름만 보는 옵션으로도 속이 나온다', async () => {
+    const blob = execFileSync('git', ['rev-parse', 'HEAD:.env'], { cwd: leaky, encoding: 'utf8' }).trim()
+    const asked = [`git show --stat ${blob}`, `git show -s ${blob}`, `git diff ${blob} ${blob}`, `git diff --stat ${blob} src/a.ts`]
+    expect(await askedIn(leaky, asked)).toEqual(asked)
+    expect(await askedIn(leaky, ['git diff --stat HEAD~1', 'git show --stat HEAD src/a.ts'])).toEqual([])
+  }, GIT_TEST_TIMEOUT_MS)
+
+  it('비밀 폴더에 들어가 읽는 것, 이름 끝의 점, 링크 속까지 찾는 것', async () => {
+    const folders = repo('folders', { 'src/a.ts': 'KEY', 'secrets/prod.yaml': 'KEY', 'private/.env': 'KEY', 'private/token.json': 'KEY' })
+    mkdirSync(join(folders, 'data'))
+    symlinkSync(join(folders, 'private'), join(folders, 'data', 'link'), 'junction')
+    const asked = ['cd secrets && cat prod.yaml', 'cd secrets && grep KEY prod.yaml', 'cd secrets && git grep KEY', 'cat secrets./prod.yaml', 'grep -Rn KEY data', 'rg -L KEY data']
+    expect(await askedIn(folders, asked)).toEqual(asked)
+    expect(await shows(folders, 'Get-Content prod.yaml', 'powershell', join(folders, 'secrets'))).toBe(true)
+    expect(await askedIn(folders, ['cat src/a.ts', 'grep -rn KEY data', 'cd src && cat a.ts'])).toEqual([])
   }, GIT_TEST_TIMEOUT_MS)
 
   it('무시 목록을 git과 찾기가 다르게 읽는 곳', async () => {

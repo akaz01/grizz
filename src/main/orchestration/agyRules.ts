@@ -7,7 +7,7 @@
 import { OUTSIDE_COMMAND_BODY } from '../../shared/autoAccept'
 import { GH, GIT_CHANGES, GIT_READS } from './gitRules'
 import type { OptionSpec } from './optionSpec'
-import { PACKAGE } from './packageRules'
+import { packageSpec } from './packageRules'
 
 const HANGUL = String.raw`\uAC00-\uD7A3`
 const LETTER = `[A-Za-z0-9_${HANGUL}]`
@@ -37,6 +37,8 @@ export interface AgyProject {
   links: readonly string[] | null
   /** 켤 때 비밀 파일이 있었는지 */
   hasSecrets: boolean
+  /** git 저장소가 프로젝트보다 위 폴더에서 시작하는지: git이 프로젝트 밖의 파일까지 다룬다 */
+  isRepositoryAbove?: boolean
 }
 
 /** 전체 경로의 조각들. 드라이브만 있는 경로는 프로젝트로 보지 않는다 */
@@ -68,45 +70,47 @@ const PACKAGE_COMMANDS =
 /** 첫 이름에 따라 하는 일이 크게 달라지는 것과, 다른 곳의 저장소를 만드는 것은 뺀다 */
 const GIT_LEFT_OUT: readonly string[] = ['bisect', 'submodule', 'clone', 'init', 'apply', 'am', 'archive', 'format-patch', 'commit']
 
-/** 받을 옵션의 원문 (optionSpec.ts의 목록 그대로). 모르는 옵션은 맞지 않는다 */
-function optionsOf(spec: OptionSpec, value: string): string {
-  const longs = [...(spec.flags ?? []), ...(spec.optional ?? [])].map((name) => name.slice(2))
-  const valued = [...(spec.paths ?? []), ...(spec.texts ?? [])]
-  const letters = [...new Set(spec.letters ?? '')].filter((letter) => /[A-Za-z0-9]/.test(letter) && !valued.includes(`-${letter}`)).join('')
-  return oneOf([
-    ...(longs.length > 0 ? [`--${oneOf(longs)}`] : []),
-    ...((spec.optional ?? []).length > 0 ? [`--${oneOf((spec.optional ?? []).map((name) => name.slice(2)))}=${value}`] : []),
-    ...(letters ? [`-[${letters}]+`] : []),
-    ...(valued.length > 0 ? [`${oneOf(valued)}(?:=| +)(?:${value}|${MESSAGE})`] : []),
-    ...(spec.hasNumbers ? ['-[0-9]+'] : [])
-  ])
+/** 여러 명령의 받을 옵션 이름을 모은 원문 (optionSpec.ts의 목록 그대로). 모르는 옵션은 맞지 않는다 */
+function optionNames(specs: readonly OptionSpec[]): { plain: string; attached: string; texts: string } {
+  const unique = (items: readonly string[]): string[] => [...new Set(items)].sort()
+  const isLong = (name: string): boolean => name.startsWith('--')
+  // 값이 경로인 옵션은 이름만 받는다: 뒤의 값은 다른 낱말과 똑같이 경로로 확인된다
+  const names = unique(specs.flatMap(({ flags, optional, joinedTexts, paths }) => [...(flags ?? []), ...(optional ?? []), ...(joinedTexts ?? []), ...(paths ?? [])]))
+  const texts = unique(specs.flatMap((spec) => spec.texts ?? []))
+  const letters = unique(specs.flatMap(({ letters: given }) => [...(given ?? '')])).filter((letter) => /[A-Za-z0-9]/.test(letter))
+  const longNames = `--${oneOf(names.filter(isLong).map((name) => name.slice(2)))}`
+  return {
+    plain: oneOf([longNames, ...(letters.length > 0 ? [`-[${letters.join('')}]+`] : []), ...names.filter((name) => !isLong(name)), ...(specs.some((spec) => spec.hasNumbers) ? ['-[0-9]+'] : [])]),
+    attached: longNames,
+    texts: oneOf(texts)
+  }
 }
 
-/** 프로젝트 안의 일이라고 글자만으로 알 수 있는 줄 */
+/** 프로젝트 안의 일이라고 글자만으로 알 수 있는 줄. 같은 조각을 되풀이해 적지 않는다: agy가 켤 때마다 읽는다 */
 export function insideLine(project: string): string {
   const { bare, quoted } = pathsIn(project)
-  const option = `--?[A-Za-z][A-Za-z0-9-]*(?:=(?:${bare}|${quoted}))?`
   const value = `(?:${bare}|${quoted})`
-  const words = (options: string, ...more: readonly string[]): string => `(?: +(?:${[bare, quoted, options, '--', ...more].join('|')}))*`
-  const gitSubs = Object.entries({ ...GIT_READS, ...GIT_CHANGES }).filter(([name]) => !GIT_LEFT_OUT.includes(name))
   const exe = String.raw`(?:\.(?:exe|cmd))?`
+  const gitSpecs = Object.entries({ ...GIT_READS, ...GIT_CHANGES }).filter(([name]) => !GIT_LEFT_OUT.includes(name))
+  const gitOptions = optionNames(gitSpecs.map(([, spec]) => spec))
+  const packageOptions = optionNames([packageSpec('npm')])
+  const ghOptions = optionNames([GH])
+  /** 옵션이거나 경로인 낱말들 */
+  const words = ({ plain, attached, texts }: ReturnType<typeof optionNames>, ...more: readonly string[]): string =>
+    `(?: +(?:(?:${attached}=)?${value}|${[plain, `${texts}(?:=| +)(?:${MESSAGE}|${LETTER}+)`, '--', ...more].join('|')}))*`
   const commands = [
-    `${oneOf(FILE_COMMANDS)}${words(FILE_OPTION)}`,
-    `New-Item(?: +(?:${value}|-Path +${value}|-ItemType +(?:Directory|File)|-Force))*`,
-    `cd +(?:${bare}|${quoted})`,
+    `cd +${value}`,
+    `(?:${oneOf(FILE_COMMANDS)}|New-Item)(?: +(?:${value}|${FILE_OPTION}|-ItemType +(?:Directory|File)))*`,
     `echo(?: +(?:${MESSAGE}|${bare}))*`,
-    `(?:npm|pnpm|yarn)${exe} +${PACKAGE_COMMANDS}${words(optionsOf(PACKAGE, value))}`,
-    `npm${exe} +(?:run|run-script) +${SCRIPT_NAME}${words(optionsOf(PACKAGE, value))}(?: +-- +${value}${words(option)})?`,
-    ...gitSubs.map(([name, spec]) => `git${exe} +${name}${words(optionsOf(spec, value), REFERENCE, ...(['push', 'pull', 'fetch', 'ls-remote'].includes(name) ? [ADDRESS] : []))}`),
-    `git${exe} +remote(?: +-v|(?: +(?:add|set-url|get-url|remove|rename|show)(?: +(?:${NAME}|${ADDRESS}))+)?)`,
-    `git${exe} +commit(?: +(?:-[aqn]+|--[a-z][a-z-]*))*(?: +-[aqn]*m +${MESSAGE})+`,
-    // 스크립트 파일이 꼭 있어야 한다: 옵션이 먼저 오면 글을 코드로 실행할 수 있다
-    `(?:node|python3?|py)${exe} +(?:${bare}|${quoted})${words(option)}`,
-    `gh${exe} +(?:pr|issue|run|release|repo|workflow)${words(optionsOf(GH, value))}`
+    `(?:(?:npm|pnpm|yarn)${exe} +${PACKAGE_COMMANDS}|npm${exe} +(?:run|run-script) +${SCRIPT_NAME})${words(packageOptions)}`,
+    `git${exe} +(?:${gitSpecs.map(([name]) => name).join('|')}|remote(?: +(?:-v|add|set-url|get-url|remove|rename|show))?)${words(gitOptions, REFERENCE, ADDRESS)}`,
+    `git${exe} +commit(?: +(?:-[aqn]+|--(?:all|amend|no-edit|quiet|signoff|allow-empty)))*(?: +-[aqn]*m +${MESSAGE})+`,
+    // 스크립트 파일이 꼭 있어야 한다: 옵션이 먼저 오면 글을 코드로 실행할 수 있다. 뒤의 인자는 스크립트의 것이다
+    `(?:node|python3?)${exe} +${value}(?: +(?:(?:--?[A-Za-z][A-Za-z0-9-]*=)?${value}|--?[A-Za-z][A-Za-z0-9-]*))*`,
+    `gh${exe} +(?:pr|issue|run|release|repo|workflow)${words(ghOptions)}`
   ]
-  const redirect = `(?: *(?:2>&1|>>? *(?:${bare}|${quoted})))*`
-  const command = `(?:${commands.join('|')})${redirect}`
-  return ` *${command}(?: *(?:&&|\\|\\||;) *${command})* *`
+  const redirect = `(?: *(?:2>&1|>>? *${value}))*`
+  return ` *(?:(?:${commands.join('|')})${redirect} *(?:(?:&&|\\|\\||;) *|$))+`
 }
 
 /** 앞뒤가 이름의 일부가 아닌 자리 */
@@ -134,7 +138,11 @@ function otherFolder(project: string): string {
 const EVERYWHERE = String.raw`(?:npm|pnpm|yarn|bun)(?:\.cmd)?[ ](?:.*[ ])?(?:-+(?:no-)*(?:[a-z]*g[a-z]*|l(?:o|oc[a-z]*)?|scr[^ ]*|node-o[^ ]*|userc[^ ]*|c|call|prefix)(?:$|[ =])|(?:global|link|login|logout|adduser|config|set|dlx|create|exec|x)(?:$|[ ]))`
 /** 다른 프로그램을 부르거나 다른 곳의 설정을 쓰는 git 인자 */
 const GIT_RUNS = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:--(?:e|ex|exe|exec|upl|rece|no-ind|open|op|ope|config|unsafe|templ|git-dir|work-tree|global|system)[^ ]*|-x[^ ]*|-c|config|foreach)(?:$|[ =])|git(?:\.exe)?[ ](?:.*[ ])?rebase[ ](?:.*[ ])?-[a-z]*x`
-const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack)(?:$|[/\x5C])|cd[ ].*node_modules`
+/** 저장소가 위에서 시작할 때: 파일을 바꾸거나 보여 주는 git */
+const GIT_REACHES_UP = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:${Object.keys(GIT_CHANGES).filter((name) => name !== 'log').join('|')}|grep|worktree|config|remote|log[ ](?:.*[ ])?(?:-p|-u|--patch|--cc|-U[0-9]*))(?:$|[ ])`
+/** 따옴표 안에서 드라이브의 맨 위나, 이름이 비슷한 옆 폴더로 시작하는 경로 */
+const ROOTED = String.raw`["\x27=]/[A-Za-z0-9_.]|["\x27][A-Za-z]:[^/\x5C ]`
+const RUNS_PACKAGE_TOOL = String.raw`node_modules[/\x5C]+(?:npm|pnpm|yarn|corepack|cross-env|\.bin)(?:$|[/\x5C])|cd[ ].*node_modules`
 const MAKES_LINK = String.raw`(?:junction|symbolic-?link|hardlink|mklink)|cp[ ].*-[a-z]*s|(?:^|[ ;&|])ln[ ]`
 /** 링크를 따라 속까지 들어가는 것 */
 const GOES_DEEP = String.raw`git(?:\.exe)?[ ].*(?:add|stash|clean)|(?:cp|Copy-Item|copy|dir|ls|gci|Get-ChildItem|grep|rg|find|diff)[ ](?:.*[ ])?[-/][a-z-]*[rls]|cp[ ](?:.*[ ])?-[a-z-]*a|(?:mv|move|Move-Item|ren|Rename-Item)[ ]|[*?]`
@@ -145,14 +153,14 @@ const namesLink = (links: readonly string[]): string[] => links.map((link) => `$
 const anywhere = (bodies: readonly string[]): string => `(?is).*(?:${bodies.join('|')}).*`
 
 /** 모두 자동 수락에서도 묻는 줄 */
-export const outsideLine = ({ path, links }: AgyProject): string =>
-  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), EVERYWHERE, GIT_RUNS, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
+export const outsideLine = ({ path, links, isRepositoryAbove }: AgyProject): string =>
+  anywhere([OUTSIDE_COMMAND_BODY, otherFolder(path), ROOTED, ...(isRepositoryAbove ? [GIT_REACHES_UP] : []), EVERYWHERE, GIT_RUNS, RUNS_PACKAGE_TOOL, MAKES_LINK, ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])])
 
 /** 폴더 전체를 찾거나 고친 내용을 보여 주어 비밀 파일의 속이 나올 수 있는 것 */
 const SHOWS_FILES = String.raw`git(?:\.exe)?[ ](?:.*[ ])?(?:diff|show|grep)(?:$|[ ])|git(?:\.exe)?[ ](?:.*[ ])?log[ ](?:.*[ ])?(?:-p|-u|--patch|-U[0-9]+|--word-diff)|grep[ ](?:.*[ ])?-[a-z]*r|(?:^|[ ;&|])rg(?:\.exe)?[ ]|(?:^|[ ;&|])(?:cat|type|gc|Get-Content|head|tail|sed|sls|Select-String|[ef]?grep)[ ].*[*?]`
 
 /** 자동 수락에서 켤 때 본 것 때문에 더 묻는 줄들 */
-export function extraAutoLines({ links, hasSecrets }: AgyProject): string[] {
-  const bodies = [...(hasSecrets ? [SHOWS_FILES] : []), ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])]
+export function extraAutoLines({ links, hasSecrets, isRepositoryAbove }: AgyProject): string[] {
+  const bodies = [...(isRepositoryAbove ? [GIT_REACHES_UP] : []), ...(hasSecrets ? [SHOWS_FILES] : []), ...(links === null || links.length > 0 ? [GOES_DEEP] : []), ...namesLink(links ?? [])]
   return bodies.length > 0 ? [anywhere(bodies)] : []
 }

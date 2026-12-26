@@ -1,18 +1,19 @@
 // git과 gh가 받을 수 있는 하위 명령과 옵션. (programRules.ts가 모은다)
 // 다른 프로그램을 부르는 것(-c, --exec, --upload-pack, bisect run), 다른 저장소나 설정을 쓰는 것(--git-dir, config --global)은 적지 않았으므로 묻는다.
-import { existsSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { win32 } from 'node:path'
 import type { ShellWord } from '../../shared/shellWords'
 import { isOption, joinSpecs, list, readOptions, textsOf, type OptionSpec, type ProgramPlace, type ProgramRule, type ProgramUse, type ReadOptions } from './optionSpec'
 import { gitGrep } from './unixRules'
 
 const DIFF: OptionSpec = {
-  letters: 'pubwazRMCWBs',
+  letters: 'pubwazRWs',
+  joined: 'UMCB',
   flags: list(`--stat --shortstat --numstat --name-only --name-status --cached --staged --patch --no-patch --no-color --color --word-diff --ignore-all-space --ignore-space-change
     --ignore-blank-lines --ignore-cr-at-eol --no-renames --find-renames --summary --check --minimal --histogram --patience --binary --full-index --no-ext-diff --no-textconv --text --exit-code
     --quiet --raw --compact-summary --function-context --merge-base --patch-with-stat --cc`),
-  optional: list('--stat --color --word-diff --abbrev --find-renames --word-diff-regex --submodule'),
-  texts: list('-U -S -G --unified --diff-filter'),
+  optional: list('--stat --color --word-diff --abbrev --find-renames --word-diff-regex --submodule --unified'),
+  texts: list('-S -G --diff-filter'),
   paths: ['--output'],
   hasNumbers: true
 }
@@ -21,7 +22,8 @@ const LOG: OptionSpec = joinSpecs(DIFF, {
   flags: list(`--oneline --graph --all --decorate --no-decorate --merges --no-merges --first-parent --reverse --follow --tags --branches --remotes --abbrev-commit --no-abbrev-commit
     --left-right --date-order --topo-order --boundary --cherry-pick --cherry --all-match --regexp-ignore-case --not`),
   optional: list('--decorate --tags --branches --remotes'),
-  texts: list('-n --format --pretty --author --committer --grep --since --until --after --before --date --max-count --skip')
+  joinedTexts: list('--pretty --format --date'),
+  texts: list('-n --author --committer --grep --since --until --after --before --max-count --skip')
 })
 const REFS: OptionSpec = { flags: list('--list --merged --no-merged --contains --no-contains'), texts: list('--sort --format --points-at'), hasNumbers: true }
 const SWITCH: OptionSpec = {
@@ -39,7 +41,7 @@ export const GIT_READS: Readonly<Record<string, OptionSpec>> = {
   describe: { flags: list('--tags --all --always --long --dirty --contains --exact-match --first-parent'), optional: list('--dirty --abbrev'), texts: list('--match --exclude') },
   'ls-files': { letters: 'comdsuzitvk', flags: list('--others --modified --deleted --cached --stage --exclude-standard --ignored --unmerged --error-unmatch --full-name --directory --killed --deduplicate'), texts: list('-x --exclude'), paths: list('-X --exclude-from') },
   shortlog: { letters: 'snec', flags: list('--summary --numbered --email --all --no-merges'), texts: list('--since --until --author --format'), hasNumbers: true },
-  blame: { letters: 'welstnfpCM', flags: list('--porcelain --line-porcelain --show-email --root'), texts: list('-L --since --date --abbrev') },
+  blame: { letters: 'welstnfpCM', flags: list('--porcelain --line-porcelain --show-email --root'), optional: list('--date --abbrev'), texts: list('-L --since') },
   'merge-base': { letters: 'a', flags: list('--all --is-ancestor --octopus --fork-point --independent') },
   'count-objects': { letters: 'vH' },
   version: { flags: ['--build-options'] }
@@ -130,7 +132,7 @@ const config: ProgramRule = (args) => {
 
 /** 첫 이름이 하위 명령인 것들: 다른 프로그램을 부르거나 이름만으로 밖의 폴더를 찾는 것은 뺀다 */
 const GIT_INNER: Readonly<Record<string, readonly string[]>> = {
-  bisect: list('start good bad old new skip reset log view visualize'),
+  bisect: list('start good bad old new skip reset log'),
   submodule: list('status update init add sync deinit summary'),
   stash: list('push pop apply drop list show clear branch create store save'),
   reflog: list('show expire delete exists')
@@ -141,13 +143,22 @@ const remote: ProgramRule = (args) => {
   if (!read || (read.names[0] !== undefined && !list('add set-url get-url remove rm rename show prune update set-head set-branches').includes(read.names[0]))) return null
   return { words: read.names, repository: read.names.length > 0 ? 'changes' : 'reads' }
 }
+function isLinkedWorktree(folder: string): boolean {
+  try {
+    return statSync(win32.join(folder, '.git')).isFile()
+  } catch {
+    return false
+  }
+}
+
 /** remove·move는 폴더의 이름 끝만 적어도 밖의 작업 폴더를 찾아 지운다 */
 const worktree: ProgramRule = (args, place) => {
   const read = readOptions(args, { letters: 'fdvn', flags: list('--force --detach --porcelain --verbose --no-checkout --lock --dry-run'), paths: list('-b -B') })
   const [sub, target] = read?.names ?? []
   if (!read || !['list', 'add', 'remove', 'prune'].includes(sub)) return null
   if (sub === 'prune') return null
-  if (sub === 'remove' && !place.places.every((folder) => existsSync(win32.resolve(folder, target ?? '')))) return null
+  // 적은 이름이 프로젝트 안의 진짜 작업 폴더(.git 파일이 있다)일 때만
+  if (sub === 'remove' && !place.places.every((folder) => isLinkedWorktree(win32.resolve(folder, target ?? '')))) return null
   return { words: [...read.checked, ...read.names.slice(1)], repository: 'changes' }
 }
 

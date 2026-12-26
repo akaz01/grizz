@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createControlAnswerer, newPipePath, startControlServer, type ControlServer } from '../../src/main/control/controlServer'
 import { ControlTokens } from '../../src/main/control/controlTokens'
-import { agySettings, agySettingsName } from '../../src/main/orchestration/agySettings'
+import { agySettings, agySettingsName, KNOWN_LINE } from '../../src/main/orchestration/agySettings'
 import { HOOK_SETTINGS_NAME, hookArgs, hookScript, hookSettings, OrchestratorHook, runHookOnce, windowsPowerShellPath } from '../../src/main/orchestration/orchestratorHook'
 import { ScriptApproval } from '../../src/main/orchestration/scriptApproval'
 import type { WorkspaceState } from '../../src/shared/workspace'
-import { REVIEWED_OUTSIDE } from './outsideReviewed'
+import { REVIEWED_AGAIN, REVIEWED_OUTSIDE } from './outsideReviewed'
 import { OUTSIDE } from './outsideSamples'
 
 const POWERSHELL = windowsPowerShellPath(process.env.SystemRoot)
@@ -193,8 +193,28 @@ describe('agy의 모두 자동 수락 명령', () => {
 
   it('밖의 일과 모르는 것은 묻는다', () => {
     const fill = (text: string): string => text.replaceAll('{P}', project).replaceAll('{p}', 'C:/work/shop').replaceAll('{m}', '/c/work/shop')
-    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect(REVIEWED_OUTSIDE[shell].filter((line) => accepts(line, ['linked', 'd2\\link'])), shell).toEqual([])
+    for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect([...REVIEWED_OUTSIDE[shell], ...REVIEWED_AGAIN[shell]].filter((line) => accepts(line, ['linked', 'd2\\link'])), shell).toEqual([])
     for (const shell of ['gitbash', 'powershell', 'cmd'] as const) expect(OUTSIDE[shell].map(fill).filter((line) => accepts(line, ['linked'])), shell).toEqual([])
+  })
+
+  it('옵션의 값도 프로젝트 안이어야 한다', () => {
+    const outside = ['git diff --output "/ProgramData/x.txt"', 'git diff --output "D:x.txt"', 'git diff --output "C:/work/shop copy/x"', 'gh pr create --title "a" --body-file "/ProgramData/a.txt"', 'gh release download -D "/a b"', 'pnpm install --dir "/a"', 'npm pack --pack-destination "/a"']
+    expect(outside.filter((line) => accepts(line))).toEqual([])
+    expect(['git diff --output docs/x.txt', 'gh pr create --title "합계 고침" --body "a: b"', 'npm pack --pack-destination docs'].filter((line) => !accepts(line))).toEqual([])
+  })
+
+  it('저장소가 프로젝트보다 위에서 시작하면 파일을 바꾸거나 보여 주는 git을 묻는다', () => {
+    for (const mode of ['auto', 'all'] as const) {
+      const { allow, ask } = JSON.parse(agySettings('orchestrator', [], mode, { path: project, links: [], hasSecrets: false, isRepositoryAbove: true })).permissions as { allow: string[]; ask: string[] }
+      const isAsked = (line: string): boolean => !allow.some((rule) => matches(rule, line)) || ask.some((rule) => matches(rule, line))
+      expect(['git add -A', 'git commit -am "x"', 'git diff', 'git -C src diff', 'git pull', 'git merge dev'].filter((line) => !isAsked(line)), mode).toEqual([])
+      expect(['git status', 'git log --oneline', 'npm test'].filter(isAsked), mode).toEqual([])
+    }
+  })
+
+  it('규칙 하나가, 전에 진짜 agy로 돌려 본 자동 수락의 규칙보다 길지 않다', () => {
+    const limit = `command(regex:${KNOWN_LINE})`.length
+    for (const mode of ['auto', 'all'] as const) for (const rule of [...rules(mode, ['linked'], true).allow, ...rules(mode, ['linked'], true).ask]) expect(rule.length).toBeLessThanOrEqual(limit)
   })
 
   it('Go가 읽는 문법만 쓴다 (앞뒤 보기와 되부르기 없음)', () => {

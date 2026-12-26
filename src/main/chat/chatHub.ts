@@ -105,7 +105,10 @@ function noteAllowed(entry: Entry, call: ToolCall, projectPath: string): void {
   const after = placesOnceDone(call, entry.places, projectPath)
   entry.places = eitherPlace(entry.places, after)
   const isApart = call.isInner || (call.input as { run_in_background?: unknown }).run_in_background === true
-  if (call.toolUseId && !isApart) entry.moves.set(call.toolUseId, after)
+  if (!call.toolUseId || isApart) return
+  // 같은 번호가 다시 오면 어느 것의 결과인지 알 수 없다
+  const before = entry.moves.get(call.toolUseId)
+  entry.moves.set(call.toolUseId, before === undefined ? after : eitherPlace(before, after))
 }
 
 /** 셸 명령이 끝났다. 결과의 글은 믿지 않고 성공했는지만 본다 (글은 명령이 지어낼 수 있다) */
@@ -203,9 +206,10 @@ export class ChatHub {
   }
 
   /** 물을 때마다 지금 고른 값을 본다. (대화 중에 바꾸면 다음 요청부터 바로 적용된다) */
-  private verdict({ id, runId }: TerminalTab, entry: Entry, toolName: string, input: unknown, projectPath: string): AcceptVerdict | Promise<AcceptVerdict> {
+  private verdict({ id, runId }: TerminalTab, entry: Entry, toolName: string, input: unknown, projectPath: string, isInner = false): AcceptVerdict | Promise<AcceptVerdict> {
     const mode = autoAcceptOf(this.deps.store.get(), id)
-    const places = placesNow(entry, projectPath)
+    // 하위 작업의 셸은 프로젝트 폴더에서 시작했을 수도, 이 셸이 있는 곳에서 시작했을 수도 있다
+    const places = isInner ? eitherPlace(placesNow(entry, projectPath), [projectPath]) : placesNow(entry, projectPath)
     const isAccepted = acceptsTool(mode, toolName, input, projectPath, places)
     if (isAccepted && mode === 'auto' && toolName === 'Grep') {
       return grepShowsSecrets(input as Record<string, unknown>, places, projectPath).then((isShown) => ({ isAccepted: !isShown }))
@@ -272,7 +276,7 @@ export class ChatHub {
       spawn: () => spawnChild(claude.file, args, { cwd, env }),
       onEvent: (event) => this.handle(tabId, chat, event),
       autoAllow: isAutoAllowedShellCall,
-      autoAccept: (toolName, input) => this.verdict(tab, entry, toolName, input, cwd),
+      autoAccept: (toolName, input, call) => this.verdict(tab, entry, toolName, input, cwd, call.isInner),
       onAllowed: (call) => {
         if (entry.chat === chat) noteAllowed(entry, call, cwd)
       },

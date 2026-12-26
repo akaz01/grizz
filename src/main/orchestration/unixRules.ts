@@ -108,15 +108,20 @@ const CURL: OptionSpec = {
   texts: list('-X -H -u -A -e -m -w -d --request --header --user --user-agent --referer --max-time --connect-timeout --retry --retry-delay --write-out --data --data-raw --data-binary --data-urlencode --json --url-query --range')
 }
 /** @로 시작하면 그 파일의 속을 보낸다 */
-const CURL_FILES = list('-H -w -d --header --write-out --data --data-binary --data-urlencode --json --url-query')
-const CURL_ADDRESS = /^(?:https?:\/\/)?(?:[\w.-]+|\[[0-9a-f:]+\])(?::[0-9]+)?(?:[/?][^\s\\]*)?$/i
+const CURL_FILES = list('-H -w -d --header --write-out --data --data-binary --json')
+/** 이름@파일 꼴로도 파일을 보낸다 */
+const CURL_NAMED_FILES = list('--data-urlencode --url-query')
+const CURL_ADDRESS = /^(?:https?:\/\/)?(?:[A-Za-z0-9][\w.-]*|\[[0-9a-f:]+\])(?::[0-9]+)?(?:[/?][^\s\\]*)?$/i
 const curl: ProgramRule = (args) => {
   const read = readOptions(args, CURL)
   if (!read || !read.names.every((name) => CURL_ADDRESS.test(name))) return null
-  const files = CURL_FILES.flatMap((name) => read.values.get(name) ?? []).flatMap((value) => (/^[^=&{]*@/.test(value) ? [value.slice(value.indexOf('@') + 1)] : []))
+  const files = CURL_FILES.flatMap((name) => read.values.get(name) ?? []).flatMap((value) => (value.startsWith('@') ? [value.slice(1)] : []))
+  const named = CURL_NAMED_FILES.flatMap((name) => read.values.get(name) ?? []).flatMap((value) => (!value.includes('=') && value.includes('@') ? [value.slice(value.indexOf('@') + 1)] : []))
+  // %output{파일} 은 그 파일에 쓴다
+  if (['-w', '--write-out'].flatMap((name) => read.values.get(name) ?? []).some((value) => /%\s*output/i.test(value))) return null
   // 저장할 이름의 #1 은 주소의 {..} 로 바뀐다
-  if (read.checked.some((value) => value.includes('#'))) return null
-  return { words: [...read.checked, ...files] }
+  if (read.checked.some((value) => value.includes('#')) || ['-T', '--upload-file'].flatMap((name) => read.values.get(name) ?? []).some((value) => /[{[]/.test(value))) return null
+  return { words: [...read.checked, ...files, ...named] }
 }
 
 // ---------- 파일 다루기 ----------

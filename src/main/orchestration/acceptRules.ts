@@ -37,11 +37,18 @@ const EDIT_TOOLS: Record<string, FileTool> = {
 }
 /** 사용자의 답이나 결정이 있어야 하는 도구: 모두 자동 수락에서도 묻는다 */
 const USER_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode']
-/** 글을 받는 도구: 적힌 경로는 이야기일 뿐이다. 맡은 AI가 쓰는 도구는 저마다 따로 묻는다 */
-const TEXT_TOOLS: readonly string[] = ['TodoWrite', 'Task', 'Agent', ...SEARCH_TOOLS]
+/** 글을 받는 도구와 받을 칸: 적힌 경로는 이야기일 뿐이다. 맡은 AI가 쓰는 도구는 저마다 따로 묻는다 (허락 방식이나 폴더를 바꾸는 칸은 없다) */
+const AGENT_FIELDS: readonly string[] = ['description', 'prompt', 'subagent_type', 'model', 'run_in_background', 'name']
+const TEXT_TOOLS: Readonly<Record<string, readonly string[]>> = { TodoWrite: ['todos'], Task: AGENT_FIELDS, Agent: AGENT_FIELDS, WebSearch: ['query', 'allowed_domains', 'blocked_domains', 'mode'] }
 const FETCH_TOOL = 'WebFetch'
 /** 이런 이름의 칸에 적힌 글은 명령이다 */
-const COMMAND_FIELD = /^(?:command|cmd|script|code|shell|expression|function)$/i
+const COMMAND_FIELD = /^(?:\w*(?:command|cmd)s?(?:_?lines?)?|scripts?|code|shell|expression|function)$/i
+/** 앞의 명령에 이어지는 인자의 칸 */
+const ARGUMENT_FIELD = /^(?:args|argv|arguments|params|parameters)$/i
+/** 이름에 이런 말이 든 MCP 도구는 무엇이든 실행할 수 있다 */
+const RUNS_COMMANDS = /shell|bash|terminal|powershell|exec|command|process|spawn|(?:^|_)(?:run|cmd|eval)(?:_|$)/i
+/** Claude의 허락 설정: 고치면 밖의 일이 앱에 오지 않게 될 수 있다 */
+const PERMISSION_FILE = /[\\/]\.claude[. ]*[\\/]+settings[^\\/]*$/i
 /** 글이 명령이나 코드인 도구 가운데 셸 도구가 아닌 것 */
 const WATCH_TOOL = 'Monitor'
 const CODE_TOOL = 'REPL'
@@ -172,19 +179,22 @@ function staysInside(toolName: string, fields: Record<string, unknown>, projectP
   // 감시 도구가 어느 셸을 쓰는지는 컴퓨터마다 다르다: 둘 다 안이어야 한다
   const isInsideBoth = (command: string): boolean => (['gitbash', 'powershell'] as const).every((shell) => isInsideCommand(command, shell, places, projectPath))
   if (toolName === WATCH_TOOL) return typeof fields.command === 'string' && isInsideBoth(fields.command)
-  if (TEXT_TOOLS.includes(toolName)) return true
+  if (Object.hasOwn(TEXT_TOOLS, toolName)) return Object.keys(fields).every((key) => TEXT_TOOLS[toolName].includes(key))
   if (toolName === FETCH_TOOL) return typeof fields.url === 'string' && /^https?:\/\//i.test(fields.url)
   const tool = Object.hasOwn(READ_TOOLS, toolName) ? READ_TOOLS[toolName] : Object.hasOwn(EDIT_TOOLS, toolName) ? EDIT_TOOLS[toolName] : null
   if (!tool) {
     const where = { project: projectPath, places: places ?? [], shell: 'gitbash' } as const
     // 서버가 어떤 셸을 쓰는지 모르므로 $이름 이 있으면 묻는다
-    return commandsIn(fields).every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where))
+    const commands = commandsIn(fields)
+    if (commands.length === 0 && RUNS_COMMANDS.test(toolName)) return false
+    return commands.every(isInsideBoth) && textsIn(fields).every((text) => !/\$[A-Za-z_]/.test(text) && isWordInside(text, where))
   }
   const given = withFolder(toolName, tool, fields)
   const file = given[tool.path]
   if (!hasOnlyFields(tool, given) || !isLiteralPath(file)) return false
   const paths = fullPaths(file, places)
   if (!paths?.every((path) => isInsideProject(projectPath, path) && isPathInside(path, { project: projectPath, places: [projectPath], shell: 'powershell' }))) return false
+  if (Object.hasOwn(EDIT_TOOLS, toolName) && paths.some((path) => [path, realLocation(path) ?? path].some((full) => PERMISSION_FILE.test(full)))) return false
   return toolName !== 'Glob' || isInsideGlob(fields.pattern, paths, projectPath)
 }
 
@@ -197,7 +207,8 @@ function isInsideGlob(pattern: unknown, folders: readonly string[], projectPath:
 function commandsIn(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(commandsIn)
   if (!isRecord(value)) return []
-  return Object.entries(value).flatMap(([key, inner]) => (COMMAND_FIELD.test(key) ? textsIn(inner) : commandsIn(inner)))
+  const rest = Object.entries(value).flatMap(([key, inner]) => (ARGUMENT_FIELD.test(key) ? textsIn(inner) : []))
+  return Object.entries(value).flatMap(([key, inner]) => (COMMAND_FIELD.test(key) ? textsIn(inner).map((text) => [text, ...rest].join(' ')) : commandsIn(inner)))
 }
 
 /** 입력 속의 모든 글 (이름과 값) */
