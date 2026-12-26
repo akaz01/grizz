@@ -1,8 +1,9 @@
 // 프로젝트 안의 경로만 적었어도 물어야 하는 명령: 링크를 따라 밖을 베끼거나, 묻는 규칙을 정하는 설정을 고치거나, 방금 받아 온 파일을 여는 것.
-import { readdirSync, statSync } from 'node:fs'
-import { foldName, hostPath, realPathOf } from '../hostPath'
+import { statSync } from 'node:fs'
+import { hostPath, realPathOf } from '../hostPath'
 import { fetchedPlaces, isUnder, movedParts, opensArrived } from './arrivals'
 import { COPIERS, copyParts, first, isOption, skipsOf, splitExcluded, textsOf, withoutProgram, type EffectWord } from './commandWords'
+import { FolderNames } from './folderNames'
 import { copiesTree, followsLinks, MAX_TREE_ENTRIES, treeLeaves, type TreeRules } from './linkReach'
 import { listingOf } from './listedFiles'
 import { expandGlob } from './macPlaces'
@@ -41,7 +42,7 @@ const piecesOf = (text: string): string[] => [...new Set([text, ...text.split(/[
 export class CommandEffects {
   private readonly budget: Budget = { left: MAX_TREE_ENTRIES }
   private readonly known = new Map<string, boolean>()
-  private readonly listed = new Map<string, ReadonlySet<string>>()
+  private readonly names = new FolderNames()
   private arrivals: readonly Arrival[] = []
   /** 같은 줄의 앞에서 쓴 파일과 그 글 (모르면 null) */
   private readonly written = new Map<string, string | null>()
@@ -184,16 +185,9 @@ export class CommandEffects {
     return piecesOf(text).some((piece) => folders.some((folder) => this.isSettings(folder, piece)))
   }
 
-  /** 그 폴더에 없는 이름으로 시작하면 링크를 거칠 수 없으니 글자만 본다. (코드의 낱말마다 링크를 풀면 느리다) */
-  private isPlainWord(folder: string, text: string): boolean {
-    if (/[\\/.~:]/.test(text) || isSettingsName(text)) return false
-    const names = this.listed.get(folder) ?? namesIn(folder)
-    this.listed.set(folder, names)
-    return !names.has(foldName(text))
-  }
-
   private isSettings(folder: string, path: string): boolean {
-    if (this.isPlainWord(folder, path) && !this.isInSettings(folder)) return false
+    // 그 폴더에 없는 이름은 링크를 거칠 수 없으니 글자만 본다
+    if (!isSettingsName(path) && this.names.lacks(folder, path) && !this.isInSettings(folder)) return false
     const key = `${folder}\0${path}`
     const known = this.known.get(key) ?? isSettingsPath(this.projectPath, folder, path)
     this.known.set(key, known)
@@ -208,14 +202,6 @@ export class CommandEffects {
 
   private isTop(path: string): boolean {
     return isUnder(this.projectPath, realPathOf(path) ?? path) || isUnder(realPathOf(this.projectPath) ?? this.projectPath, realPathOf(path) ?? path)
-  }
-}
-
-function namesIn(folder: string): ReadonlySet<string> {
-  try {
-    return new Set(readdirSync(folder).map(foldName))
-  } catch {
-    return new Set()
   }
 }
 

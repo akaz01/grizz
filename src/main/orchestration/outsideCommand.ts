@@ -4,6 +4,7 @@ import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
 import { CommandEffects, type Effect } from './commandEffects'
+import { FolderNames } from './folderNames'
 import { runsInput } from './commandWords'
 import { BRANCHES, givesOnlyNames, isInterpreter, isOutsideCall, LEADS, SHELLS, WRAPPERS } from './outsideNames'
 import { globLeaves, isInsideProject, landsInside, MAX_ENTRIES, pathOf, type Budget } from './projectBounds'
@@ -94,6 +95,8 @@ const bitsOf = (text: string): string[] => text.split(/[\s"'`;|&(){}<>=,]+/).fil
 export class CommandWalk {
   private readonly seen = new Map<string, boolean>()
   private readonly effects: CommandEffects
+  private readonly names = new FolderNames()
+  private readonly insides = new Map<string, boolean>()
 
   constructor(
     private readonly place: Place,
@@ -284,6 +287,12 @@ export class CommandWalk {
     return pieces.some((piece) => folders.some((folder) => this.pieceLeaves(piece, folder)))
   }
 
+  private isInside(folder: string): boolean {
+    const known = this.insides.get(folder) ?? isInsideProject(this.place.projectPath, folder)
+    this.insides.set(folder, known)
+    return known
+  }
+
   /** 같은 글은 한 번만 확인하고, 확인할 것이 너무 많으면 묻는다 (판정하는 동안 앱이 멈춘다) */
   private pieceLeaves(piece: string, folder: string): boolean {
     const key = `${folder}\0${piece}`
@@ -292,7 +301,8 @@ export class CommandWalk {
     this.budget.left -= 1
     if (this.budget.left < 0) return true
     const path = pathOf(piece, this.place.shell)
-    const isOutside = path !== null && !landsInside(this.place.projectPath, folder, path)
+    // 그 폴더에 없는 이름은 그 폴더에 새로 생길 이름이다
+    const isOutside = path !== null && !(this.isInside(folder) && this.names.lacks(folder, path)) && !landsInside(this.place.projectPath, folder, path)
     this.seen.set(key, isOutside)
     return isOutside
   }
