@@ -1,4 +1,5 @@
 // 우편함: mterm 쪽이 요청 파일을 두면 메인 쪽이 서명을 확인하고 답 파일을 쓰는지, 실제 폴더로 확인한다.
+import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
   existsSync,
@@ -244,6 +245,15 @@ describe('우편함', () => {
       expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), 2500)).toMatchObject({ ok: true })
       await expect.poll(() => readdirSync(mailbox).filter((name) => /^0.*\.req$/.test(name)).length, { timeout: 8000 }).toBe(0)
     }, 15_000)
+
+    it('읽을 수 없는 요청이나 남의 새 요청이 한 번에 볼 수보다 많아도 내 요청을 처리한다', async () => {
+      const { project, token, mailbox } = setup()
+      mkdirSync(mailbox, { recursive: true })
+      for (let index = 0; index < 2100; index++) writeFileSync(join(mailbox, `0${index.toString(16).padStart(31, '0')}.req`), index < 60 ? 'x' : signedLine(token, 'ping', { tabId: 'someone-else' }))
+      // 모두에게 읽기를 막는다 (Everyone의 번호)
+      execFileSync('icacls', [join(mailbox, `${'0'.repeat(30)}*.req`), '/deny', '*S-1-1-0:(RD)', '/q'], { stdio: 'ignore', windowsHide: true })
+      expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), 6000)).toMatchObject({ ok: true })
+    }, 20_000)
 
     it('요청을 쓰기 전에, 폴더가 밖을 가리키는 링크면 그곳에 아무것도 만들지 않는다', async () => {
       const { elsewhere, mailbox } = prepared()

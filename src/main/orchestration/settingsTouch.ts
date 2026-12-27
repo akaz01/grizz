@@ -67,7 +67,10 @@ const has = (args: readonly string[], shape: RegExp): boolean => args.some((arg)
 const countNames = (args: readonly string[], valued = /(?!)/): number => args.filter((arg, index) => (arg === '-' || !arg.startsWith('-')) && !valued.test(args[index - 1] ?? '')).length
 
 function isReadingGit(args: readonly string[]): boolean {
-  const { sub, rest } = gitParts(args)
+  const { sub, rest: given } = gitParts(args)
+  // -- 뒤는 옵션처럼 보여도 파일 이름이다
+  const end = given.indexOf('--')
+  const rest = end < 0 ? given : given.slice(0, end)
   if (sub === 'rm') return rest.includes('--cached')
   if (sub === 'restore') return has(rest, /^(?:--staged|-S)$/) && !has(rest, /^(?:--worktree|-[A-Za-z]*W)/)
   return GIT_READERS.has(sub) && !has(rest, /^--output/)

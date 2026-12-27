@@ -31,7 +31,7 @@ const BRINGS_FILES: ReadonlySet<string> = new Set('clone submodule pull merge re
 const areFilesThere = (names: readonly string[], folders: readonly string[]): boolean => names.length > 0 && names.every((name) => folders.every((folder) => isFileThere(win32.resolve(folder, name))))
 
 function bringsFiles({ name, args }: Program, folders: readonly string[]): boolean {
-  if (name === 'gh') return args[1] === 'clone' || args[1] === 'checkout' || args.some((arg) => arg.startsWith('--clone'))
+  if (name === 'gh') return args[1] === 'clone' || args[1] === 'checkout' || (args[0] === 'repo' && args.some((arg) => /^(?:--clone|-[A-Za-z]*c)/.test(arg)))
   if (name !== 'git') return false
   const { sub, rest } = gitParts(args)
   if (sub === 'stash') return ['pop', 'apply', 'branch'].includes(rest[0])

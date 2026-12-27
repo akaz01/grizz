@@ -21,6 +21,8 @@ const CHECK_INTERVAL_MS = 1000
 // 가져가지 않은 응답·쓰다 만 파일은 이만큼 지나면 지운다.
 const STALE_MS = 60_000
 const MAX_FILES_PER_SCAN = 50
+/** 읽지 못한 요청을 다시 열어 보기까지 */
+const RETRY_MS = 1000
 /** 한 번에 열어 보는 요청의 최대 수 (남의 요청은 그대로 두므로 처리한 수에 들지 않는다) */
 const MAX_REQUESTS_SEEN = 2000
 // 설치판과 Store판이 같은 프로젝트를 함께 열었을 때: 모르는 탭의 요청은 주인이 가져가게 이만큼 두었다가, 그대로면 거절한다.
@@ -39,8 +41,8 @@ interface WatchedMailbox {
   timer: ReturnType<typeof setInterval>
   isScanning: boolean
   needsRescan: boolean
-  /** 요청이 아주 많을 때 다음에 볼 자리 */
-  seen: number
+  /** 두고 온 요청들과, 다시 열어 볼 때 */
+  later: Map<string, number>
 }
 
 /** 링크(심볼릭 링크·정션)로 다른 곳을 가리키는 폴더면 쓰지 않는다. (엉뚱한 곳의 파일을 지우지 않게) */
@@ -110,7 +112,7 @@ export class ControlMailboxes {
       timer: setInterval(() => this.tick(dir, entry), CHECK_INTERVAL_MS),
       isScanning: false,
       needsRescan: false,
-      seen: 0
+      later: new Map()
     }
     entry.timer.unref()
     this.watched.set(dir, entry)
@@ -151,13 +153,19 @@ export class ControlMailboxes {
         const names = entries.filter((item) => !item.isDirectory()).map((item) => item.name)
         // 쓸데없는 것이 앞에 많아도 진짜 요청이 밀리지 않게, 처리한 것만 센다
         let handled = 0
+        // 남의 묵은 요청을 거절하느라 내 요청이 밀리지 않게 따로 센다
+        let refused = 0
+        // 두고 온 것(남의 새 요청, 지금 읽을 수 없는 것)은 때가 될 때까지 다시 열지 않는다: 뒤의 진짜 요청이 밀리거나 CPU를 계속 쓰지 않게
+        const now = Date.now()
         const requests = names.filter((item) => REQUEST_FILE.test(item))
-        // 다 보지 못할 만큼 많으면 다음에는 이어서 본다
-        const start = requests.length > MAX_REQUESTS_SEEN ? entry.seen % requests.length : 0
-        entry.seen = start + MAX_REQUESTS_SEEN
-        for (const name of [...requests.slice(start), ...requests.slice(0, start)].slice(0, MAX_REQUESTS_SEEN)) {
+        const there = new Set(requests)
+        entry.later = new Map([...entry.later].filter(([name, time]) => time > now && there.has(name)))
+        for (const name of requests.filter((item) => !entry.later.has(item)).slice(0, MAX_REQUESTS_SEEN)) {
           if (handled >= MAX_FILES_PER_SCAN) break
-          if (await this.handleRequest(dir, REQUEST_FILE.exec(name)?.[1] ?? '')) handled++
+          const outcome = await this.handleRequest(dir, REQUEST_FILE.exec(name)?.[1] ?? '', refused < MAX_FILES_PER_SCAN)
+          if (outcome === 'mine') handled++
+          else if (outcome === 'foreign') refused++
+          else entry.later.set(name, outcome)
         }
         for (const name of names.filter((item) => LEFTOVER_FILE.test(item)).slice(0, MAX_FILES_PER_SCAN)) await this.removeIfStale(join(dir, name))
       } while (entry.needsRescan)
@@ -166,27 +174,30 @@ export class ControlMailboxes {
     }
   }
 
-  /** 요청 하나를 가져간다. 남의 것이라 두었거나 이미 없으면 false */
-  private async handleRequest(dir: string, id: string): Promise<boolean> {
+  /** 요청 하나를 가져간다. 남의 것이라 두었거나 읽지 못했으면 다시 열어 볼 때를 돌려준다. canRefuse: 남의 묵은 요청을 지금 거절해도 되는지 */
+  private async handleRequest(dir: string, id: string, canRefuse: boolean): Promise<'mine' | 'foreign' | number> {
     const requestPath = join(dir, `${id}.req`)
     let line: string | null
+    let isForeign = false
     try {
       const request = await readRequest(requestPath)
       if (!request) {
         await rm(requestPath, { force: true }) // 링크면 링크만 지워진다
-        return true
+        return 'foreign'
       }
       line = request.line
       // 고친 시각이 미래로 적힌 것은 기다려 주지 않는다: 그대로 두면 끝없이 남는다
       const isFresh = Math.abs(Date.now() - request.modifiedAt) < FOREIGN_GRACE_MS
-      if (line !== null && isFresh && this.verifier.isForeign(line)) return false
+      isForeign = line !== null && this.verifier.isForeign(line)
+      if (isForeign && isFresh) return request.modifiedAt + FOREIGN_GRACE_MS
+      if (isForeign && !canRefuse) return Date.now() + RETRY_MS
       await rm(requestPath, { force: true })
     } catch {
-      return false // 이미 처리했거나 지워졌다.
+      return Date.now() + RETRY_MS // 이미 지워졌거나, 쓰는 중이거나, 읽을 수 없다.
     }
     // 답이 늦는 요청(`mterm wait`)이 다른 요청을 막지 않게, 기다리지 않고 따로 처리한다.
     void this.reply(dir, id, line)
-    return true
+    return isForeign ? 'foreign' : 'mine'
   }
 
   private async reply(dir: string, id: string, line: string | null): Promise<void> {

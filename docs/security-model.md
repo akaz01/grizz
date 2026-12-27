@@ -50,7 +50,7 @@ Outside means outside after following links, `..`, `~`, other drives, network fo
 - **Code inside tests, builds and the app you are working on.** `npm test`, `npm run build` and `npm run dev` run your project's code, including code the AI just wrote. Auto-accept asks if the command written in `package.json` changed, but does not look inside the code. The same goes for `make`, Gradle, Cargo, Turbo and similar tools.
 - **What your project's own scripts do.** “Accept everything” runs scripts and installed tools in the project without asking. Grizz checks the paths written in the command, not what the script opens. A script can still reach outside the project.
 - **What you already allowed in the AI tool itself.** If your own Claude Code settings allow a file tool everywhere, Claude does not ask Grizz about it.
-- **Tools from MCP servers.** Grizz looks for outside paths written in the request. It cannot know what the server does by itself.
+- **Tools from MCP servers.** Grizz looks for outside paths written in the request, and for settings inside a folder that a tool seems to delete, move or copy. It judges that by the tool's name, so it can miss a tool with an unusual name. It cannot know what the server does by itself.
 - **Files a script loads.** Grizz checks the script being run, not the other files it imports. For `npm run`, it follows the scripts and files named in `package.json` as far as it can recognise them.
 - **Settings that arrive through git.** Writing to `.claude` and the other settings above asks, but `git pull`, `git merge`, `git checkout` and `git stash pop` don't, even when the commits they bring in change those files. Look at the changes before you pull from someone you don't know.
 - **Secrets in a pull request.** Auto-accept does not ask before `gh pr diff`: Grizz cannot tell what a pull request contains without asking GitHub.
@@ -117,7 +117,7 @@ Orchestrator에 적용됩니다. 일꾼은 무엇을 고르든 늘 그 AI 도구
 - **시험, 빌드, 만들고 있는 앱이 실행하는 코드.** `npm test`, `npm run build`, `npm run dev`는 AI가 방금 쓴 코드까지 프로젝트의 코드를 실행합니다. 자동 수락은 `package.json`에 적힌 명령이 바뀌면 묻지만, 코드의 속은 보지 않습니다. `make`, Gradle, Cargo, Turbo 같은 도구도 같습니다.
 - **프로젝트 안의 스크립트가 하는 일.** “모두 자동 수락”은 프로젝트의 스크립트와 설치된 도구를 묻지 않고 실행합니다. 명령에 적힌 경로는 보지만, 스크립트가 무엇을 여는지는 보지 않습니다. 스크립트는 프로젝트 밖에 닿을 수 있습니다.
 - **AI 도구에 직접 허락해 둔 것.** 내 Claude Code 설정에 파일 도구를 어디서나 허락해 두었다면, Claude는 그것을 Grizz에 묻지 않습니다.
-- **MCP 서버의 도구.** 요청에 적힌 밖의 경로는 찾지만, 서버가 스스로 무엇을 하는지는 알 수 없습니다.
+- **MCP 서버의 도구.** 요청에 적힌 밖의 경로와, 폴더를 지우거나 옮기거나 베끼는 도구라면 그 속의 설정을 찾습니다. 어떤 도구인지는 이름으로 짐작하므로 이름이 특이한 도구는 놓칠 수 있습니다. 서버가 스스로 무엇을 하는지는 알 수 없습니다.
 - **스크립트가 불러오는 파일.** 실행하는 스크립트만 보고, 그것이 불러오는 다른 파일은 보지 않습니다. `npm run`은 `package.json`에 적힌 스크립트와 파일을 알아볼 수 있는 만큼만 따라갑니다.
 - **git으로 들어오는 설정.** 위의 `.claude` 같은 설정을 고치는 명령은 묻지만, `git pull`, `git merge`, `git checkout`, `git stash pop`으로 받아 온 커밋이 그 파일을 바꾸는 것은 묻지 않습니다. 모르는 사람의 저장소에서 받을 때는 바뀐 내용을 먼저 보세요.
 - **Pull Request에 든 비밀.** 자동 수락은 `gh pr diff`를 묻지 않습니다. 무엇이 들었는지는 GitHub에 물어보지 않고는 알 수 없습니다.
