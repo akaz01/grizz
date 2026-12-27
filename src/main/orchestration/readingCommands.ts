@@ -1,5 +1,5 @@
 // 적힌 파일을 읽기만 하는 명령인지. 모르면 고친다고 본다.
-import { gitParts } from './commandWords'
+import { changesIndexOnly, gitParts } from './commandWords'
 
 const ONLY_READ: ReadonlySet<string> = new Set(
   'cat head tail grep egrep fgrep rg ag ls wc jq diff cmp file stat du test [ [[ cut nl bat column strings hexdump pwd echo printf print true false : which cksum shasum md5 md5sum sha256sum basename dirname realpath readlink cd for foreach select case'.split(' ')
@@ -11,10 +11,7 @@ const SED_PRINTS = /^(?:[\d,$;p\s]+|\/[^/]*\/(?:,(?:\/[^/]*\/|\d+|\$))?p|\d+,\/[
 function gitReads(args: readonly string[]): boolean {
   const { sub, rest } = gitParts(args)
   if (args.some((arg) => arg.startsWith('--output'))) return false
-  // 파일은 두고 커밋할 목록만 바꾼다
-  if (sub === 'rm') return rest.includes('--cached')
-  if (sub === 'restore') return rest.some((arg) => /^(?:--staged|-S)$/.test(arg)) && !rest.some((arg) => /^(?:--worktree|-W)$/.test(arg))
-  return GIT_READS.has(sub)
+  return GIT_READS.has(sub) || changesIndexOnly(sub, rest)
 }
 
 /** 한 줄 바꾸기. 끝에 w 나 e 가 붙으면 파일에 쓰거나 명령을 돌린다 */

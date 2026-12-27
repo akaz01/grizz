@@ -40,6 +40,16 @@ describe('Windows 검토에서 나온 우회', () => {
     expect(asking(['git clean -n', 'git clean -nd', 'git clean -fdn docs', 'git clean -ne x', 'git clean --dry-run -fd', 'git clean -fd src', 'git clean -fd -e docs web', 'git rm -r --cached docs'])).toEqual([])
   })
 
+  it('-- 뒤의 이름을 옵션으로 읽지 않는다', () => {
+    expect(
+      passing([
+        'git restore docs/.claude/settings.json -- --staged', 'git restore -- docs/.claude/settings.json --staged', 'git restore -s HEAD~1 -- .npmrc -S', 'git restore --staged --no-staged .npmrc', 'git restore --staged --work .npmrc', 'git restore -s --staged .npmrc', 'git restore -SW .npmrc', 'git rm -- .npmrc --cached',
+        'git restore -- newlink --staged && cat newlink/a', 'git restore --staged --no-staged newlink && cat newlink/a', 'git checkout -- newlink -b && cat newlink/a', 'git reset --ha && cat newlink/a'
+      ])
+    ).toEqual([])
+    expect(asking(['git restore --staged .npmrc', 'git restore -S docs/.claude', 'git restore --staged src/a.ts && cat newname/a', 'git restore -S -- .npmrc', 'git rm --cached .npmrc', 'git checkout -b feature && cat newname/a', 'git reset HEAD src/a.ts && cat newname/a', 'git restore src/a.ts'])).toEqual([])
+  })
+
   it('git의 특별한 경로와 submodule, restore 뒤의 새 이름', () => {
     expect(
       passing([

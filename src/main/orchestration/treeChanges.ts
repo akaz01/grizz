@@ -3,7 +3,7 @@
 import { lstatSync } from 'node:fs'
 import { IS_MAC } from '../../shared/platform'
 import { hostPath } from '../hostPath'
-import { gitParts, shellProgram } from './commandWords'
+import { changesIndexOnly, gitParts, shellProgram, splitPaths } from './commandWords'
 import { isFormUnder } from './lineHistory'
 import { isInterpreter, SHELLS } from './outsideNames'
 import { matches } from './projectBounds'
@@ -26,11 +26,11 @@ export function changesTree(name: string, args: readonly string[], isFile: (path
       // 있는 파일만 되돌리면 새 이름은 생기지 않는다
       if (rest[0] === '--' && rest.length > 1 && rest.slice(1).every(isFile)) return false
       // 새 가지를 지금 자리에서 만들면 파일은 그대로다
-      return !(rest.some((arg) => /^-[bBcC]$|^--create$/.test(arg)) && plain.length === 1)
+      return !(splitPaths(rest).options.some((arg) => /^-[bBcC]$|^--create$/.test(arg)) && plain.length === 1)
     case 'restore':
-      return !(rest.some((arg) => /^(?:--staged|-S)$/.test(arg)) && !rest.some((arg) => /^(?:--worktree|-W)$/.test(arg)))
+      return !changesIndexOnly(sub, rest)
     case 'reset':
-      return rest.some((arg) => /^--(?:hard|merge|keep)$/.test(arg))
+      return rest.some((arg) => /^--(?:h|me|k)/.test(arg))
     case 'stash':
       return !/^(?:list|show|drop|clear|create|store)$/.test(plain[0] ?? '')
     case 'worktree':

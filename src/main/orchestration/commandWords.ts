@@ -17,6 +17,22 @@ export function gitParts(args: readonly string[]): { sub: string; rest: readonly
   return at < 0 ? { sub: '', rest: [] } : { sub: args[at], rest: args.slice(at + 1) }
 }
 
+/** -- 앞의 것과, -- 뒤의 경로들 (-- 뒤의 것은 --staged 라도 경로다) */
+export function splitPaths(rest: readonly string[]): { options: readonly string[]; paths: readonly string[] } {
+  const end = rest.indexOf('--')
+  return end < 0 ? { options: rest, paths: [] } : { options: rest.slice(0, end), paths: rest.slice(end + 1) }
+}
+
+/** git rm 과 git restore 가 파일은 두고 커밋할 목록만 바꾸는지. git은 줄여 쓴 이름(--work)도 듣는다 */
+export function changesIndexOnly(sub: string, rest: readonly string[]): boolean {
+  const { options } = splitPaths(rest)
+  if (sub === 'rm') return options.includes('--cached') && !options.some((arg) => arg.startsWith('--no-c'))
+  // -s 뒤의 것은 어느 커밋에서 가져올지다
+  const own = options.filter((_arg, index) => !/^(?:-[A-Za-z]*s|--so[a-z]*)$/.test(options[index - 1] ?? ''))
+  const has = (shape: RegExp): boolean => own.some((arg) => shape.test(arg))
+  return sub === 'restore' && has(/^(?:--staged|-S)$/) && !has(/^(?:--w|--no-st|-[A-Za-z]*W)/)
+}
+
 const EXCLUDES = /^--(?:exclude|exclude-dir|ignore|ignore-pattern)$/
 const EXCLUDES_INLINE = /^--(?:exclude|exclude-dir|ignore|ignore-pattern)=/
 /** 그 명령에서만 "빼라"는 뜻인 짧은 옵션 */

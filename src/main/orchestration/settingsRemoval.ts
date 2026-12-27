@@ -1,6 +1,6 @@
 // 폴더째(또는 git의 무늬로) 지우거나 옮기는 것 속에 묻는 규칙을 정하는 설정이 들었는지 볼 자리들.
 import { hostPath } from '../hostPath'
-import { copyParts, first, gitParts, isOption, skipsOf, splitExcluded, textsOf, type EffectWord } from './commandWords'
+import { changesIndexOnly, copyParts, first, gitParts, isOption, skipsOf, splitExcluded, splitPaths, textsOf, type EffectWord } from './commandWords'
 import { REMOVERS } from './outsideNames'
 import { matches } from './projectBounds'
 import { gitFolder } from './treeChanges'
@@ -26,12 +26,6 @@ function gitRemoval(spec: string, folder: string, projectPath: string): Removal 
   // git은 .. 과 // 와 전체 경로를 정리한 뒤에 견준다: 그런 무늬는 고르지 않고 모두 맞는 것으로 본다
   if (/[[\\]|\/\/|(?:^|\/)\.{1,2}(?:\/|$)|^\/|^[A-Za-z]:/.test(plain)) return { top: base }
   return { top: base, picks: (path) => matches(plain, hostPath.relative(folder, path).replaceAll('\\', '/')) }
-}
-
-/** -- 앞의 옵션과, 경로로 적은 것들 (-- 뒤의 것은 -n 이라도 경로다) */
-function splitPaths(rest: readonly string[]): { options: readonly string[]; paths: readonly string[] } {
-  const end = rest.indexOf('--')
-  return end < 0 ? { options: rest, paths: [] } : { options: rest.slice(0, end), paths: rest.slice(end + 1) }
 }
 
 /** git이 모르는 파일을 지우는 곳들. 보여 주기만 하면(-n) 빈 목록. -e 뒤의 글자는 빼라는 이름이다: -en 은 n 을 빼고 지운다 */
@@ -80,7 +74,7 @@ export function removalsOf(name: string, words: readonly EffectWord[], folder: s
     // git에 넣지 않은 설정까지 치운다. 되돌리지 못하면 사라진다
     if (sub === 'stash') return stashedPlaces(rest).map((spec) => (spec === '' ? { top: projectPath } : gitRemoval(spec, gitFolder(args, folder), projectPath)))
     const { options, paths } = splitPaths(rest)
-    if (sub !== 'mv' && (sub !== 'rm' || (options.includes('--cached') && !options.some((arg) => arg.startsWith('--no-c'))))) return []
+    if (sub !== 'mv' && (sub !== 'rm' || changesIndexOnly(sub, rest))) return []
     if (rest.some((arg) => arg.startsWith('--pathspec-from-file'))) return null
     const specs = [...options.filter((arg) => !arg.startsWith('-')), ...paths]
     const from = gitFolder(args, folder)
