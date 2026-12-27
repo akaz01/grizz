@@ -36,6 +36,16 @@ it.each(['gitbash', 'powershell', 'cmd'] as const)('git: 옵션처럼 적은 이
   expect(asking(['git rm -r --cached docs', 'git clean -nd', 'git rm -r web'], shell)).toEqual([])
 })
 
+it('git: 뒤집거나 줄여 쓴 옵션, 옵션의 값과 -- 뒤의 이름을 옵션으로 읽지 않는다', () => {
+  expect(passing(['git restore --staged --no-staged .npmrc', 'git restore --staged --work .npmrc', 'git restore -s --staged .npmrc', 'git restore --source --staged .npmrc', 'git restore -SW .npmrc', 'git rm -r docs --cache', 'git log --output .npmrc', 'git diff --output=.npmrc'])).toEqual([])
+  // 링크를 만들 수 있는 저장소: 새 가지를 만든 것으로 잘못 보면 받아 온 링크를 놓친다
+  write('shop/.git/config', '[core]\n\tsymlinks = true\n')
+  const brought = ['git checkout -- newlink -b && cat newlink/a', 'git checkout x -- -b && cat newlink/a', 'git switch x -- -c && cat newlink/a', 'git checkout -b y origin/x && cat newlink/a', 'git checkout --orphan y x && cat newlink/a', 'git checkout -B y x && cat newlink/a', 'git checkout -fb y x && cat newlink/a']
+  expect(passing(brought)).toEqual([])
+  expect(asking(['git checkout -b y && cat > src/b.ts <<\'E\'\na\nE'])).toEqual([])
+  write('shop/.git/config', '[core]\n\tsymlinks = false\n')
+})
+
 describe('같은 줄에서 받은 저장소의 속', () => {
   it('Git Bash', () => {
     const full = shop.replaceAll('\\', '/')

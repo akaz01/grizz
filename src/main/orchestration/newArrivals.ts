@@ -69,8 +69,8 @@ function forbidsLinks(config: string): boolean {
   return /^\s*\[core\]\s*$/i.test(section)
 }
 
-/** 지금 있는 곳에서 새 가지를 만들면 파일은 그대로다 */
-const isMakingBranch = (rest: readonly string[]): boolean => rest.some((arg) => /^(?:-[bBcC]|--(?:create|force-create|orphan))$/.test(arg)) && rest.filter((arg) => !arg.startsWith('-')).length === 1
+/** 지금 있는 곳에서 새 가지를 만들면 파일은 그대로다. (-- 가 있으면 그 뒤의 -b 는 파일 이름이고, 가지를 만드는 것이 아니다) */
+const isMakingBranch = (rest: readonly string[]): boolean => !rest.includes('--') && rest.some((arg) => /^(?:-[bBcC]|--(?:create|force-create|orphan))$/.test(arg)) && rest.filter((arg) => !arg.startsWith('-')).length === 1
 
 /** 이미 있는 파일의 글이 이 명령 뒤에 달라졌을 수 있는지 */
 function mayChangeFiles(program: Program): boolean {
