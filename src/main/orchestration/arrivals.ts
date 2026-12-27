@@ -49,12 +49,16 @@ export function fetchedPlaces(name: string, args: readonly string[]): string[] |
     if (sub === 'worktree' && rest[0] === 'add') return rest.slice(1).filter((arg, index) => !arg.startsWith('-') && !/^(?:-[bB]|--reason)$/.test(rest[index]))
     return sub === 'submodule' && rest.includes('add') ? placesNamed(rest) : null
   }
-  // gh repo fork 이름 --clone
   if (name === 'gh' && /^(?:run|release) download$/.test(args.slice(0, 2).join(' '))) {
     const at = args.findIndex((arg) => /^(?:-D|--dir|-O|--output)$/.test(arg))
     return [at >= 0 ? (args[at + 1] ?? '.') : (args.find((arg) => /^--(?:dir|output)=/.test(arg))?.replace(/^[^=]*=/, '') ?? valueOf(args, '-D') ?? '.')]
   }
-  if (name === 'gh') return args.includes('clone') ? placesNamed(args.slice(args.indexOf('clone') + 1)) : args.includes('fork') && args.some((arg) => arg.startsWith('--clone')) ? placesNamed(args.slice(args.indexOf('fork') + 1)) : null
+  if (name === 'gh') {
+    // gh repo clone 이름, gh repo fork 이름 --clone, gh repo create(new) 이름 -c
+    const isCloning = args.some((arg) => /^(?:--clone(?:=|$)|-[A-Za-z]*c)/.test(arg))
+    const at = args.findIndex((arg) => arg === 'clone' || (isCloning && /^(?:fork|create|new)$/.test(arg)))
+    return at < 0 ? null : placesNamed(args.slice(at + 1))
+  }
   if (['tar', 'bsdtar', 'gtar'].includes(name)) {
     if (!extractsTar(args)) return null
     return tarFolders(args)
@@ -120,5 +124,7 @@ export const looksOnly = (name: string): boolean => LOOKS_ONLY.has(name)
 
 /** 받은 파일의 속을 열지 않거나, 스스로 무엇을 열지 정하는 프로그램 (한계: docs/security-model.md) */
 const LEAVES_CLOSED: ReadonlySet<string> = new Set('cd ls rm rimraf trash rmdir mkdir echo printf print true false : test [ pwd git gh npm npx pnpm yarn bun bunx make cargo go docker tree for'.split(' '))
+/** 받을 곳이나 읽을 곳을 옵션으로 받는 도구: npx vite build --outDir=t/l */
+export const takesPlaces = (name: string): boolean => /^(?:gh|npm|npx|pnpm|yarn|bun|bunx|g?make|cargo|go|docker)$/.test(name)
 export const opensArrived = (name: string, args: readonly EffectWord[]): boolean =>
   name === 'find' ? textsOf(args).some((arg) => /^-(?:exec|execdir|ok|okdir|fprint.*)$/.test(arg)) : !LEAVES_CLOSED.has(name) || (name === 'git' && ['apply', 'am'].includes(gitParts(args.map(first)).sub))

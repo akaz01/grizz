@@ -220,6 +220,41 @@ describe('우편함', () => {
     expect((await sendViaMailbox(mailbox, signedLine(token, 'status'), 5000)).ok).toBe(true)
   })
 
+  it('남의 새 요청이나 읽을 수 없는 요청이 2,000개 넘게 있어도 진짜 요청을 처리한다', async () => {
+    const { token, mailbox } = setup()
+    mkdirSync(mailbox, { recursive: true })
+    const foreign = signedLine(token, 'status', { tabId: 'someone-else' })
+    // 계속 새로 고쳐 쓰는 것처럼, 처음 확인하는 동안에는 모두 방금 쓴 요청이다
+    const soon = new Date(Date.now() + 2_500)
+    for (let index = 0; index < 2_500; index += 1) {
+      const path = join(mailbox, `0${String(index).padStart(31, '0')}.req`)
+      writeFileSync(path, foreign, { mode: index % 2 === 0 ? 0o600 : 0o000 })
+      utimesSync(path, soon, soon)
+    }
+    expect((await sendViaMailbox(mailbox, signedLine(token, 'status'), 3000)).ok).toBe(true)
+  }, 20_000)
+
+  it('남의 요청을 다 읽는 데 오래 걸려도 앞의 것만 되풀이하지 않고, 새로 온 진짜 요청을 먼저 처리한다', async () => {
+    const { token, mailbox } = setup()
+    mkdirSync(mailbox, { recursive: true })
+    // 읽기가 느린 컴퓨터: 다 읽는 데 다시 읽기까지의 시간(3초)보다 오래 걸린다
+    type Handler = { handleRequest: (dir: string, id: string) => Promise<boolean> }
+    const handler = ControlMailboxes.prototype as unknown as Handler
+    const original = handler.handleRequest
+    let reads = 0
+    const spy = vi.spyOn(handler, 'handleRequest').mockImplementation(async function (this: Handler, dir, id) {
+      if (!id.startsWith('00000')) return original.call(this, dir, id)
+      reads += 1
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      return false
+    })
+    cleanups.push(() => spy.mockRestore())
+    for (let index = 0; index < 4_000; index += 1) writeFileSync(join(mailbox, `${String(index).padStart(32, '0')}.req`), '')
+    await new Promise((resolve) => setTimeout(resolve, 7_000))
+    expect(reads).toBeGreaterThanOrEqual(4_000)
+    expect((await sendViaMailbox(mailbox, signedLine(token, 'status'), 5000)).ok).toBe(true)
+  }, 40_000)
+
   it('우편함 폴더가 다른 곳을 가리키는 링크(정션)면 처리하지 않는다', async () => {
     const { project, token } = setup()
     const elsewhere = mkdtempSync(join(tmpdir(), 'mterm-elsewhere-'))

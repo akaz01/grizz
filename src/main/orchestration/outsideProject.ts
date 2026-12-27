@@ -4,13 +4,13 @@ import { existsSync } from 'node:fs'
 import { CLAUDE_COMMAND_TOOLS, CLAUDE_SHELL_TOOLS } from '../../shared/controlCommandLine'
 import type { ShellKind } from '../../shared/ipc'
 import { IS_MAC } from '../../shared/platform'
-import { hostPath } from '../hostPath'
+import { hostPath, realPathOf } from '../hostPath'
 import { OUTSIDE_NAMES } from './outsideNames'
 import { CommandWalk, MAX_COMMAND, type Reach } from './outsideCommand'
 import { FolderNames } from './folderNames'
 import { MAX_TREE_ENTRIES, treeLeaves } from './linkReach'
 import { isSettingsPath, namesSettings } from './settingsPlaces'
-import { globLeaves, isInsideProject, landsInside, pathOf } from './projectBounds'
+import { globLeaves, isInsideProject, landsInside, matches, pathOf } from './projectBounds'
 
 export { isInsideProject } from './projectBounds'
 
@@ -109,10 +109,30 @@ const RUNS_COMMANDS = /(?:^|_)(?:run|exec|execute|shell|bash|terminal)(?:_|$)/i
 const isPathField = (key: string): boolean => /path|file|dir|folder|dest|target|source|^(?:to|from|src|dst|uri|cwd|root|out|output)$/i.test(key)
 /** 폴더째 옮기거나 베끼거나 지우는 도구 (mcp__fs__move_directory) */
 const REMOVES = /move|rename|copy|delete|remove|rmdir|trash|unlink|clear|empty|clean/i
+/** 짧거나 다른 낱말에도 들어 있어, 낱말 전체가 같을 때만 보는 이름 (async 와 dropbox 는 아니다) */
+const REMOVING_WORDS = /^(?:destroy|purge|wipe|erase|rimraf|rmtree|deltree|rm|del|prune|drop|replace|overwrite|extract|unzip|untar|unpack|decompress|cp|mv)$/i
+/** 받는 폴더에만 있는 것을 지워 똑같이 맞추는 도구 */
+const MIRRORING_WORDS = /^(?:sync|dirsync|synchronize|mirror|rsync|robocopy)$/i
+/** 보여 주기만 하는 도구: 첫 낱말이 이것이거나 status 로 끝난다 (list_directory, sync_status) */
+const SHOWS_ONLY = /^(?:list|get|read|info|show|search|find|view|check|describe|stat|status)$/i
+/** 이름이 다른, 지울 것이 드는 칸 */
+const NAMED_FIELD = /^(?:args|items?|names?|entry|entries|location|locations|local|remote|)$/i
+/** 무늬가 고를 수 있는 숨은 이름들 */
+const HIDDEN_NAMES: readonly string[] = ['.git', '.claude', '.codex', '.gemini', '.agents', '.mcp.json', '.npmrc']
+/** 이름을 고르는 무늬: 별표, 갈래 {a,b}, 글자 묶음 [ab], !(a), (a|b). 이름에 흔한 (1) 은 아니다 */
+const PICKS_NAMES = /[*?[{]|[@!+]\(|\([^()|]*\|/
+/** 받는 곳을 적는 칸 */
+const TARGET_FIELD = /^(?:dest|destination|target|to|dst|output)[_-]?(?:path|dir|directory|folder|root)?$/i
 /** 이보다 긴 글은 경로가 아니다 */
 const MAX_PATH_TEXT = 1_024
 /** 모르는 도구의 입력에서 보는 글의 수와, 디스크에서 따라가 보는 경로 조각의 수. 넘으면 묻는다 (Windows는 디스크가 더 느리다) */
 const [MAX_INPUT_TEXTS, MAX_INPUT_PARTS] = [30_000, IS_MAC ? 8_000 : 2_500]
+
+/** 점으로 시작하는 무늬(.*, .{git,x}, [.]git)가 저장소나 설정을 고를 수 있는지 */
+function picksHidden(path: string): boolean {
+  const pieces = [...path.split(/[\\/]+/), ...path.split(/[\\/{},|()]+/)].filter((piece) => /^[.[]/.test(piece) && PICKS_NAMES.test(piece))
+  return pieces.map((piece) => piece.replace(/\{[^{}]*\}|[@!+]\([^()]*\)/g, '*').replace(/\[[^\]]*\]/g, '?')).some((pattern) => HIDDEN_NAMES.some((name) => matches(pattern, name)))
+}
 
 /** 모르는 도구(MCP 등)의 입력에 프로젝트 밖의 경로나, 밖을 건드리는 명령이 있는지 */
 class ToolInput {
@@ -121,12 +141,22 @@ class ToolInput {
   private readonly trees = { left: MAX_TREE_ENTRIES }
   private texts = MAX_INPUT_TEXTS
   private parts = MAX_INPUT_PARTS
+  private readonly isMirroring: boolean
+  private readonly isRemoving: boolean
 
   constructor(
     private readonly toolName: string,
     private readonly projectPath: string,
     private readonly shell: ShellKind
-  ) {}
+  ) {
+    const wordsOf = (text: string): string[] => text.split(/[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean)
+    // 서버의 이름은 보여 주는 도구인지 정하지 않는다: mcp__sync__list_directory 는 보여 준다
+    const own = wordsOf(toolName.replace(/^mcp__.*?__/, ''))
+    const isShowing = SHOWS_ONLY.test(own[0] ?? '') || /^status$/i.test(own.at(-1) ?? '')
+    const words = wordsOf(toolName)
+    this.isMirroring = !isShowing && words.some((word) => MIRRORING_WORDS.test(word))
+    this.isRemoving = this.isMirroring || REMOVES.test(toolName) || (!isShowing && words.some((word) => REMOVING_WORDS.test(word)))
+  }
 
   leaves(value: unknown, key = '', depth = 0): boolean {
     if (depth > MAX_INPUT_DEPTH) return true
@@ -134,43 +164,67 @@ class ToolInput {
     if (typeof value !== 'object' || value === null) return false
     if (Array.isArray(value)) return value.some((item) => this.leaves(item, key, depth + 1))
     // 칸의 이름이 경로인 도구도 있다: { files: { 'src/a.ts': '…' } }
-    return Object.entries(value).some(([name, item]) => (/[\\/.~]/.test(name) && this.textLeaves(name, 'path')) || this.leaves(item, name, depth + 1))
+    return Object.entries(value).some(([name, item]) => (this.isNamedPath(name) && this.textLeaves(name, 'path')) || this.leaves(item, name, depth + 1))
+  }
+
+  /** 지우는 도구는 { docs: true } 처럼 있는 폴더의 이름만으로도 고른다 */
+  private isNamedPath(name: string): boolean {
+    return /[\\/.~]/.test(name) || (this.isRemoving && (PICKS_NAMES.test(name) || !this.names.lacks(this.projectPath, name)))
   }
 
   private textLeaves(value: string, key: string): boolean {
     this.texts -= 1
     if (this.texts < 0) return true
     if (isCommandField(key) || (RUNS_COMMANDS.test(this.toolName) && /^input$/i.test(key))) return commandLeavesProject(value, this.shell, this.projectPath)
-    const text = value.trim()
+    // 받는 곳을 비워 두면 맨 위 폴더다
+    const text = value.trim() || (this.isRemoving && TARGET_FIELD.test(key) ? '.' : '')
     if (/^[$%]\w/.test(text)) return true
     // 여러 낱말로 된 글은 경로가 드는 칸이거나 경로로 시작할 때만 본다. 여러 줄이면 파일의 내용일 수 있다
     const isPath = isPathField(key) && (!text.includes('\n') || (/path|file|dir|folder/i.test(key) && text.length <= MAX_PATH_TEXT))
     if (/\s/.test(text) && !isPath && !/^(?:[~/\\]|\.\.|file:|[A-Za-z]:[\\/])/.test(text)) return false
+    const isPlace = isPathField(key) || NAMED_FIELD.test(key)
     return [text, text.replace(/^[^=/\\]*=/, '')].some((part) => {
       const path = pathOf(part, this.shell)
-      return path !== null && this.pathLeaves(path)
+      return path !== null && (this.picksLeave(path, isPlace) || this.pathLeaves(path, isPlace))
     })
   }
 
+  /** 별표나 {a,b} 로 고르면 그 앞의 폴더에서 무엇이 맞을지 모른다. 고칠 글에 든 괄호는 무늬가 아니다 */
+  private picksLeave(path: string, isPlace: boolean): boolean {
+    if (!this.removesAt(isPlace)) return false
+    const at = path.search(isPlace ? PICKS_NAMES : /[*?]/)
+    if (at < 0) return false
+    const folder = path.slice(0, Math.max(path.lastIndexOf('/', at), path.lastIndexOf('\\', at)) + 1) || '.'
+    return this.pathLeaves(folder, isPlace, true) || (isPlace && (path.split(/[\\/{},|()]+/).some((name) => namesSettings(name)) || picksHidden(path)))
+  }
+
+  /** 그 칸에 적힌 폴더를 통째로 바꾸는지. 이름만으로 알아본 도구(replace)는 경로가 드는 칸만 본다 */
+  private removesAt(isPlace: boolean): boolean {
+    return this.isRemoving && (isPlace || REMOVES.test(this.toolName))
+  }
+
   /** 같은 경로는 한 번만 본다 */
-  private pathLeaves(path: string): boolean {
-    const known = this.seen.get(path)
+  private pathLeaves(path: string, isPlace: boolean, isPicking = false): boolean {
+    const key = `${isPlace}${isPicking}\0${path}`
+    const known = this.seen.get(key)
     if (known !== undefined) return known
-    // 별표로 지우면 그 앞의 폴더에서 무엇이 맞을지 모른다
-    if (/[*?]/.test(path) && REMOVES.test(this.toolName) && this.pathLeaves(path.replace(/[^\\/]*[*?][\s\S]*$/, '') || '.')) return true
     const parts = path.split(/[\\/]+/)
     // 맨 위에 없는 이름으로 시작하면 링크를 거칠 수 없으니 글자만 본다
     const isNew = path.length <= MAX_PATH_TEXT && parts[0] !== '' && !parts.includes('..') && this.names.lacks(this.projectPath, parts[0])
     if (!isNew) this.parts -= parts.length
-    const isLeaving = this.parts < 0 || (isNew ? namesSettings(path) : this.placeLeaves(path))
-    this.seen.set(path, isLeaving)
+    const isLeaving = this.parts < 0 || (isNew ? namesSettings(path) : this.placeLeaves(path, isPlace, isPicking))
+    this.seen.set(key, isLeaving)
     return isLeaving
   }
 
-  private placeLeaves(path: string): boolean {
+  private placeLeaves(path: string, isPlace: boolean, isPicking: boolean): boolean {
     const { projectPath } = this
     if (!landsInside(projectPath, projectPath, path) || isSettingsPath(projectPath, projectPath, path)) return true
-    return REMOVES.test(this.toolName) && treeLeaves(hostPath.resolve(projectPath, path), { projectPath, folder: projectPath, findsSettings: true }, this.trees)
+    if (!this.removesAt(isPlace)) return false
+    const full = hostPath.resolve(projectPath, path)
+    // 맨 위 폴더를 통째로 바꾸면 저장소(.git)까지 바뀐다
+    if (isPlace && !isPicking && !hostPath.relative(realPathOf(projectPath) ?? projectPath, realPathOf(full) ?? full)) return true
+    return treeLeaves(full, { projectPath, folder: projectPath, findsSettings: true, entersGit: this.isMirroring }, this.trees)
   }
 }
 

@@ -23,7 +23,7 @@ const CHECK_INTERVAL_MS = 1000
 const STALE_MS = 60_000
 const MAX_FILES_PER_SCAN = 50
 /** 한 번에 읽어 보는 요청 수: 아직 기다릴 남의 요청은 처리한 수에 넣지 않는다 */
-const MAX_READS_PER_SCAN = 1000
+const MAX_READS_PER_SCAN = 5000
 // 설치판과 Store판이 같은 프로젝트를 함께 열었을 때: 모르는 탭의 요청은 주인이 가져가게 이만큼 두었다가, 그대로면 거절한다.
 const FOREIGN_GRACE_MS = 3000
 const REQUEST_FILE = /^([0-9a-f]{32})\.req$/
@@ -40,6 +40,8 @@ interface WatchedMailbox {
   timer: ReturnType<typeof setInterval>
   isScanning: boolean
   needsRescan: boolean
+  /** 남의 요청이거나 읽지 못한 요청과 읽은 시각: 잠시 뒤에, 처음 보는 요청을 모두 읽은 다음에 다시 읽는다 */
+  waiting: ReadonlyMap<string, number>
 }
 
 /** 링크(심볼릭 링크·정션)로 다른 곳을 가리키는 폴더면 쓰지 않는다. (엉뚱한 곳의 파일을 지우지 않게) */
@@ -108,7 +110,8 @@ export class ControlMailboxes {
       watcher: null,
       timer: setInterval(() => this.tick(dir, entry), CHECK_INTERVAL_MS),
       isScanning: false,
-      needsRescan: false
+      needsRescan: false,
+      waiting: new Map()
     }
     entry.timer.unref()
     this.watched.set(dir, entry)
@@ -149,14 +152,27 @@ export class ControlMailboxes {
         const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
         const names = entries.filter((entry) => !entry.isDirectory()).map(({ name }) => name)
         const ids = names.flatMap((name) => REQUEST_FILE.exec(name)?.[1] ?? [])
+        const now = Date.now()
+        const waiting = new Map<string, number>()
+        for (const id of ids) {
+          const readAt = entry.waiting.get(id)
+          if (readAt !== undefined) waiting.set(id, readAt)
+        }
+        const fresh = ids.filter((id) => !waiting.has(id))
+        const unread = [...fresh, ...ids.filter((id) => now - (waiting.get(id) ?? now) >= FOREIGN_GRACE_MS)]
         let handled = 0
-        for (const id of ids.slice(0, MAX_READS_PER_SCAN)) {
+        for (const [index, id] of unread.slice(0, MAX_READS_PER_SCAN).entries()) {
+          // 다시 읽는 동안 새 요청이 오면 그것부터 본다
+          if (index >= fresh.length && entry.needsRescan) break
           if (await this.handleRequest(dir, id)) handled += 1
+          else waiting.set(id, Date.now())
           if (handled >= MAX_FILES_PER_SCAN) break
         }
+        entry.waiting = waiting
+        // 읽지 못하고 남은 것은 다음 확인 때 읽는다. 바로 이어서 돌면 CPU를 계속 쓴다
         if (handled >= MAX_FILES_PER_SCAN) entry.needsRescan = true
         for (const name of names.filter((name) => LEFTOVER_FILE.test(name)).slice(0, MAX_FILES_PER_SCAN)) await this.removeIfStale(join(dir, name))
-      } while (entry.needsRescan)
+      } while (entry.needsRescan && this.watched.get(dir) === entry)
     } finally {
       entry.isScanning = false
     }

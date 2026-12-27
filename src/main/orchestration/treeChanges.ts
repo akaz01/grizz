@@ -6,6 +6,7 @@ import { hostPath } from '../hostPath'
 import { gitParts, shellProgram } from './commandWords'
 import { isFormUnder } from './lineHistory'
 import { isInterpreter, SHELLS } from './outsideNames'
+import { matches } from './projectBounds'
 
 /** 작업 폴더의 파일을 새로 만들지 않는 git 명령. 여기에 없으면 바꾼다고 본다 */
 const KEEPS_TREE: ReadonlySet<string> = new Set(
@@ -106,6 +107,15 @@ export function globPassesMissing(projectPath: string, folder: string, pattern: 
 
 /** 받은 폴더(base) 속의 폴더를 하나라도 지나는 경로인지. base/x 는 아니고 base/x/y 와 base/x/ 는 그렇다 */
 export const passesInside = (base: string, form: string, isSlashed: boolean): boolean => form !== base && isFormUnder(form, base) && (isSlashed || form.slice(base.length + 1).includes(hostPath.sep))
+
+/** 별표가 든 경로가 받은 폴더(base) 속의 폴더를 지날 수 있는지: t 를 받은 뒤의 t*\/l/x. (t* 와 t*\/x 는 링크를 지나지 않고, 끝에 / 를 붙이면 지난다) */
+export function globPassesInside(base: string, form: string): boolean {
+  const [parts, names] = [form.split(hostPath.sep), base.split(hostPath.sep)]
+  // ** 는 폴더 몇 개에든 맞는다
+  const deep = parts.findIndex((part) => part.includes('**'))
+  const isMatching = (deep < 0 ? names : names.slice(0, deep)).every((name, index) => matches(parts[index] ?? '', name))
+  return isMatching && parts.length >= names.length + 2
+}
 
 /** 인자가 모두 읽거나 베끼거나 옮길 파일인 명령 */
 const OPENS_ALL: ReadonlySet<string> = new Set('cat head tail less more nl bat cp mv rsync ditto strings xxd hexdump base64 wc tee touch truncate'.split(' '))

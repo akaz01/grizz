@@ -1,7 +1,7 @@
 // 프로젝트 안의 경로만 적었어도 물어야 하는 명령: 링크를 따라 밖을 베끼거나, 묻는 규칙을 정하는 설정을 고치거나, 방금 받아 온 파일을 여는 것.
 import { lstatSync, statSync } from 'node:fs'
 import { hostPath, realPathOf } from '../hostPath'
-import { fetchedPlaces, isUnder, looksOnly, movedParts, namesMade, opensArrived, savesUnknownName } from './arrivals'
+import { fetchedPlaces, isUnder, looksOnly, movedParts, namesMade, opensArrived, savesUnknownName, takesPlaces } from './arrivals'
 import { COPIERS, copyParts, first, isOption, shellProgram, skipsOf, splitExcluded, textsOf, withoutProgram, type EffectWord } from './commandWords'
 import { FolderNames } from './folderNames'
 import { formOf, isFormUnder, LineHistory } from './lineHistory'
@@ -14,7 +14,7 @@ import { landsInside } from './projectBounds'
 import { onlyReads, usesOnlyNames } from './readingCommands'
 import { appliesPatch, gitTouchesSettings, isInGit, isSettingsName, isSettingsPath, patchNames, patchTouchesSettings, readPatch } from './settingsPlaces'
 import { removalsOf } from './settingsRemoval'
-import { changesTree, globPassesMissing, openedNames, passesInside, passesMissing, pathsIn, workFolder } from './treeChanges'
+import { changesTree, globPassesInside, globPassesMissing, openedNames, passesInside, passesMissing, pathsIn, workFolder } from './treeChanges'
 
 export interface Effect {
   name: string
@@ -178,11 +178,19 @@ export class CommandEffects {
     const places = folders.map((folder) => workFolder(name, texts, folder))
     const isRemoving = /^(?:rm|rmdir|mkdir)$/.test(name) || REMOVERS.has(name) || isFindDelete(name, texts)
     const words = kept.filter((word) => !isOption(word))
+    const formsOf = (list: readonly string[], from = folders): string[] => list.flatMap((text) => from.map((folder) => formOf(hostPath.resolve(folder, text))))
+    const globs = isRemoving ? textsOf(words.filter((word) => word.isGlob)).flatMap((text) => formsOf([text]).map((form) => (text.endsWith('/') ? form + hostPath.sep : form))) : []
+    // gh 의 --body 같은 글 속의 낱말은 경로가 아니다
+    const pieces = !takesPlaces(name) ? [] : texts.flatMap((text) => (name === 'gh' && /\s/.test(text) ? [text, text.slice(text.indexOf('=') + 1)] : piecesOf(text)))
+    // 받은 폴더로 들어가 도구를 돌리는 것(cd t && npm install)은 묻지 않는다. 위로 올라가거나 전체 경로로 적은 것은 본다
+    const isInArrival = (folder: string): boolean => arrivals.some(({ form }) => isFormUnder(formOf(folder), form))
+    const namedForms = [...formsOf(pieces, folders.filter((folder) => !isInArrival(folder))), ...formsOf(pieces.filter((piece) => piece.split(/[\\/]/).includes('..') || hostPath.isAbsolute(piece)), folders.filter(isInArrival))]
     const targets = [
+      ...namedForms.map((form) => ({ form, isSlashed: true })),
       ...(looksOnly(name) ? [] : places.map((place) => ({ form: formOf(place), isSlashed: true }))),
       ...(isRemoving ? textsOf(words).flatMap((text) => folders.map((folder) => ({ form: formOf(hostPath.resolve(folder, text)), isSlashed: /[\\/]$/.test(text) }))) : [])
     ]
-    const isInside = arrivals.some(({ form, leaves }) => targets.some((target) => passesInside(form, target.form, target.isSlashed)) && leaves())
+    const isInside = arrivals.some(({ form, leaves }) => (targets.some((target) => passesInside(form, target.form, target.isSlashed)) || globs.some((glob) => globPassesInside(form, glob))) && leaves())
     if (isInside || !hasNewTree) return isInside
     if (places.some((place) => passesMissing(this.projectPath, place, '.', true))) return true
     if (!isRemoving && !opensArrived(name, args) && name !== 'ls' && name !== 'find') return false

@@ -28,10 +28,29 @@ function gitRemoval(spec: string, folder: string, projectPath: string): Removal 
   return { top: base, picks: (path) => matches(plain, hostPath.relative(folder, path).replaceAll('\\', '/')) }
 }
 
-/** git이 모르는 파일을 지우는 곳들. 보여 주기만 하면(-n) 빈 목록 */
+/** -- 앞의 옵션과, 경로로 적은 것들 (-- 뒤의 것은 -n 이라도 경로다) */
+function splitPaths(rest: readonly string[]): { options: readonly string[]; paths: readonly string[] } {
+  const end = rest.indexOf('--')
+  return end < 0 ? { options: rest, paths: [] } : { options: rest.slice(0, end), paths: rest.slice(end + 1) }
+}
+
+/** git이 모르는 파일을 지우는 곳들. 보여 주기만 하면(-n) 빈 목록. -e 뒤의 글자는 빼라는 이름이다: -en 은 n 을 빼고 지운다 */
 function cleanedPlaces(rest: readonly string[]): string[] {
-  if (rest.some((arg) => /^-[A-Za-z]*n|^--dry-run$/.test(arg))) return []
-  const specs = rest.filter((arg, index) => !arg.startsWith('-') && !/^(?:-[A-Za-z]*e|--exclude)$/.test(rest[index - 1] ?? ''))
+  const specs: string[] = []
+  let isShowing = false
+  for (let at = 0; at < rest.length; at += 1) {
+    const arg = rest[at]
+    if (arg === '--') {
+      specs.push(...rest.slice(at + 1))
+      break
+    }
+    if (!arg.startsWith('-')) specs.push(arg)
+    // 값을 띄어 적은 -e 와 --exclude: 다음 것은 무엇이든 값이다
+    else if (/^(?:-[A-Za-df-z]*e|--e[a-z]*)$/.test(arg)) at += 1
+    if (/^(?:-[A-Za-df-z]*n|--dry-run$)/.test(arg)) isShowing = true
+    if (arg.startsWith('--no-d')) isShowing = false
+  }
+  if (isShowing) return []
   return specs.length > 0 ? specs : ['.']
 }
 
@@ -60,9 +79,10 @@ export function removalsOf(name: string, words: readonly EffectWord[], folder: s
     if (sub === 'clean') return cleanedPlaces(rest).map((spec) => gitRemoval(spec, gitFolder(args, folder), projectPath))
     // git에 넣지 않은 설정까지 치운다. 되돌리지 못하면 사라진다
     if (sub === 'stash') return stashedPlaces(rest).map((spec) => (spec === '' ? { top: projectPath } : gitRemoval(spec, gitFolder(args, folder), projectPath)))
-    if (sub !== 'mv' && (sub !== 'rm' || rest.includes('--cached'))) return []
+    const { options, paths } = splitPaths(rest)
+    if (sub !== 'mv' && (sub !== 'rm' || (options.includes('--cached') && !options.some((arg) => arg.startsWith('--no-c'))))) return []
     if (rest.some((arg) => arg.startsWith('--pathspec-from-file'))) return null
-    const specs = rest.filter((arg) => !arg.startsWith('-'))
+    const specs = [...options.filter((arg) => !arg.startsWith('-')), ...paths]
     const from = gitFolder(args, folder)
     return (sub === 'mv' ? specs.slice(0, -1) : specs).map((spec) => gitRemoval(spec, from, projectPath))
   }
