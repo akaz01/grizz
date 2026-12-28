@@ -27,6 +27,9 @@ import { MailboxVerifier, readSignedReply, signEnvelope } from '../../src/main/c
 import type { MailboxEnvelope } from '../../src/shared/control'
 import type { WorkspaceState } from '../../src/shared/workspace'
 
+// 남의 서명 같은 요청은 앱이 3초를 두었다가 1초 간격으로 다시 보고 거절한다. 느린 PC(GitHub의 검사 컴퓨터)에서도 넉넉하게, 실제 mterm이 기다리는 15초보다는 짧게.
+const PATIENT_MS = 12_000
+
 const cleanups: (() => void)[] = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
@@ -70,7 +73,7 @@ describe('우편함', () => {
     expect(mailbox).toBe(mailboxPathOf(project))
     expect(existsSync(mailbox)).toBe(false) // 필요할 때까지 만들지 않는다
 
-    const response = await sendViaMailbox(mailbox, signedLine(token, 'status'), 5000)
+    const response = await sendViaMailbox(mailbox, signedLine(token, 'status'), PATIENT_MS)
 
     expect(response).toMatchObject({ ok: true, data: { me: 't1', project: { name: 'shop' } } })
     expect(readdirSync(mailbox)).toEqual([])
@@ -92,21 +95,21 @@ describe('우편함', () => {
       }
     })
     cleanups.unshift(() => watcher.close())
-    await sendViaMailbox(mailbox, signedLine(token, 'ping'), 5000)
+    await sendViaMailbox(mailbox, signedLine(token, 'ping'), PATIENT_MS)
     expect(written.join('')).not.toContain(token)
   })
 
   it('토큰을 그대로 적은 요청, 틀린 서명, 다시 보낸 요청, 오래된 요청은 거절한다', async () => {
     const { token, mailbox } = setup()
-    const plain = await sendViaMailbox(mailbox, JSON.stringify({ token, command: 'ping' }), 5000)
+    const plain = await sendViaMailbox(mailbox, JSON.stringify({ token, command: 'ping' }), PATIENT_MS)
     expect(plain.ok).toBe(false)
-    const forged = await sendViaMailbox(mailbox, signedLine('f'.repeat(64), 'ping'), 5000)
+    const forged = await sendViaMailbox(mailbox, signedLine('f'.repeat(64), 'ping'), PATIENT_MS)
     expect(forged.ok).toBe(false)
     const line = signedLine(token, 'ping')
-    expect((await sendViaMailbox(mailbox, line, 5000)).ok).toBe(true)
-    expect(await sendViaMailbox(mailbox, line, 5000)).toMatchObject({ ok: false, error: expect.stringContaining('already used') })
+    expect((await sendViaMailbox(mailbox, line, PATIENT_MS)).ok).toBe(true)
+    expect(await sendViaMailbox(mailbox, line, PATIENT_MS)).toMatchObject({ ok: false, error: expect.stringContaining('already used') })
     const old = { tabId: 't1', nonce: randomBytes(16).toString('hex'), ts: Date.now() - 10 * 60_000, body: '{"command":"ping"}' }
-    const stale = await sendViaMailbox(mailbox, JSON.stringify({ ...old, mac: signEnvelope(token, old) }), 5000)
+    const stale = await sendViaMailbox(mailbox, JSON.stringify({ ...old, mac: signEnvelope(token, old) }), PATIENT_MS)
     expect(stale).toMatchObject({ ok: false, error: expect.stringContaining('too old') })
   })
 
@@ -128,7 +131,7 @@ describe('우편함', () => {
       }
     })
     cleanups.unshift(() => forger.close())
-    const reply = await sendViaMailbox(mailbox, line, 5000, (text) => readSignedReply(text, token, nonce))
+    const reply = await sendViaMailbox(mailbox, line, PATIENT_MS, (text) => readSignedReply(text, token, nonce))
     expect(reply).toMatchObject({ ok: true, data: { app: 'grizz' } })
   })
 
@@ -146,8 +149,8 @@ describe('우편함', () => {
     mailboxes.watchProject(mine.project)
     cleanups.unshift(() => mailboxes.close())
     for (let count = 0; count < 5; count++) {
-      expect(await sendViaMailbox(mine.mailbox, signedLine(token, 'status'), 5000)).toMatchObject({ ok: true, data: { project: { name: 'other' } } })
-      expect(await sendViaMailbox(mine.mailbox, signedLine(mine.token, 'status'), 5000)).toMatchObject({ ok: true, data: { project: { name: 'shop' } } })
+      expect(await sendViaMailbox(mine.mailbox, signedLine(token, 'status'), PATIENT_MS)).toMatchObject({ ok: true, data: { project: { name: 'other' } } })
+      expect(await sendViaMailbox(mine.mailbox, signedLine(mine.token, 'status'), PATIENT_MS)).toMatchObject({ ok: true, data: { project: { name: 'shop' } } })
     }
     expect(await sendViaMailbox(mine.mailbox, signedLine('f'.repeat(64), 'status'), 10_000)).toMatchObject({ ok: false, error: expect.stringContaining('unknown or expired token') })
   }, 30_000)
@@ -253,7 +256,7 @@ describe('우편함', () => {
       // 모두에게 읽기를 막는다 (Everyone의 번호)
       execFileSync('icacls', [join(mailbox, `${'0'.repeat(30)}*.req`), '/deny', '*S-1-1-0:(RD)', '/q'], { stdio: 'ignore', windowsHide: true })
       // 바쁜 PC에서는 9초 가까이 걸린다. 실제 mterm은 15초 이상 기다린다 (밀려서 못 보면 답이 아예 오지 않는다)
-      expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), 12_000)).toMatchObject({ ok: true })
+      expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), PATIENT_MS)).toMatchObject({ ok: true })
     }, 30_000)
 
     it('요청을 쓰기 전에, 폴더가 밖을 가리키는 링크면 그곳에 아무것도 만들지 않는다', async () => {
