@@ -631,12 +631,10 @@ export class TerminalSession implements WebglHolder {
     const attempt = ++this.startAttempt
     this.startCount++
     this.setSnapshot('starting')
+    // 만드는 사이에 격자에 붙거나 창이 좁아질 수 있으므로, 실제로 보낸 크기를 따로 들고 있는다
+    const { cols, rows } = this.term
     try {
-      const result = await window.multiterm.pty.create({
-        tabId: this.tabId,
-        cols: this.term.cols,
-        rows: this.term.rows
-      })
+      const result = await window.multiterm.pty.create({ tabId: this.tabId, cols, rows })
       if (!result.ok) {
         if (attempt === this.startAttempt) this.showError(result.error)
         return
@@ -648,9 +646,10 @@ export class TerminalSession implements WebglHolder {
       }
       this.ptyId = result.data.id
       sessionsByPtyId.set(this.ptyId, this)
-      this.lastSentSize = `${this.term.cols}x${this.term.rows}`
+      this.lastSentSize = `${cols}x${rows}`
       this.setSnapshot('running')
       this.fit()
+      this.sendSize() // 그 사이에 화면에서 떼어져 fit이 건너뛰어도, 바뀐 크기는 알린다
     } catch {
       this.showError(t('터미널을 시작하지 못했어요. 탭을 닫고 다시 열어 주세요.'))
     }
