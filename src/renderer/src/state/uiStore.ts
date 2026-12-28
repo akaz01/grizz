@@ -12,6 +12,8 @@ const VIEW_KEY = 'multiterm.viewMode'
 const SCOPE_KEY = 'multiterm.gridScope'
 const SIDEBAR_VIEW_KEY = 'multiterm.sidebarView'
 const ORCH_PANEL_KEY = 'multiterm.orchPanelOpen'
+const RUN_LIST_KEY = 'multiterm.runListOpen'
+const RUN_DONE_KEY = 'multiterm.runDoneOpen'
 
 interface UiState {
   viewMode: ViewMode
@@ -21,6 +23,12 @@ interface UiState {
   isGlobalShellActive: boolean
   /** 오른쪽 지휘석을 펼쳐 두었는지 (접으면 탭 막대의 지휘석 단추로 다시 편다) */
   isOrchPanelOpen: boolean
+  /** Orchestrator 대화창 위의 일꾼 목록을 펴 두었는지 */
+  isRunListOpen: boolean
+  setRunListOpen(isOpen: boolean): void
+  /** 그 목록에서 한 줄로 모은 "끝난 일"을 펴 두었는지 */
+  isRunDoneOpen: boolean
+  setRunDoneOpen(isOpen: boolean): void
   /** Ctrl만 잠깐 누르고 있는지 (왼쪽 패널에 Ctrl+숫자 번호를 보여 준다) */
   isCtrlHeld: boolean
   setCtrlHeld(isHeld: boolean): void
@@ -54,6 +62,16 @@ export const useUi = create<UiState>((set, get) => ({
   gridPage: 0,
   isGlobalShellActive: false,
   isOrchPanelOpen: localStorage.getItem(ORCH_PANEL_KEY) !== 'false',
+  isRunListOpen: localStorage.getItem(RUN_LIST_KEY) !== 'false',
+  setRunListOpen(isRunListOpen) {
+    localStorage.setItem(RUN_LIST_KEY, String(isRunListOpen))
+    set({ isRunListOpen })
+  },
+  isRunDoneOpen: localStorage.getItem(RUN_DONE_KEY) === 'true',
+  setRunDoneOpen(isRunDoneOpen) {
+    localStorage.setItem(RUN_DONE_KEY, String(isRunDoneOpen))
+    set({ isRunDoneOpen })
+  },
   isCtrlHeld: false,
   setCtrlHeld(isCtrlHeld) {
     if (get().isCtrlHeld !== isCtrlHeld) set({ isCtrlHeld })
