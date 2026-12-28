@@ -252,8 +252,9 @@ describe('우편함', () => {
       for (let index = 0; index < 2100; index++) writeFileSync(join(mailbox, `0${index.toString(16).padStart(31, '0')}.req`), index < 60 ? 'x' : signedLine(token, 'ping', { tabId: 'someone-else' }))
       // 모두에게 읽기를 막는다 (Everyone의 번호)
       execFileSync('icacls', [join(mailbox, `${'0'.repeat(30)}*.req`), '/deny', '*S-1-1-0:(RD)', '/q'], { stdio: 'ignore', windowsHide: true })
-      expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), 6000)).toMatchObject({ ok: true })
-    }, 20_000)
+      // 바쁜 PC에서는 9초 가까이 걸린다. 실제 mterm은 15초 이상 기다린다 (밀려서 못 보면 답이 아예 오지 않는다)
+      expect(await sendViaMailbox(mailboxPathOf(project), signedLine(token, 'ping'), 12_000)).toMatchObject({ ok: true })
+    }, 30_000)
 
     it('요청을 쓰기 전에, 폴더가 밖을 가리키는 링크면 그곳에 아무것도 만들지 않는다', async () => {
       const { elsewhere, mailbox } = prepared()
