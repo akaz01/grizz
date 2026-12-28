@@ -62,6 +62,8 @@ export const EN_UI = {
   'Workers 진행 상황': 'Worker progress',
   '{0}/{1} 진행 중': '{0}/{1} running',
   '허락 필요': 'Needs OK',
+  '허락 필요 {0}': 'Needs OK {0}',
+  '끝난 일 {0}개': '{0} finished',
   'Orchestrator 패널 닫기': 'Close Orchestrator panel',
   'Orchestrator 패널 닫기: 위쪽 줄 오른쪽 끝 단추로 다시 열어요 (Ctrl+Shift+O)': 'Close Orchestrator panel: reopen it with the button at the top right (Ctrl+Shift+O)',
   'Orchestrator에게 할 일을 말해 주세요.': 'Tell Orchestrator what you need done.',

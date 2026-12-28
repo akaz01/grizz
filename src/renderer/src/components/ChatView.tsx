@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ChatDecision, ChatStatus } from '../../../shared/chat'
 import type { RunTaskSummary } from '../../../shared/ipc'
-import type { TerminalTab } from '../../../shared/workspace'
+import type { TerminalTab, WorkspaceState } from '../../../shared/workspace'
 import { groupTools } from '../state/chatEntries'
 import type { ChatItem } from '../state/chatItems'
 import { useChat } from '../state/chatStore'
 import { inProject, permissionText } from '../state/permissionText'
+import { countAwaiting, splitRunTasks } from '../state/runList'
 import { runOfProject, useRuns } from '../state/runStore'
 import { useUi } from '../state/uiStore'
 import { activeProjectOf, useWorkspace } from '../state/workspaceStore'
@@ -13,7 +14,7 @@ import { existingSession } from '../terminal/sessionRegistry'
 import { ChatText } from './ChatText'
 import { ToolGroupLine, ToolLine, toolLabel } from './ChatTools'
 import { OrchestratorComposer } from './Composer'
-import { PanelIcon, WarnIcon } from './icons'
+import { ChevronIcon, PanelIcon, WarnIcon } from './icons'
 import { KnotIcon } from './TabMarks'
 import { t, type TextKey } from '../../../shared/i18n'
 import { useLanguage } from '../state/language'
@@ -126,47 +127,70 @@ const ChatItemView = memo(function ChatItemView({ item, tabId }: { item: ChatIte
   }
 })
 
-/** 지휘가 맡긴 작업들: 한 줄에 하나씩 (누르면 그 일꾼 화면으로) */
+/** 맡긴 작업 하나 (누르면 그 일꾼 화면으로) */
+function WorkerRow({ task, workspace, onOpen }: { task: RunTaskSummary; workspace: WorkspaceState | null; onOpen(tabId: string): void }) {
+  const state = task.isAwaitingUser ? 'ask' : task.status
+  const label = task.isAwaitingUser ? t('허락 필요') : t(TASK_LABEL[task.status])
+  const workerTab = workspace?.tabs.find((tab) => tab.id === task.workerTabId)
+  return (
+    <li>
+      <button
+        type="button"
+        className={`chat-run__task chat-run__task--${state}`}
+        title={task.summary ?? task.reason ?? task.title}
+        disabled={!workerTab}
+        onClick={() => {
+          if (workerTab) onOpen(workerTab.id)
+        }}
+      >
+        <span className={`chat-run__dot chat-run__dot--${workerTab?.kind ?? 'none'}`} aria-hidden="true" />
+        <span className="chat-run__title">{task.title}</span>
+        <span className="chat-run__state">{label}</span>
+      </button>
+    </li>
+  )
+}
+
+/** 지휘가 맡긴 작업들: 한 줄에 하나씩. 제목을 누르면 모두 접히고, 끝난 일은 한 줄로 모인다. (대화가 밀려나지 않게) */
 function WorkerList({ projectId }: { projectId: string }) {
   useLanguage()
+  const isOpen = useUi((state) => state.isRunListOpen)
+  const isDoneOpen = useUi((state) => state.isRunDoneOpen)
+  const setRunListOpen = useUi((state) => state.setRunListOpen)
+  const setRunDoneOpen = useUi((state) => state.setRunDoneOpen)
   const run = useRuns((state) => runOfProject(state.runs, projectId))
   const workspace = useWorkspace((state) => state.workspace)
   const runCommand = useWorkspace((state) => state.run)
   if (!run || run.tasks.length === 0) return null
   const running = run.tasks.filter((task) => task.status === 'running').length
+  const awaiting = countAwaiting(run.tasks)
+  const { shown, folded } = splitRunTasks(run.tasks)
+  const openTab = (tabId: string): void => void runCommand({ type: 'setActive', projectId, tabId })
+  const rowOf = (task: RunTaskSummary) => <WorkerRow key={task.id} task={task} workspace={workspace} onOpen={openTab} />
   return (
     <section className="chat-run" aria-label={t('Workers 진행 상황')}>
-      <header className="chat-run__head">
+      <button type="button" className="chat-run__head" aria-expanded={isOpen} onClick={() => setRunListOpen(!isOpen)}>
+        <ChevronIcon size={14} className="chat-run__chev" />
         Workers
         <span className="chat-run__count">
+          {!isOpen && awaiting > 0 && <b className="chat-run__ask">{t('허락 필요 {0}', awaiting)}</b>}
           {t('{0}/{1} 진행 중', running, run.tasks.length)}
         </span>
-      </header>
-      <ul className="chat-run__list">
-        {run.tasks.map((task) => {
-          const state = task.isAwaitingUser ? 'ask' : task.status
-          const label = task.isAwaitingUser ? t('허락 필요') : t(TASK_LABEL[task.status])
-          const workerTabId = task.workerTabId
-          const workerTab = workspace?.tabs.find((tab) => tab.id === workerTabId)
-          return (
-            <li key={task.id}>
-              <button
-                type="button"
-                className={`chat-run__task chat-run__task--${state}`}
-                title={task.summary ?? task.reason ?? task.title}
-                disabled={!workerTab}
-                onClick={() => {
-                  if (workerTab) void runCommand({ type: 'setActive', projectId, tabId: workerTab.id })
-                }}
-              >
-                <span className={`chat-run__dot chat-run__dot--${workerTab?.kind ?? 'none'}`} aria-hidden="true" />
-                <span className="chat-run__title">{task.title}</span>
-                <span className="chat-run__state">{label}</span>
+      </button>
+      {isOpen && (
+        <ul className="chat-run__list">
+          {shown.map(rowOf)}
+          {folded.length > 0 && (
+            <li>
+              <button type="button" className="chat-run__task chat-run__fold" aria-expanded={isDoneOpen} onClick={() => setRunDoneOpen(!isDoneOpen)}>
+                <ChevronIcon size={14} className="chat-run__chev" />
+                {t('끝난 일 {0}개', folded.length)}
               </button>
             </li>
-          )
-        })}
-      </ul>
+          )}
+          {isDoneOpen && folded.map(rowOf)}
+        </ul>
+      )}
     </section>
   )
 }

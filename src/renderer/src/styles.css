@@ -1046,13 +1046,18 @@ textarea:focus-visible,
 
 /* Workers 진행: 한 줄에 하나씩 */
 .chat-run { flex: none; display: block; margin: 12px 12px 0; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
-.chat-run__head { display: flex; align-items: center; height: 30px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-faint); font-size: 12px; font-weight: 600; }
+.chat-run__head { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 12px 0 10px; border: 0; background: transparent; color: var(--text-faint); font-size: 12px; font-weight: 600; text-align: left; }
+.chat-run__head:hover, .chat-run__fold:hover { background: var(--hover); }
+.chat-run__chev { flex: none; }
+[aria-expanded='false'] > .chat-run__chev { transform: rotate(-90deg); }
+.chat-run__ask { margin-right: 8px; color: var(--warn); font-weight: 600; }
 .chat-run__count { margin-left: auto; font-weight: 400; }
-.chat-run__list { margin: 0; padding: 0; list-style: none; }
+.chat-run__list { max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--border); list-style: none; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
 .chat-run__list li + li { border-top: 1px solid var(--border); }
 .chat-run__task { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 13px; text-align: left; }
 .chat-run__task:not(:disabled):hover { background: var(--hover); }
 .chat-run__task:disabled { cursor: default; }
+.chat-run__fold { gap: 6px; padding-left: 10px; color: var(--text-dim); }
 .chat-run__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
 .chat-run__dot--claude { background: var(--kind-claude); }
 .chat-run__dot--codex { background: var(--kind-codex); }
